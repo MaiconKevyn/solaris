@@ -1,0 +1,23 @@
+const { contextBridge, ipcRenderer } = require("electron");
+const api = {};
+for (const action of [
+  "current",
+  "choose",
+  "list",
+  "read",
+  "save",
+  "create",
+  "importFiles",
+  "reveal",
+  "image",
+  "external",
+  "closeReady",
+]) {
+  api[action] = (...args) => ipcRenderer.invoke("solaris:" + action, ...args);
+}
+api.onCommand = (callback) => {
+  const listener = (_, command) => callback(command);
+  ipcRenderer.on("solaris:command", listener);
+  return () => ipcRenderer.removeListener("solaris:command", listener);
+};
+contextBridge.exposeInMainWorld("solaris", api);
