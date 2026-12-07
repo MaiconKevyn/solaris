@@ -41,6 +41,7 @@ import {
   X,
 } from "lucide-react";
 import Preview, { LocalImage, extractOutline, extractTags } from "./Preview";
+import { freePosition } from "./boardLayout.mjs";
 import Board, { parseBoard } from "./Board";
 import { HtmlViewer } from "./DocumentViewers";
 import AppearanceStudio, { defaultAppearance } from "./AppearanceStudio";
@@ -644,16 +645,14 @@ function App() {
       const doc = await api.read(vault.id, boardPath);
       const parsed = parseBoard(doc.content);
       if (!parsed) throw new Error("Não foi possível ler o quadro de destino.");
-      const count = parsed.nodes.length;
+      const size = { width: 380, height: 320 };
       parsed.nodes.push({
         id: "box-" + crypto.randomUUID().slice(0, 8),
         type: nodeSpec.type,
         title: nodeSpec.title,
         file: nodeSpec.file,
-        x: 40 + (count % 3) * 70,
-        y: 40 + (count % 4) * 60,
-        width: 380,
-        height: 320,
+        ...size,
+        ...freePosition(parsed.nodes, size),
         text: "",
         scene: null,
         caption: "",

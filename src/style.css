@@ -957,6 +957,7 @@ footer span,
 }
 
 .board-box {
+  scroll-margin: 12px 12px 76px;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--box-radius, 12px);

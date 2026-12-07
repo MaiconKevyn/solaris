@@ -139,6 +139,26 @@ try {
   await renameTitle(page, "Sem título", "Quadro");
   await page.getByRole("button", { name: /\+ Box Excalidraw/ }).click();
   await page.locator(".board-dock").getByRole("button", { name: "Markdown", exact: true }).click();
+  const boxes = page.locator(".board-box");
+  const firstBox = await boxes.nth(0).boundingBox();
+  const secondBox = await boxes.nth(1).boundingBox();
+  assert.ok(secondBox.x >= firstBox.x + firstBox.width + 19);
+  // Move towards the first box, then grow the first box towards its neighbour.
+  const dot = await boxes.nth(1).locator(".box-dot").boundingBox();
+  await page.mouse.move(dot.x + 3, dot.y + 3);
+  await page.mouse.down();
+  await page.mouse.move(dot.x - 100, dot.y + 3, { steps: 6 });
+  await page.mouse.up();
+  const stopped = await boxes.nth(1).boundingBox();
+  assert.equal(stopped.x, firstBox.x + firstBox.width);
+  const handle = await boxes.nth(0).locator(".box-resize-handle").boundingBox();
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 100, handle.y + 45, { steps: 6 });
+  await page.mouse.up();
+  const resized = await boxes.nth(0).boundingBox();
+  assert.equal(resized.width, firstBox.width);
+  assert.ok(resized.height > firstBox.height);
   await page.getByRole("button", { name: "Personalizar fundo do quadro", exact: true }).click();
   await page.getByRole("button", { name: "Listrado", exact: true }).click();
   await page.getByRole("button", { name: "Azul Blueprint", exact: true }).click();
@@ -202,6 +222,40 @@ try {
   await page.getByRole("button", { name: "Novo HTML", exact: true }).click();
   await renameTitle(page, "Sem título", "Resumo");
   await page.locator("iframe.html-iframe").waitFor();
+
+  await page.getByRole("button", { name: "Fixar no Quadro" }).click();
+  await page.getByRole("button", { name: "Canvas Livre", exact: true }).click();
+  await eventually(async () => {
+    const { nodes } = JSON.parse(await readFile(boardFile, "utf8"));
+    assert.equal(nodes.length, 3);
+    const pinned = nodes[2];
+    assert.equal(pinned.file, "Exportados/Resumo.html");
+    for (const n of nodes.slice(0, 2)) {
+      assert.ok(pinned.x >= n.x + n.width || pinned.y >= n.y + n.height ||
+        pinned.x + pinned.width <= n.x || pinned.y + pinned.height <= n.y);
+    }
+  });
+
+  // Open a board saved by 0.2.0 with two overlapping Markdown notes.
+  const legacyNodes = [36, 96].map((x, i) => ({
+    id: "old-" + i, type: "markdown", title: "Nota " + i, text: "Texto " + i,
+    x, y: 36 + i * 52, width: 320, height: 240,
+  }));
+  const legacyPath = path.join(vault, "Antigo.sboard");
+  await writeFile(legacyPath, JSON.stringify({ nodes: legacyNodes, edges: [] }));
+  await page.getByRole("button", { name: "Atualizar cofre", exact: true }).click();
+  await page.getByRole("button", { name: "Antigo", exact: true }).click();
+  await page.getByRole("button", { name: "Separar blocos", exact: true }).click();
+  await eventually(async () => {
+    const { nodes } = JSON.parse(await readFile(legacyPath, "utf8"));
+    const [a, b] = nodes;
+    assert.ok(b.x >= a.x + a.width || b.y >= a.y + a.height);
+    assert.deepEqual(nodes.map(n => n.text), legacyNodes.map(n => n.text));
+  });
+  await page.getByRole("tab", { name: "Quadro", exact: true }).click();
+  await page.getByRole("tab", { name: "Antigo", exact: true }).click();
+  await page.locator(".board-box").nth(1).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Separar blocos", exact: true }).count(), 0);
 
   // Obsidian-style folder right-click context menu: create folder "scion" at root and create drawing inside it
   await page.getByRole("button", { name: "Primeiros passos", exact: true }).click();

@@ -20,6 +20,7 @@ import {
   FileSpreadsheet,
   X,
 } from "lucide-react";
+import { freePosition, hasOverlap, limitGesture, separateBoxes } from "./boardLayout.mjs";
 import Preview, { Diagram, LocalImage } from "./Preview";
 import ExcalidrawPreview, { emptyExcalidrawScene } from "./ExcalidrawPreview";
 
@@ -237,6 +238,17 @@ export default function Board({
   const [zoom, setZoom] = useState(1);
   const [bgMenuOpen, setBgMenuOpen] = useState(false);
 
+  const viewportRef = useRef(null);
+  const newBoxRef = useRef(null);
+  const needsSeparation = useMemo(() => hasOverlap(board?.nodes || []), [board?.nodes]);
+  const canvasWidth = () => (viewportRef.current?.clientWidth || 1100) / zoom;
+  useEffect(() => {
+    if (!newBoxRef.current) return;
+    viewportRef.current?.querySelector(".board-box.selected")?.scrollIntoView({
+      block: "nearest", inline: "nearest",
+    });
+    newBoxRef.current = null;
+  }, [selectedId]);
   const interactionRef = useRef(null);
   const bgMenuRef = useRef(null);
   const boardRef = useRef(board);
@@ -281,18 +293,15 @@ export default function Board({
           ...prev,
           nodes: prev.nodes.map((n) => {
             if (n.id !== act.id) return n;
-            if (act.kind === "drag") {
-              return {
-                ...n,
-                x: Math.max(12, Math.round(act.origX + dx)),
-                y: Math.max(12, Math.round(act.origY + dy)),
-              };
-            }
-            return {
-              ...n,
+            const resizing = act.kind === "resize";
+            const wanted = resizing ? {
               width: Math.max(220, Math.round(act.origW + dx)),
               height: Math.max(150, Math.round(act.origH + dy)),
+            } : {
+              x: Math.max(12, Math.round(act.origX + dx)),
+              y: Math.max(12, Math.round(act.origY + dy)),
             };
+            return limitGesture(n, prev.nodes, wanted, resizing);
           }),
         };
       });
@@ -375,13 +384,16 @@ export default function Board({
       {
         id,
         type,
-        x: 36 + (count % 3) * 60 + Math.floor(count / 3) * 30,
-        y: 36 + (count % 4) * 52,
         ...defaults[type],
       },
       count,
     );
-    commit((prev) => ({ ...prev, nodes: [...prev.nodes, node] }));
+    const width = canvasWidth();
+    commit((prev) => ({
+      ...prev,
+      nodes: [...prev.nodes, { ...node, ...freePosition(prev.nodes, node, width) }],
+    }));
+    newBoxRef.current = id;
     setSelectedId(id);
     if (type === "markdown" || type === "mermaid") setEditingId(id);
   };
@@ -689,6 +701,13 @@ export default function Board({
                     : "Clique no box de origem…"
                   : "Conectar boxes"}
               </button>
+              {needsSeparation && (
+                <button type="button" className="chip-btn" onClick={() =>
+                  commit((prev) => ({ ...prev, nodes: separateBoxes(prev.nodes, canvasWidth()) }))
+                }>
+                  Separar blocos
+                </button>
+              )}
               <div className="zoom-group">
                 <button
                   type="button"
@@ -716,6 +735,7 @@ export default function Board({
       </div>
 
       <div
+        ref={viewportRef}
         className="board-viewport"
         style={buildBoardBgStyle(board.background, boardBg, dark)}
       >
