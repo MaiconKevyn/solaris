@@ -1,7 +1,7 @@
 import { _electron as electron } from "playwright-core";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,6 +40,16 @@ async function eventually(check) {
   }
   throw error;
 }
+async function renameTitle(page, initial, next) {
+  const field = page.getByRole("textbox", { name: "Título do arquivo" });
+  await eventually(async () => assert.equal(await field.inputValue(), initial));
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  await field.click();
+  await field.fill(next);
+  await field.press("Enter");
+  await eventually(async () => assert.equal(await field.inputValue(), next));
+}
+
 try {
   let page = await launch();
   await page
@@ -48,12 +58,22 @@ try {
   await page.locator("figure svg[role], figure div svg").first().waitFor();
   await page.getByRole("link", { name: "Primeiros passos" }).click();
   await page.getByRole("button", { name: "Nova nota", exact: true }).click();
-  await page
-    .getByRole("textbox", { name: "Nome", exact: true })
-    .fill("Teste local");
-  await page.getByRole("button", { name: "Criar", exact: true }).click();
   const editor = page.getByRole("textbox", { name: "Editor Markdown" });
+  const titleField = page.getByRole("textbox", { name: "Título do arquivo" });
   await editor.fill("# Texto salvo\n\nOlá, Solaris.");
+  await titleField.fill("Nome cancelado");
+  await titleField.press("Escape");
+  assert.equal(await titleField.inputValue(), "Sem título");
+  await titleField.fill("Primeiros passos");
+  await titleField.press("Enter");
+  await page.getByRole("alert").filter({ hasText: "Já existe" }).waitFor();
+  assert.ok((await stat(path.join(vault, "Sem título.md"))).isFile());
+  await titleField.fill("Teste local");
+  await editor.click();
+  await eventually(async () => {
+    assert.equal(await titleField.inputValue(), "Teste local");
+    assert.equal(await readFile(path.join(vault, "Teste local.md"), "utf8"), "# Texto salvo\n\nOlá, Solaris.");
+  });
   await page.getByRole("button", { name: "Ler", exact: true }).click();
   await page.getByRole("heading", { name: "Texto salvo" }).waitFor();
   await eventually(async () =>
@@ -71,12 +91,23 @@ try {
     "Alteração externa",
   );
   await page.getByRole("button", { name: "Dispensar aviso" }).click();
+
+  // Appearance Studio + Theme + Snippets (Phase 3)
   await page.getByRole("button", { name: "Aparência", exact: true }).click();
   await page.getByLabel("Tema", { exact: true }).selectOption("dark");
-  await page.getByRole("button", { name: "Fechar", exact: true }).click();
-  await page.getByRole("button", { name: "Novo desenho", exact: true }).click();
-  await page.getByRole("textbox", { name: "Nome", exact: true }).fill("Mapa");
+  await page.getByRole("tab", { name: /CSS Snippets/ }).click();
+  await page.getByRole("textbox", { name: "Nome do snippet CSS" }).fill("custom");
   await page.getByRole("button", { name: "Criar", exact: true }).click();
+  await page.getByRole("button", { name: "Salvar snippet", exact: true }).click();
+  await page.getByRole("button", { name: "Fechar", exact: true }).click();
+  assert.match(
+    await readFile(path.join(vault, ".solaris/snippets/custom.css"), "utf8"),
+    /\.prose h2/,
+  );
+
+  // Excalidraw standalone
+  await page.getByRole("button", { name: "Novo desenho", exact: true }).click();
+  await renameTitle(page, "Sem título", "Mapa");
   const canvas = page.locator("canvas.interactive");
   await canvas.waitFor();
   await page
@@ -102,6 +133,110 @@ try {
       "rectangle",
     ),
   );
+
+  // Phase 1: Modular Board (.sboard) with Excalidraw + Markdown boxes
+  await page.getByRole("button", { name: "Novo quadro", exact: true }).click();
+  await renameTitle(page, "Sem título", "Quadro");
+  await page.getByRole("button", { name: /\+ Box Excalidraw/ }).click();
+  await page.locator(".board-dock").getByRole("button", { name: "Markdown", exact: true }).click();
+  await page.getByRole("button", { name: "Personalizar fundo do quadro", exact: true }).click();
+  await page.getByRole("button", { name: "Listrado", exact: true }).click();
+  await page.getByRole("button", { name: "Azul Blueprint", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Grade Bento", exact: true }).click();
+  const boardFile = path.join(vault, "Quadro.sboard");
+  await eventually(async () => {
+    const parsed = JSON.parse(await readFile(boardFile, "utf8"));
+    assert.equal(parsed.layout, "grid");
+    assert.equal(parsed.background?.pattern, "stripes");
+    assert.equal(parsed.background?.color, "#eef4fb");
+    assert.equal(parsed.nodes.length, 2);
+    assert.equal(parsed.nodes[0].type, "excalidraw");
+    assert.equal(parsed.nodes[1].type, "markdown");
+  });
+
+  // Phase 2: Export Markdown to PDF and HTML inside vault folder
+  await page.getByRole("button", { name: "Primeiros passos", exact: true }).click();
+  await page.getByRole("button", { name: "Dividido", exact: true }).click();
+  await page.getByRole("button", { name: "Exportar", exact: true }).click();
+  await page.getByPlaceholder("Raiz do cofre ou ex: Exportados").fill("Exportados");
+  await page.getByRole("button", { name: "Salvar PDF no cofre" }).click();
+  await eventually(async () => {
+    const st = await stat(path.join(vault, "Exportados/Primeiros passos.pdf"));
+    assert.ok(st.size > 500);
+  });
+
+  // PDF GoodNotes/Apple Markup: read-only lock by default, toggle pencil to draw + highlight
+  const pdfSvg = page.locator("svg.pdf-annot-svg").first();
+  await page.locator("canvas.pdf-page-canvas").first().waitFor();
+  await pdfSvg.waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "Apenas leitura", exact: true }).getAttribute("aria-pressed"),
+    "true",
+  );
+  assert.equal(await page.locator(".pdf-markup-bar").count(), 0);
+
+  await page.getByRole("button", { name: "Editar PDF", exact: true }).click();
+  await page.locator(".pdf-markup-bar").waitFor();
+  const pdfBox = await pdfSvg.boundingBox();
+  // Pen stroke
+  await page.mouse.move(pdfBox.x + 80, pdfBox.y + 80);
+  await page.mouse.down();
+  await page.mouse.move(pdfBox.x + 180, pdfBox.y + 110, { steps: 6 });
+  await page.mouse.up();
+  // Switch to Highlighter and draw highlight stroke
+  await page.getByRole("button", { name: "Marca-texto", exact: true }).click();
+  await page.mouse.move(pdfBox.x + 80, pdfBox.y + 150);
+  await page.mouse.down();
+  await page.mouse.move(pdfBox.x + 240, pdfBox.y + 150, { steps: 6 });
+  await page.mouse.up();
+  await eventually(async () => {
+    assert.equal(await pdfSvg.locator("path").count(), 2);
+  });
+  // Switch back to Lock (read-only): toolbar hides, annotations remain visible
+  await page.getByRole("button", { name: "Apenas leitura", exact: true }).click();
+  assert.equal(await page.locator(".pdf-markup-bar").count(), 0);
+  assert.equal(await pdfSvg.locator("path").count(), 2);
+
+  // HTML creation & preview
+  await page.getByRole("button", { name: "Novo HTML", exact: true }).click();
+  await renameTitle(page, "Sem título", "Resumo");
+  await page.locator("iframe.html-iframe").waitFor();
+
+  // Obsidian-style folder right-click context menu: create folder "scion" at root and create drawing inside it
+  await page.getByRole("button", { name: "Primeiros passos", exact: true }).click();
+  await page.getByRole("button", { name: "Nova pasta", exact: true }).click();
+  await page.getByRole("textbox", { name: "Nome", exact: true }).fill("scion");
+  await page.getByRole("button", { name: "Criar", exact: true }).click();
+  const scionFolder = page.getByRole("button", { name: "scion", exact: true });
+  await scionFolder.waitFor();
+  await scionFolder.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Novo desenho (.excalidraw)" }).click();
+  await renameTitle(page, "Sem título", "FluxoScion");
+  await eventually(async () => {
+    const st = await stat(path.join(vault, "scion/FluxoScion.excalidraw"));
+    assert.ok(st.size > 10);
+  });
+
+  await page.locator("nav").getByTitle("scion/FluxoScion.excalidraw", { exact: true })
+    .dragTo(page.getByRole("button", { name: "Exportados", exact: true }));
+  await eventually(async () => assert.ok((await stat(path.join(vault, "Exportados/FluxoScion.excalidraw"))).isFile()));
+  await assert.rejects(stat(path.join(vault, "scion/FluxoScion.excalidraw")), { code: "ENOENT" });
+
+  // Right-click file -> Duplicate
+  await page.getByRole("button", { name: "FluxoScion", exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Duplicar" }).click();
+  await eventually(async () => {
+    const st = await stat(path.join(vault, "Exportados/FluxoScion (cópia).excalidraw"));
+    assert.ok(st.size > 10);
+  });
+
+  // Command Palette opens & filters
+  await page.getByRole("button", { name: "Paleta de comandos (⌘P)" }).click();
+  await page.getByRole("dialog", { name: "Paleta de comandos" }).waitFor();
+  await page.keyboard.press("Escape");
+
+  // Switch back to Teste local, verify tabs & autosave on close
   await page.getByRole("button", { name: "Teste local", exact: true }).click();
   await page.getByRole("button", { name: "Mapa", exact: true }).click();
   await canvas.waitFor();
@@ -169,7 +304,7 @@ try {
   );
   assert.deepEqual(failures, []);
   console.log(
-    "OK · Markdown, Mermaid, wikilink, autosave, conflito, Excalidraw, preferências e reabertura.",
+    "OK · Markdown++, Split, Quadro .sboard, PDF/HTML export & viewer, CSS Snippets, Excalidraw e reabertura.",
   );
 } finally {
   if (app) await app.close().catch(() => {});

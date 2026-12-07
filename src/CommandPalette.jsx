@@ -1,0 +1,118 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Command, Search } from "lucide-react";
+
+export default function CommandPalette({ commands, files, onOpenFile, onClose }) {
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState(0);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+
+  const items = useMemo(() => {
+    const q = query.trim().toLocaleLowerCase();
+    const matchedCmds = commands
+      .filter(
+        (c) =>
+          !q ||
+          c.label.toLocaleLowerCase().includes(q) ||
+          (c.keywords || "").toLocaleLowerCase().includes(q),
+      )
+      .map((c) => ({ ...c, group: "Comando" }));
+    const matchedFiles = files
+      .filter((f) => f.kind !== "folder" && (!q || f.name.toLocaleLowerCase().includes(q)))
+      .slice(0, 12)
+      .map((f) => ({
+        id: "file:" + f.name,
+        label: f.name,
+        icon: f.icon,
+        hint: f.kindLabel,
+        group: "Arquivo",
+        run: () => onOpenFile(f.name),
+      }));
+    return q ? [...matchedCmds, ...matchedFiles] : matchedCmds;
+  }, [query, commands, files, onOpenFile]);
+
+  useEffect(() => {
+    setSelected(0);
+  }, [query]);
+
+  const execute = (item) => {
+    if (!item) return;
+    onClose();
+    item.run();
+  };
+
+  return (
+    <div
+      className="palette-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="palette-dialog"
+        role="dialog"
+        aria-label="Paleta de comandos"
+      >
+        <div className="palette-input-row">
+          <Search size={16} />
+          <input
+            ref={inputRef}
+            aria-label="Pesquisar comandos ou arquivos"
+            placeholder="Digite um comando ou nome de arquivo…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                onClose();
+              } else if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setSelected((i) => (items.length ? (i + 1) % items.length : 0));
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setSelected((i) =>
+                  items.length ? (i - 1 + items.length) % items.length : 0,
+                );
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                execute(items[selected]);
+              }
+            }}
+          />
+          <kbd>ESC</kbd>
+        </div>
+
+        <div className="palette-list" role="listbox">
+          {items.map((item, idx) => {
+            const Icon = item.icon || Command;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="option"
+                aria-selected={idx === selected}
+                className={"palette-item" + (idx === selected ? " active" : "")}
+                onMouseEnter={() => setSelected(idx)}
+                onClick={() => execute(item)}
+              >
+                <Icon size={15} />
+                <span className="palette-label">{item.label}</span>
+                <span className="palette-meta">
+                  {item.hint || item.group}
+                </span>
+              </button>
+            );
+          })}
+          {items.length === 0 && (
+            <p className="hint" style={{ padding: "14px 12px", margin: 0 }}>
+              Nenhum comando ou arquivo encontrado.
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

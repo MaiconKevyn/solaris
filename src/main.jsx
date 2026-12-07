@@ -1,64 +1,158 @@
-import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  Sun,
+  ArrowLeft,
+  ArrowRight,
   BookOpen,
   Check,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
   ChevronsUpDown,
+  Columns2,
+  Command,
+  Copy,
+  Download,
+  FileCode2,
+  FilePlus2,
+  FileSpreadsheet,
   FileText,
   Folder,
+  FolderInput,
   FolderOpen,
   FolderPlus,
+  LayoutGrid,
+  Link2,
+  ListTree,
+  Lock,
+  MoreHorizontal,
   PanelLeft,
   Paperclip,
   Pencil,
   PenTool,
   Plus,
+  RotateCw,
   Search,
   Settings2,
+  Star,
+  Sun,
+  Trash2,
   Upload,
   X,
-  RotateCw,
 } from "lucide-react";
-import Preview, { LocalImage } from "./Preview";
+import Preview, { LocalImage, extractOutline, extractTags } from "./Preview";
+import Board, { parseBoard } from "./Board";
+import { HtmlViewer } from "./DocumentViewers";
+import AppearanceStudio, { defaultAppearance } from "./AppearanceStudio";
+import ContextMenu from "./ContextMenu";
+import CommandPalette from "./CommandPalette";
+import { buildExportHtml } from "./exporter";
 import { documentSession } from "./document";
 import "./style.css";
 
 window.EXCALIDRAW_ASSET_PATH = "solaris://app/";
 const Drawing = lazy(() => import("./Drawing"));
+const PdfAnnotator = lazy(() => import("./PdfAnnotator"));
 const api = window.solaris;
+
 const leaf = (path) => path?.split("/").pop() || "";
 const title = (path) =>
-  leaf(path).replace(/\.(?:md|markdown|excalidraw)$/i, "");
+  leaf(path).replace(/\.(?:md|markdown|excalidraw|sboard|canvas)$/i, "");
+const fileStem = (path) => leaf(path).replace(/\.[^.]+$/, "");
 const parent = (path) => path?.split("/").slice(0, -1).join("/") || "";
-const defaults = {
-  theme: "system",
-  accent: "#b25b32",
-  font: "serif",
-  size: 18,
-  width: 700,
-  css: "",
-};
+
 function initialPrefs() {
   try {
-    return { ...defaults, ...JSON.parse(localStorage.getItem("appearance")) };
+    return {
+      ...defaultAppearance,
+      ...JSON.parse(localStorage.getItem("appearance")),
+    };
   } catch {
-    return defaults;
+    return defaultAppearance;
   }
 }
+
+function loadBookmarks(vaultName) {
+  try {
+    const raw = JSON.parse(localStorage.getItem("solaris:bookmarks") || "{}");
+    return Array.isArray(raw[vaultName]) ? raw[vaultName] : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveBookmarks(vaultName, list) {
+  try {
+    const raw = JSON.parse(localStorage.getItem("solaris:bookmarks") || "{}");
+    raw[vaultName] = list;
+    localStorage.setItem("solaris:bookmarks", JSON.stringify(raw));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const fileIcons = {
   folder: Folder,
+  board: LayoutGrid,
   drawing: PenTool,
   note: FileText,
+  html: FileCode2,
+  pdf: FileSpreadsheet,
   attachment: Paperclip,
 };
+
 const types = {
   note: "Nota Markdown",
+  board: "Quadro Modular",
   drawing: "Desenho Excalidraw",
+  html: "Documento HTML",
+  pdf: "Documento PDF",
   attachment: "Anexo",
 };
+
+function inferKind(entries, name) {
+  const found = entries.find((e) => e.name === name)?.kind;
+  if (found) return found;
+  if (!name) return "note";
+  if (/\.excalidraw$/i.test(name)) return "drawing";
+  if (/\.(sboard|canvas)$/i.test(name)) return "board";
+  if (/\.html?$/i.test(name)) return "html";
+  if (/\.pdf$/i.test(name)) return "pdf";
+  if (/\.(md|markdown)$/i.test(name)) return "note";
+  return "attachment";
+}
+
+function FileTitle({ path, disabled, rename, inputRef }) {
+  const stem = fileStem(path);
+  const [value, setValue] = useState(stem);
+  const cancel = useRef(false);
+  return (
+    <input
+      ref={inputRef}
+      className="file-title"
+      aria-label="Título do arquivo"
+      title={path + " — clique para renomear"}
+      value={value}
+      readOnly={disabled}
+      onFocus={(event) => event.target.select()}
+      onChange={(event) => setValue(event.target.value)}
+      onBlur={() => {
+        if (!cancel.current) rename(value);
+        cancel.current = false;
+        setValue(stem);
+      }}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Escape" || event.key === "Enter") {
+          event.preventDefault();
+          cancel.current = event.key === "Escape";
+          event.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
 function IconButton({ label, children, ...props }) {
   return (
     <button
@@ -72,7 +166,8 @@ function IconButton({ label, children, ...props }) {
     </button>
   );
 }
-function Modal({ heading, close, children }) {
+
+function Modal({ heading, close, wide = false, children }) {
   const ref = useRef(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -80,7 +175,7 @@ function Modal({ heading, close, children }) {
     return () => dialog.close();
   }, []);
   return (
-    <dialog ref={ref} onCancel={close}>
+    <dialog ref={ref} className={wide ? "wide" : ""} onCancel={close}>
       <header>
         <h2>{heading}</h2>
         <IconButton label="Fechar" onClick={close}>
@@ -91,96 +186,38 @@ function Modal({ heading, close, children }) {
     </dialog>
   );
 }
-function Appearance({ prefs, update, close }) {
-  const field = (key, value) => update({ ...prefs, [key]: value });
-  return (
-    <Modal heading="Aparência" close={close}>
-      <div className="fields">
-        <label>
-          Tema
-          <select
-            aria-label="Tema"
-            value={prefs.theme}
-            onChange={(e) => field("theme", e.target.value)}
-          >
-            <option value="system">Do sistema</option>
-            <option value="light">Claro</option>
-            <option value="dark">Escuro</option>
-          </select>
-        </label>
-        <label>
-          Cor de destaque
-          <input
-            type="color"
-            value={prefs.accent}
-            onChange={(e) => field("accent", e.target.value)}
-          />
-        </label>
-        <label>
-          Fonte de leitura
-          <select
-            aria-label="Fonte de leitura"
-            value={prefs.font}
-            onChange={(e) => field("font", e.target.value)}
-          >
-            <option value="serif">Serifada</option>
-            <option value="sans-serif">Sem serifa</option>
-            <option value="monospace">Monoespaçada</option>
-          </select>
-        </label>
-        <label>
-          Tamanho · {prefs.size} px
-          <input
-            type="range"
-            min="14"
-            max="28"
-            value={prefs.size}
-            onChange={(e) => field("size", +e.target.value)}
-          />
-        </label>
-        <label>
-          Largura · {prefs.width} px
-          <input
-            type="range"
-            min="480"
-            max="1080"
-            step="20"
-            value={prefs.width}
-            onChange={(e) => field("width", +e.target.value)}
-          />
-        </label>
-        <label className="stack">
-          CSS personalizado
-          <textarea
-            rows="4"
-            spellCheck={false}
-            placeholder=".prose h1 { font-style: italic; }"
-            value={prefs.css}
-            onChange={(e) => field("css", e.target.value)}
-          />
-        </label>
-        <button onClick={() => update(defaults)}>
-          Restaurar aparência padrão
-        </button>
-      </div>
-    </Modal>
-  );
-}
 
 function App() {
   const [vault, setVault] = useState(null),
-    [entries, setEntries] = useState([]);
+    [entries, setEntries] = useState([]),
+    [snippets, setSnippets] = useState([]);
   const [file, setFile] = useState(null),
+    [openTabs, setOpenTabs] = useState([]),
     [body, setBody] = useState(""),
-    [mode, setMode] = useState("read");
+    [mode, setMode] = useState("read"),
+    [pdfEditMode, setPdfEditMode] = useState(false);
+  const [history, setHistory] = useState([]),
+    [historyIndex, setHistoryIndex] = useState(-1);
+  const [bookmarks, setBookmarks] = useState([]);
+  const [selectedFolder, setSelectedFolder] = useState(null);
+  const [showInspector, setShowInspector] = useState(false);
+  const [backlinks, setBacklinks] = useState([]);
   const [status, setStatus] = useState("Salvo no Mac"),
     [notice, notify] = useState("");
   const [collapsed, collapse] = useState(new Set()),
     [query, search] = useState(""),
+    [searchMode, setSearchMode] = useState("name"),
+    [contentMatches, setContentMatches] = useState([]),
     [sidebar, showSidebar] = useState(true);
+  const [ctxMenu, setCtxMenu] = useState(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [draggedPath, setDraggedPath] = useState(null),
+    [dragOverTarget, setDragOverTarget] = useState(null);
   const [modal, setModal] = useState(""),
     [name, setName] = useState(""),
-    [folder, setFolder] = useState("");
+    [folder, setFolder] = useState(""),
+    [manageTarget, setManageTarget] = useState(null),
+    [exportFormat, setExportFormat] = useState("pdf");
   const [formError, setFormError] = useState(""),
     [busy, setBusy] = useState(false);
   const [prefs, setPrefs] = useState(initialPrefs),
@@ -189,16 +226,29 @@ function App() {
     );
   const dark =
     prefs.theme === "dark" || (prefs.theme === "system" && systemDark);
+
   const lock = useRef(false),
     scope = useRef(null),
     input = useRef(null),
+    editorRef = useRef(null),
+    titleRef = useRef(null),
+    proseWrapRef = useRef(null),
     session = useRef(null);
+
   if (!session.current)
     session.current = documentSession(
       (...args) => api.save(scope.current.id, ...args),
       setStatus,
       (newName) => {
-        setFile((old) => ({ ...old, name: newName }));
+        setFile((old) => {
+          const oldName = old?.name;
+          if (oldName) {
+            setOpenTabs((tabs) =>
+              tabs.map((t) => (t === oldName ? newName : t)),
+            );
+          }
+          return { ...old, name: newName };
+        });
         notify(
           "O arquivo mudou no disco. Suas alterações foram salvas em " +
             newName +
@@ -211,6 +261,7 @@ function App() {
       },
     );
   const draft = session.current;
+
   async function run(action) {
     if (lock.current) return;
     lock.current = true;
@@ -226,28 +277,64 @@ function App() {
       setBusy(false);
     }
   }
-  function load(next, edit = false) {
+
+  function load(next, editMode = false, recordHistory = true) {
     draft.open(next);
     setFile(next && { ...next, viewId: crypto.randomUUID() });
     setBody(next?.content ?? "");
-    setMode(edit ? "edit" : "read");
+    setMode(editMode ? "edit" : "read");
+    setPdfEditMode(false);
     setStatus("Salvo no Mac");
+    if (next?.name) {
+      setSelectedFolder(null);
+      setOpenTabs((tabs) =>
+        tabs.includes(next.name) ? tabs : [...tabs, next.name],
+      );
+      if (recordHistory) {
+        setHistory((prev) => {
+          const base = prev.slice(0, historyIndex + 1);
+          if (base[base.length - 1] === next.name) return base;
+          const nextHist = [...base, next.name].slice(-40);
+          setHistoryIndex(nextHist.length - 1);
+          return nextHist;
+        });
+      }
+    }
   }
-  async function openFile(name, edit = false) {
-    const next = await api.read(scope.current.id, name);
-    load(next, edit);
+
+  async function openFile(fileName, editMode = false, recordHistory = true) {
+    const next = await api.read(scope.current.id, fileName);
+    load(next, editMode, recordHistory);
     collapse(
-      (old) => new Set([...old].filter((dir) => !name.startsWith(dir + "/"))),
+      (old) => new Set([...old].filter((dir) => !fileName.startsWith(dir + "/"))),
     );
   }
+
+  async function loadSnippets(vaultId) {
+    try {
+      setSnippets(await api.listSnippets(vaultId));
+    } catch {
+      setSnippets([]);
+    }
+  }
+
   async function openVault(next) {
     scope.current = next;
     setVault(next);
     setEntries([]);
+    setOpenTabs([]);
+    setHistory([]);
+    setHistoryIndex(-1);
+    setSelectedFolder(null);
+    setBookmarks(loadBookmarks(next.name));
     search("");
+    setContentMatches([]);
     collapse(new Set());
-    load(null);
-    const files = await api.list(next.id);
+    load(null, false, false);
+    const [files] = await Promise.all([
+      api.list(next.id),
+      loadSnippets(next.id),
+    ]);
     setEntries(files);
     const first =
       files.find((e) => e.name === "Primeiros passos.md") ||
@@ -255,85 +342,616 @@ function App() {
       files.find((e) => e.kind !== "folder");
     if (first) await openFile(first.name);
   }
+
   useEffect(() => {
     run(async () => openVault(await api.current()));
   }, []);
+
   useEffect(() => {
     const media = matchMedia("(prefers-color-scheme: dark)");
     const listen = (e) => setSystemDark(e.matches);
     media.addEventListener("change", listen);
     return () => media.removeEventListener("change", listen);
   }, []);
+
   useEffect(() => {
     localStorage.setItem("appearance", JSON.stringify(prefs));
     document.documentElement.dataset.theme = dark ? "dark" : "light";
+    document.documentElement.dataset.preset = prefs.preset || "paper";
   }, [prefs, dark]);
+
+  // Refresh real backlinks whenever active file or inspector changes
+  useEffect(() => {
+    if (!vault || !file?.name || !showInspector) {
+      setBacklinks([]);
+      return;
+    }
+    let active = true;
+    api
+      .backlinks(vault.id, file.name)
+      .then((list) => {
+        if (active) setBacklinks(list);
+      })
+      .catch(() => {
+        if (active) setBacklinks([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [vault, file?.name, showInspector, entries]);
+
+  // Debounced full-text vault content search
+  useEffect(() => {
+    if (!vault || searchMode !== "content" || !query.trim()) {
+      setContentMatches([]);
+      return;
+    }
+    let active = true;
+    const t = setTimeout(() => {
+      api
+        .searchContent(vault.id, query.trim())
+        .then((res) => {
+          if (active) setContentMatches(res);
+        })
+        .catch(() => {
+          if (active) setContentMatches([]);
+        });
+    }, 180);
+    return () => {
+      active = false;
+      clearTimeout(t);
+    };
+  }, [vault, searchMode, query]);
+
   function choose() {
     run(async () => {
       const next = await api.choose(vault.id);
       if (next) await openVault(next);
     });
   }
-  function newItem(kind) {
-    setName("");
-    setFolder(parent(file?.name));
-    setFormError("");
-    setModal(kind);
+
+  function defaultTargetFolder() {
+    if (selectedFolder !== null) return selectedFolder;
+    return parent(file?.name);
   }
-  function create(e) {
+
+  function newItem(kind, targetFolder = defaultTargetFolder()) {
+    if (kind === "folder") {
+      setName("");
+      setFolder(targetFolder);
+      setFormError("");
+      setModal("folder");
+      return;
+    }
+    run(async () => {
+      const path = await api.createUntitled(vault.id, targetFolder, kind);
+      setEntries(await api.list(vault.id));
+      search("");
+      await openFile(path, kind === "note");
+      if (kind === "note") requestAnimationFrame(() => editorRef.current?.focus());
+    });
+  }
+
+  function createFolder(e) {
     e.preventDefault();
     run(async () => {
-      let base = name.trim();
+      const base = name.trim();
       if (!base || /[/\\]/.test(base) || base.startsWith("."))
-        throw new Error("Informe um nome de arquivo válido.");
-      if (modal === "note" && !/\.(md|markdown)$/i.test(base)) base += ".md";
-      if (modal === "drawing" && !/\.excalidraw$/i.test(base))
-        base += ".excalidraw";
+        throw new Error("Informe um nome de pasta válido.");
       const path = folder ? folder + "/" + base : base;
       if (entries.some((entry) => entry.name === path))
         throw new Error("Esse nome já existe nesta pasta.");
-      await api.create(vault.id, path, modal);
+      await api.create(vault.id, path, "folder");
       setEntries(await api.list(vault.id));
       search("");
-      if (modal !== "folder") await openFile(path, true);
-      else
-        collapse(
-          (old) =>
-            new Set([...old].filter((dir) => !path.startsWith(dir + "/"))),
-        );
+      collapse((old) => new Set([...old].filter((dir) => !path.startsWith(dir + "/"))));
       setModal("");
     });
   }
-  function navigate(name) {
-    run(() => openFile(name));
+
+  function renameFromTitle(value) {
+    const base = value.trim();
+    const extension = leaf(file.name).slice(fileStem(file.name).length);
+    if (base === fileStem(file.name)) return;
+    run(async () => {
+      if (!base || /[/\\]/.test(base) || base.startsWith("."))
+        throw new Error("Informe um nome de arquivo válido.");
+      if (draft.current()?.name !== file.name)
+        throw new Error("O arquivo aberto mudou. Confira o título antes de renomear.");
+      const renamed = extension && base.toLowerCase().endsWith(extension.toLowerCase())
+        ? base.slice(0, -extension.length) + extension
+        : base + extension;
+      const folder = parent(file.name);
+      await applyRenameOrMove(file.name, folder ? folder + "/" + renamed : renamed);
+    });
   }
+
+  function openManageModal(entry) {
+    setManageTarget(entry);
+    setName(leaf(entry.name));
+    setFolder(parent(entry.name));
+    setFormError("");
+    setModal("manage");
+  }
+
+  async function applyRenameOrMove(oldPath, targetPath) {
+    if (targetPath === oldPath) return;
+    await api.rename(vault.id, oldPath, targetPath);
+    const updated = await api.list(vault.id);
+    setEntries(updated);
+    const oldPrefix = oldPath + "/";
+    const remap = (p) =>
+      p === oldPath
+        ? targetPath
+        : p.startsWith(oldPrefix)
+          ? targetPath + "/" + p.slice(oldPrefix.length)
+          : p;
+    setOpenTabs((tabs) => tabs.map(remap));
+    setHistory((paths) => paths.map(remap));
+    setSelectedFolder((dir) => dir && remap(dir));
+    setBookmarks((prev) => {
+      const next = prev.map(remap);
+      if (vault) saveBookmarks(vault.name, next);
+      return next;
+    });
+    const active = draft.current();
+    if (active && remap(active.name) !== active.name) {
+      const nextName = remap(active.name);
+      draft.relocate(nextName);
+      setFile((old) => ({ ...old, name: nextName }));
+      collapse((old) => new Set([...old].filter((dir) => !nextName.startsWith(dir + "/"))));
+    }
+    notify("Movido/renomeado para " + targetPath + ".");
+  }
+
+  function submitRenameOrMove(e) {
+    e.preventDefault();
+    if (!manageTarget) return;
+    run(async () => {
+      const base = name.trim();
+      if (!base || /[/\\]/.test(base) || base.startsWith("."))
+        throw new Error("Informe um nome válido.");
+      const targetPath = folder ? folder + "/" + base : base;
+      await applyRenameOrMove(manageTarget.name, targetPath);
+      setModal("");
+    });
+  }
+
+  function moveByDrag(srcPath, destFolder) {
+    if (!srcPath || srcPath === destFolder) return;
+    if (destFolder && destFolder.startsWith(srcPath + "/")) return;
+    const base = leaf(srcPath);
+    const targetPath = destFolder ? destFolder + "/" + base : base;
+    if (targetPath === srcPath) return;
+    run(async () => {
+      await applyRenameOrMove(srcPath, targetPath);
+    });
+  }
+
+  function trashItem(targetName) {
+    run(async () => {
+      const prefix = targetName + "/";
+      await api.trash(vault.id, targetName);
+      const updated = await api.list(vault.id);
+      setEntries(updated);
+      const remainingTabs = openTabs.filter(
+        (t) => t !== targetName && !t.startsWith(prefix),
+      );
+      setOpenTabs(remainingTabs);
+      setBookmarks((prev) => {
+        const next = prev.filter((b) => b !== targetName && !b.startsWith(prefix));
+        if (vault) saveBookmarks(vault.name, next);
+        return next;
+      });
+      if (file?.name === targetName || file?.name?.startsWith(prefix)) {
+        if (remainingTabs.length) {
+          await openFile(remainingTabs[remainingTabs.length - 1], false, false);
+        } else {
+          load(null, false, false);
+        }
+      }
+      setModal("");
+      notify("Movido para a Lixeira: " + targetName);
+    });
+  }
+
+  function duplicateItem(targetName) {
+    run(async () => {
+      const res = await api.duplicate(vault.id, targetName);
+      setEntries(await api.list(vault.id));
+      await openFile(res.name);
+      notify("Duplicado como " + res.name + ".");
+    });
+  }
+
+  function toggleBookmark(targetName) {
+    if (!vault || !targetName) return;
+    setBookmarks((prev) => {
+      const exists = prev.includes(targetName);
+      const next = exists
+        ? prev.filter((b) => b !== targetName)
+        : [targetName, ...prev];
+      saveBookmarks(vault.name, next);
+      notify(
+        exists
+          ? "Removido dos favoritos: " + leaf(targetName)
+          : "Adicionado aos favoritos: " + leaf(targetName),
+      );
+      return next;
+    });
+  }
+
+  function copyText(text, message) {
+    navigator.clipboard
+      ?.writeText(text)
+      .then(() => notify(message))
+      .catch(() => notify("Não foi possível copiar para a área de transferência."));
+  }
+
+  function toggleAllFolders() {
+    const allFolders = entries
+      .filter((e) => e.kind === "folder")
+      .map((e) => e.name);
+    if (!allFolders.length) return;
+    const allCollapsed = allFolders.every((f) => collapsed.has(f));
+    collapse(allCollapsed ? new Set() : new Set(allFolders));
+  }
+
+  function openExportModal(targetFile = file) {
+    if (!targetFile) return;
+    const stem = title(targetFile.name);
+    setName(stem);
+    setFolder(parent(targetFile.name));
+    setExportFormat("pdf");
+    setFormError("");
+    setModal("export");
+  }
+
+  function submitExport(e) {
+    e.preventDefault();
+    if (!file) return;
+    run(async () => {
+      let base = name.trim();
+      if (!base || /[/\\]/.test(base) || base.startsWith("."))
+        throw new Error("Informe um nome válido para exportação.");
+      const ext = exportFormat === "pdf" ? ".pdf" : ".html";
+      if (!base.toLowerCase().endsWith(ext)) base += ext;
+      const cleanFolder = folder.trim().replace(/^\/+|\/+$/g, "");
+      const targetPath = cleanFolder ? cleanFolder + "/" + base : base;
+      const currentKind = inferKind(entries, file.name);
+      const proseEl = proseWrapRef.current?.querySelector(".prose") || null;
+      const htmlDoc = await buildExportHtml({
+        kind: currentKind,
+        name: file.name,
+        body,
+        vault: vault.id,
+        prefs,
+        proseElement: proseEl,
+      });
+      const result =
+        exportFormat === "pdf"
+          ? await api.exportPdf(vault.id, targetPath, htmlDoc)
+          : await api.exportHtml(vault.id, targetPath, htmlDoc);
+      setEntries(await api.list(vault.id));
+      setModal("");
+      await openFile(result.name);
+      notify("Exportado com sucesso em " + result.name);
+    });
+  }
+
+  function pinToBoard(boardPath, nodeSpec) {
+    run(async () => {
+      const doc = await api.read(vault.id, boardPath);
+      const parsed = parseBoard(doc.content);
+      if (!parsed) throw new Error("Não foi possível ler o quadro de destino.");
+      const count = parsed.nodes.length;
+      parsed.nodes.push({
+        id: "box-" + crypto.randomUUID().slice(0, 8),
+        type: nodeSpec.type,
+        title: nodeSpec.title,
+        file: nodeSpec.file,
+        x: 40 + (count % 3) * 70,
+        y: 40 + (count % 4) * 60,
+        width: 380,
+        height: 320,
+        text: "",
+        scene: null,
+        caption: "",
+        allowScripts: false,
+      });
+      await api.save(
+        vault.id,
+        boardPath,
+        JSON.stringify(parsed, null, 2),
+        doc.revision,
+      );
+      await openFile(boardPath);
+      notify(`"${nodeSpec.title}" fixado no quadro ${boardPath}.`);
+    });
+  }
+
+  function closeTab(tabName) {
+    run(async () => {
+      const nextTabs = openTabs.filter((t) => t !== tabName);
+      setOpenTabs(nextTabs);
+      if (file?.name === tabName) {
+        if (nextTabs.length) {
+          await openFile(nextTabs[nextTabs.length - 1], false, false);
+        } else {
+          load(null, false, false);
+        }
+      }
+    });
+  }
+
+  function navigate(targetName) {
+    run(() => openFile(targetName));
+  }
+
+  function goHistory(delta) {
+    const nextIdx = historyIndex + delta;
+    if (nextIdx < 0 || nextIdx >= history.length) return;
+    const targetName = history[nextIdx];
+    if (!entries.some((e) => e.name === targetName)) return;
+    setHistoryIndex(nextIdx);
+    run(() => openFile(targetName, false, false));
+  }
+
   function refresh() {
     run(async () => {
-      const files = await api.list(vault.id);
+      const [files] = await Promise.all([
+        api.list(vault.id),
+        loadSnippets(vault.id),
+      ]);
       setEntries(files);
+      setOpenTabs((tabs) =>
+        tabs.filter((t) => files.some((entry) => entry.name === t)),
+      );
       const active = draft.current();
       if (active && files.some((entry) => entry.name === active.name)) {
         const next = await api.read(vault.id, active.name);
-        if (next.revision !== active.revision) load(next, mode === "edit");
+        if (next.revision !== active.revision)
+          load(next, mode === "edit", false);
       } else if (active) {
-        load(null);
+        load(null, false, false);
         notify("O arquivo foi movido ou excluído no Finder.");
       }
     });
   }
-  function importFiles() {
+
+  function importFiles(targetFolder = undefined) {
     run(async () => {
-      const errors = await api.importFiles(vault.id, parent(file?.name));
+      const dest =
+        targetFolder !== undefined ? targetFolder : defaultTargetFolder();
+      const errors = await api.importFiles(vault.id, dest);
       setEntries(await api.list(vault.id));
       if (errors.length) notify(errors.join(" · "));
     });
   }
+
+  function openEntryContextMenu(e, entry) {
+    e.preventDefault();
+    e.stopPropagation();
+    const x = e.clientX || e.currentTarget.getBoundingClientRect().right;
+    const y = e.clientY || e.currentTarget.getBoundingClientRect().bottom;
+
+    if (!entry) {
+      setCtxMenu({
+        x,
+        y,
+        items: [
+          { type: "header", label: "Criar na raiz do cofre" },
+          { label: "Nova nota (.md)", icon: FileText, onClick: () => newItem("note", "") },
+          { label: "Novo quadro (.sboard)", icon: LayoutGrid, onClick: () => newItem("board", "") },
+          { label: "Novo desenho (.excalidraw)", icon: PenTool, onClick: () => newItem("drawing", "") },
+          { label: "Novo HTML (.html)", icon: FileCode2, onClick: () => newItem("html", "") },
+          { label: "Nova pasta", icon: FolderPlus, onClick: () => newItem("folder", "") },
+          { label: "Importar arquivos…", icon: Upload, onClick: () => importFiles("") },
+          { type: "separator" },
+          {
+            label: "Expandir todas as pastas",
+            icon: ChevronsUpDown,
+            onClick: () => collapse(new Set()),
+          },
+          {
+            label: "Recolher todas as pastas",
+            icon: ChevronsDownUp,
+            onClick: () =>
+              collapse(
+                new Set(entries.filter((i) => i.kind === "folder").map((i) => i.name)),
+              ),
+          },
+        ],
+      });
+      return;
+    }
+
+    if (entry.kind === "folder") {
+      const isCollapsed = collapsed.has(entry.name);
+      setCtxMenu({
+        x,
+        y,
+        items: [
+          { type: "header", label: "Criar em " + leaf(entry.name) },
+          {
+            label: "Nova nota (.md)",
+            icon: FileText,
+            onClick: () => newItem("note", entry.name),
+          },
+          {
+            label: "Novo quadro (.sboard)",
+            icon: LayoutGrid,
+            onClick: () => newItem("board", entry.name),
+          },
+          {
+            label: "Novo desenho (.excalidraw)",
+            icon: PenTool,
+            onClick: () => newItem("drawing", entry.name),
+          },
+          {
+            label: "Novo HTML (.html)",
+            icon: FileCode2,
+            onClick: () => newItem("html", entry.name),
+          },
+          {
+            label: "Nova subpasta",
+            icon: FolderPlus,
+            onClick: () => newItem("folder", entry.name),
+          },
+          {
+            label: "Importar arquivos aqui…",
+            icon: Upload,
+            onClick: () => importFiles(entry.name),
+          },
+          { type: "separator" },
+          {
+            label: isCollapsed ? "Expandir pasta" : "Recolher pasta",
+            icon: isCollapsed ? ChevronDown : ChevronRight,
+            onClick: () =>
+              collapse((old) => {
+                const next = new Set(old);
+                if (!next.delete(entry.name)) next.add(entry.name);
+                return next;
+              }),
+          },
+          {
+            label: "Renomear / Mover…",
+            icon: FolderInput,
+            onClick: () => openManageModal(entry),
+          },
+          {
+            label: "Copiar caminho",
+            icon: Copy,
+            onClick: () => copyText(entry.name, "Caminho copiado: " + entry.name),
+          },
+          {
+            label: "Mostrar no Finder",
+            icon: FolderOpen,
+            onClick: () => run(() => api.reveal(vault.id, entry.name)),
+          },
+          { type: "separator" },
+          {
+            label: "Mover para Lixeira",
+            icon: Trash2,
+            danger: true,
+            onClick: () => trashItem(entry.name),
+          },
+        ],
+      });
+      return;
+    }
+
+    const dir = parent(entry.name);
+    const isFav = bookmarks.includes(entry.name);
+    const exportable = ["note", "board", "drawing", "html"].includes(entry.kind);
+    const wikiName = entry.kind === "note" ? title(entry.name) : leaf(entry.name);
+
+    setCtxMenu({
+      x,
+      y,
+      items: [
+        {
+          label: "Abrir",
+          icon: BookOpen,
+          onClick: () => navigate(entry.name),
+        },
+        {
+          label: isFav ? "Remover dos favoritos" : "Adicionar aos favoritos",
+          icon: Star,
+          onClick: () => toggleBookmark(entry.name),
+        },
+        { type: "separator" },
+        { type: "header", label: dir ? "Criar em " + leaf(dir) : "Criar nesta pasta" },
+        {
+          label: "Nova nota (.md)",
+          icon: FilePlus2,
+          onClick: () => newItem("note", dir),
+        },
+        {
+          label: "Novo quadro (.sboard)",
+          icon: LayoutGrid,
+          onClick: () => newItem("board", dir),
+        },
+        {
+          label: "Novo desenho (.excalidraw)",
+          icon: PenTool,
+          onClick: () => newItem("drawing", dir),
+        },
+        {
+          label: "Novo HTML (.html)",
+          icon: FileCode2,
+          onClick: () => newItem("html", dir),
+        },
+        { type: "separator" },
+        {
+          label: "Duplicar",
+          icon: Copy,
+          onClick: () => duplicateItem(entry.name),
+        },
+        {
+          label: "Renomear / Mover…",
+          icon: FolderInput,
+          onClick: () => openManageModal(entry),
+        },
+        {
+          label: "Copiar wikilink",
+          hint: `[[${wikiName}]]`,
+          icon: Link2,
+          onClick: () => copyText(`[[${wikiName}]]`, `Copiado: [[${wikiName}]]`),
+        },
+        ...(exportable
+          ? [
+              {
+                label: "Exportar PDF / HTML…",
+                icon: Download,
+                onClick: () => {
+                  run(async () => {
+                    if (file?.name !== entry.name) await openFile(entry.name);
+                    openExportModal({ name: entry.name });
+                  });
+                },
+              },
+            ]
+          : []),
+        {
+          label: "Mostrar no Finder",
+          icon: FolderOpen,
+          onClick: () => run(() => api.reveal(vault.id, entry.name)),
+        },
+        { type: "separator" },
+        {
+          label: "Mover para Lixeira",
+          icon: Trash2,
+          danger: true,
+          onClick: () => trashItem(entry.name),
+        },
+      ],
+    });
+  }
+
   function edit(text) {
     if (!lock.current) {
       draft.change(text);
       setBody(text);
     }
   }
+
+  function insertMarkdownSnippet(snippet) {
+    const el = editorRef.current;
+    if (!el) {
+      edit(body + "\n" + snippet);
+      return;
+    }
+    const start = el.selectionStart ?? body.length;
+    const end = el.selectionEnd ?? body.length;
+    const next = body.slice(0, start) + snippet + body.slice(end);
+    edit(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + snippet.length, start + snippet.length);
+    });
+  }
+
   const commands = useRef(null);
   commands.current = (cmd) => {
     if (cmd === "close") {
@@ -344,10 +962,18 @@ function App() {
       run(async () => {});
       return;
     }
+    if (cmd === "palette") {
+      if (!modal && vault) setPaletteOpen((v) => !v);
+      return;
+    }
     if (modal || lock.current || !vault) return;
     if (cmd === "refresh") refresh();
     if (cmd === "choose") choose();
     if (cmd === "note") newItem("note");
+    if (cmd === "board") newItem("board");
+    if (cmd === "drawing") newItem("drawing");
+    if (cmd === "html") newItem("html");
+    if (cmd === "export") openExportModal();
     if (cmd === "settings") setModal("settings");
     if (cmd === "search") {
       showSidebar(true);
@@ -360,15 +986,181 @@ function App() {
     window.addEventListener("focus", refreshOnFocus);
     return () => window.removeEventListener("focus", refreshOnFocus);
   }, []);
-  const kind =
-    entries.find((e) => e.name === file?.name)?.kind ||
-    (file?.name.endsWith(".excalidraw") ? "drawing" : "note");
+
+  const kind = inferKind(entries, file?.name);
   const visible = entries.filter((e) =>
-    query.trim()
+    query.trim() && searchMode === "name"
       ? e.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
       : ![...collapsed].some((dir) => e.name.startsWith(dir + "/")),
   );
+  const validBookmarks = useMemo(
+    () => bookmarks.filter((b) => entries.some((e) => e.name === b)),
+    [bookmarks, entries],
+  );
+  const boardsList = useMemo(
+    () => entries.filter((e) => e.kind === "board"),
+    [entries],
+  );
+  const firstDrawing = useMemo(
+    () => entries.find((e) => e.kind === "drawing")?.name || "Mapa.excalidraw",
+    [entries],
+  );
+  const outline = useMemo(
+    () => (kind === "note" ? extractOutline(body) : []),
+    [kind, body],
+  );
+  const tags = useMemo(
+    () => (kind === "note" ? extractTags(body) : []),
+    [kind, body],
+  );
+  const activeSnippetsCss = useMemo(
+    () =>
+      snippets
+        .filter((s) => prefs.enabledSnippets?.[s.name])
+        .map((s) => s.css)
+        .join("\n"),
+    [snippets, prefs.enabledSnippets],
+  );
   const wordCount = body.trim() ? body.trim().split(/\s+/).length : 0;
+  const canExport =
+    file && ["note", "board", "drawing", "html"].includes(kind);
+
+  const paletteCommands = useMemo(
+    () => [
+      {
+        id: "new-note",
+        label: "Nova nota Markdown (.md)",
+        keywords: "criar arquivo markdown",
+        hint: "⌘N",
+        icon: FileText,
+        run: () => newItem("note"),
+      },
+      {
+        id: "new-board",
+        label: "Novo quadro modular (.sboard)",
+        keywords: "canvas board boxes excalidraw",
+        hint: "⌘⇧N",
+        icon: LayoutGrid,
+        run: () => newItem("board"),
+      },
+      {
+        id: "new-drawing",
+        label: "Novo desenho Excalidraw (.excalidraw)",
+        keywords: "diagrama desenho",
+        icon: PenTool,
+        run: () => newItem("drawing"),
+      },
+      {
+        id: "new-html",
+        label: "Novo documento HTML (.html)",
+        keywords: "pagina web codigo",
+        icon: FileCode2,
+        run: () => newItem("html"),
+      },
+      {
+        id: "new-folder",
+        label: "Nova pasta",
+        keywords: "diretorio folder",
+        icon: FolderPlus,
+        run: () => newItem("folder"),
+      },
+      {
+        id: "import-files",
+        label: "Importar arquivos (PDF, HTML, Imagens…)",
+        keywords: "anexo upload",
+        icon: Upload,
+        run: () => importFiles(),
+      },
+      ...(canExport
+        ? [
+            {
+              id: "export-doc",
+              label: "Exportar arquivo atual para PDF / HTML",
+              keywords: "salvar pdf html imprimir",
+              hint: "⌘⇧E",
+              icon: Download,
+              run: () => openExportModal(),
+            },
+          ]
+        : []),
+      ...(kind === "note" && file
+        ? [
+            {
+              id: "mode-read",
+              label: "Modo Leitura (Markdown)",
+              icon: BookOpen,
+              run: () => setMode("read"),
+            },
+            {
+              id: "mode-split",
+              label: "Modo Dividido / Split View (Markdown)",
+              icon: Columns2,
+              run: () => setMode("split"),
+            },
+            {
+              id: "mode-edit",
+              label: "Modo Edição (Markdown)",
+              icon: Pencil,
+              run: () => setMode("edit"),
+            },
+          ]
+        : []),
+      {
+        id: "toggle-inspector",
+        label: "Alternar painel Índice & Backlinks",
+        keywords: "outline links",
+        icon: ListTree,
+        run: () => setShowInspector((v) => !v),
+      },
+      {
+        id: "toggle-sidebar",
+        label: "Alternar barra lateral",
+        icon: PanelLeft,
+        run: () => showSidebar((v) => !v),
+      },
+      {
+        id: "toggle-theme",
+        label: dark ? "Mudar para tema Claro" : "Mudar para tema Escuro",
+        keywords: "aparencia dark light",
+        icon: Sun,
+        run: () => setPrefs((p) => ({ ...p, theme: dark ? "light" : "dark" })),
+      },
+      {
+        id: "open-settings",
+        label: "Abrir Estúdio de Aparência e CSS Snippets",
+        hint: "⌘,",
+        icon: Settings2,
+        run: () => setModal("settings"),
+      },
+      {
+        id: "toggle-folders",
+        label: "Expandir / Recolher todas as pastas",
+        icon: ChevronsDownUp,
+        run: toggleAllFolders,
+      },
+      {
+        id: "switch-vault",
+        label: "Trocar / Abrir outro cofre…",
+        hint: "⌘O",
+        icon: BookOpen,
+        run: choose,
+      },
+    ],
+    [canExport, kind, file, dark, entries, collapsed],
+  );
+
+  const paletteFiles = useMemo(
+    () =>
+      entries.map((e) => ({
+        ...e,
+        icon: fileIcons[e.kind] || Paperclip,
+        kindLabel: types[e.kind] || "Arquivo",
+      })),
+    [entries],
+  );
+
+  const isBookmarked = file?.name ? bookmarks.includes(file.name) : false;
+
   return (
     <div
       className={"app" + (!sidebar ? " folded" : "")}
@@ -377,27 +1169,102 @@ function App() {
         "--page-width": prefs.width + "px",
         "--reading-size": prefs.size + "px",
         "--reading-font": prefs.font,
+        "--heading-font":
+          prefs.headingFont === "sans-serif"
+            ? "var(--ui)"
+            : prefs.headingFont === "monospace"
+              ? "ui-monospace, Menlo, monospace"
+              : "Georgia, serif",
+        "--box-radius": (prefs.boxRadius ?? 12) + "px",
       }}
     >
-      <style>{prefs.css}</style>
+      <style>{activeSnippetsCss + "\n" + (prefs.css || "")}</style>
       <div className="titlebar">
         <div className="chrome-left">Solaris</div>
-        <div className="breadcrumb">
+        <div className="titlebar-right">
           <IconButton
             label="Alternar barra lateral"
             onClick={() => showSidebar(!sidebar)}
           >
             <PanelLeft />
           </IconButton>
-          <span>{vault?.name}</span>
-          {file && (
-            <>
-              <ChevronRight size={13} />
-              <strong>{file.name}</strong>
-            </>
+
+          <div className="history-nav">
+            <IconButton
+              label="Voltar no histórico"
+              disabled={historyIndex <= 0}
+              onClick={() => goHistory(-1)}
+            >
+              <ArrowLeft />
+            </IconButton>
+            <IconButton
+              label="Avançar no histórico"
+              disabled={historyIndex >= history.length - 1}
+              onClick={() => goHistory(1)}
+            >
+              <ArrowRight />
+            </IconButton>
+          </div>
+
+          {openTabs.length > 0 ? (
+            <div className="tab-strip" role="tablist" aria-label="Abas abertas">
+              {openTabs.map((tabName) => {
+                const tabKind = inferKind(entries, tabName);
+                const TabIcon = fileIcons[tabKind] || FileText;
+                const active = file?.name === tabName;
+                return (
+                  <div
+                    key={tabName}
+                    className={"tab-item" + (active ? " active" : "")}
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className="tab-trigger"
+                      title={tabName}
+                      onClick={() => active ? titleRef.current?.focus() : navigate(tabName)}
+                    >
+                      <TabIcon size={13} />
+                      <span>
+                        {["note", "drawing", "board"].includes(tabKind)
+                          ? title(tabName)
+                          : leaf(tabName)}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="tab-close"
+                      aria-label={"Fechar aba " + leaf(tabName)}
+                      onClick={() => closeTab(tabName)}
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="breadcrumb">
+              <span>{vault?.name}</span>
+              {file && (
+                <>
+                  <ChevronRight size={13} />
+                  <strong>{file.name}</strong>
+                </>
+              )}
+            </div>
           )}
+
+          <IconButton
+            label="Paleta de comandos (⌘P)"
+            onClick={() => setPaletteOpen(true)}
+          >
+            <Command />
+          </IconButton>
         </div>
       </div>
+
       {sidebar && (
         <aside>
           <div className="brand">
@@ -411,96 +1278,290 @@ function App() {
             <span>{vault?.name || "Abrindo cofre"}</span>
             <ChevronsUpDown />
           </button>
-          <div className="search">
-            <Search size={16} />
-            <input
-              ref={input}
-              aria-label="Buscar arquivos"
-              placeholder="Buscar arquivos"
-              value={query}
-              onChange={(e) => search(e.target.value)}
-            />
-            <kbd>⌘ K</kbd>
+          <div className="search-wrap">
+            <div className="search">
+              <Search size={15} />
+              <input
+                ref={input}
+                aria-label="Buscar arquivos"
+                placeholder={
+                  searchMode === "content"
+                    ? "Buscar no texto das notas…"
+                    : "Buscar arquivos"
+                }
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+              <kbd>⌘ K</kbd>
+            </div>
+            <div className="search-mode-row">
+              <button
+                type="button"
+                className={searchMode === "name" ? "active" : ""}
+                onClick={() => setSearchMode("name")}
+              >
+                Nome
+              </button>
+              <button
+                type="button"
+                className={searchMode === "content" ? "active" : ""}
+                onClick={() => setSearchMode("content")}
+              >
+                Conteúdo
+              </button>
+            </div>
           </div>
-          <button
-            className="primary new-note"
-            disabled={busy || !vault}
-            onClick={() => newItem("note")}
-          >
-            <Plus />
-            Nova nota
-          </button>
+
+          <div className="create-row">
+            <button
+              className="primary new-note"
+              disabled={busy || !vault}
+              onClick={() => newItem("note")}
+            >
+              <Plus />
+              Nova nota
+            </button>
+            <button
+              type="button"
+              className="board-quick-btn"
+              disabled={busy || !vault}
+              title="Novo quadro modular (.sboard)"
+              onClick={() => newItem("board")}
+            >
+              <LayoutGrid size={15} />
+              Quadro
+            </button>
+          </div>
+
+          {validBookmarks.length > 0 && !query.trim() && (
+            <div className="bookmarks-block">
+              <div className="tree-head compact-head">
+                <strong>Favoritos</strong>
+              </div>
+              {validBookmarks.map((bm) => {
+                const bmKind = inferKind(entries, bm);
+                const BmIcon = fileIcons[bmKind] || FileText;
+                return (
+                  <button
+                    key={"bm:" + bm}
+                    type="button"
+                    className={
+                      "bookmark-entry" + (file?.name === bm ? " active" : "")
+                    }
+                    title={bm}
+                    onClick={() => navigate(bm)}
+                  >
+                    <Star size={12} className="star-filled" />
+                    <BmIcon size={13} />
+                    <span>
+                      {["note", "drawing", "board"].includes(bmKind)
+                        ? title(bm)
+                        : leaf(bm)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <div className="tree-head">
             <strong>Arquivos</strong>
             <div>
+              <IconButton label="Novo quadro" onClick={() => newItem("board")}>
+                <LayoutGrid />
+              </IconButton>
               <IconButton
                 label="Novo desenho"
                 onClick={() => newItem("drawing")}
               >
                 <PenTool />
               </IconButton>
+              <IconButton label="Novo HTML" onClick={() => newItem("html")}>
+                <FileCode2 />
+              </IconButton>
               <IconButton label="Nova pasta" onClick={() => newItem("folder")}>
                 <FolderPlus />
               </IconButton>
-              <IconButton label="Importar arquivos" onClick={importFiles}>
+              <IconButton
+                label="Importar arquivos"
+                onClick={() => importFiles()}
+              >
                 <Upload />
+              </IconButton>
+              <IconButton
+                label="Expandir ou recolher pastas"
+                onClick={toggleAllFolders}
+              >
+                <ChevronsDownUp />
               </IconButton>
               <IconButton label="Atualizar cofre" onClick={refresh}>
                 <RotateCw />
               </IconButton>
             </div>
           </div>
-          <nav aria-label="Arquivos do cofre">
-            {visible.map((entry) => {
-              const Icon = fileIcons[entry.kind],
-                dir = entry.kind === "folder";
-              return (
-                <button
-                  key={entry.name}
-                  disabled={busy}
-                  title={entry.name}
-                  className={
-                    "entry" + (file?.name === entry.name ? " active" : "")
-                  }
-                  style={{
-                    paddingLeft:
-                      10 +
-                      (query
-                        ? 0
-                        : Math.min(8, entry.name.split("/").length - 1)) *
-                        12,
-                  }}
-                  onClick={() => {
-                    if (dir)
-                      collapse((old) => {
-                        const next = new Set(old);
-                        if (!next.delete(entry.name)) next.add(entry.name);
-                        return next;
-                      });
-                    else navigate(entry.name);
-                  }}
-                >
-                  {dir &&
-                    (collapsed.has(entry.name) ? (
-                      <ChevronRight size={12} />
-                    ) : (
-                      <ChevronDown size={12} />
-                    ))}
-                  <Icon size={15} />
-                  <span>
-                    {query
-                      ? entry.name
-                      : dir || entry.kind === "attachment"
-                        ? leaf(entry.name)
-                        : title(entry.name)}
-                  </span>
-                </button>
-              );
-            })}
-            {!visible.length && (
-              <p className="hint">
-                {query ? "Nenhum arquivo encontrado." : "Cofre vazio."}
-              </p>
+
+          <nav
+            aria-label="Arquivos do cofre"
+            className={dragOverTarget === "" ? "drag-over-root" : ""}
+            onContextMenu={(e) => {
+              if (e.target === e.currentTarget) openEntryContextMenu(e, null);
+            }}
+            onDragOver={(e) => {
+              if (!draggedPath) return;
+              if (e.target === e.currentTarget) {
+                e.preventDefault();
+                setDragOverTarget("");
+              }
+            }}
+            onDragLeave={(e) => {
+              if (e.target === e.currentTarget && dragOverTarget === "")
+                setDragOverTarget(null);
+            }}
+            onDrop={(e) => {
+              if (!draggedPath) return;
+              if (e.target === e.currentTarget) {
+                e.preventDefault();
+                moveByDrag(draggedPath, "");
+                setDraggedPath(null);
+                setDragOverTarget(null);
+              }
+            }}
+          >
+            {searchMode === "content" && query.trim() ? (
+              <div className="content-search-results">
+                {contentMatches.map((m) => {
+                  const Icon = fileIcons[m.kind] || FileText;
+                  return (
+                    <button
+                      key={m.name + ":" + m.line}
+                      type="button"
+                      className="search-hit"
+                      onClick={() => navigate(m.name)}
+                    >
+                      <div className="search-hit-title">
+                        <Icon size={13} />
+                        <span>{m.name}</span>
+                        <small>L{m.line}</small>
+                      </div>
+                      <div className="search-hit-snippet">{m.snippet}</div>
+                    </button>
+                  );
+                })}
+                {!contentMatches.length && (
+                  <p className="hint">Nenhum trecho encontrado no cofre.</p>
+                )}
+              </div>
+            ) : (
+              <>
+                {visible.map((entry) => {
+                  const Icon = fileIcons[entry.kind] || Paperclip,
+                    dir = entry.kind === "folder";
+                  const displayLabel = query
+                    ? entry.name
+                    : dir || ["attachment", "pdf", "html"].includes(entry.kind)
+                      ? leaf(entry.name)
+                      : title(entry.name);
+                  const isFolderSelected = dir && selectedFolder === entry.name;
+                  return (
+                    <div
+                      key={entry.name}
+                      draggable={!busy}
+                      onDragStart={(e) => {
+                        setDraggedPath(entry.name);
+                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.setData("text/plain", entry.name);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedPath(null);
+                        setDragOverTarget(null);
+                      }}
+                      onDragOver={(e) => {
+                        if (!dir || !draggedPath) return;
+                        if (
+                          draggedPath === entry.name ||
+                          entry.name.startsWith(draggedPath + "/")
+                        )
+                          return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setDragOverTarget(entry.name);
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverTarget === entry.name)
+                          setDragOverTarget(null);
+                      }}
+                      onDrop={(e) => {
+                        if (!dir || !draggedPath) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        moveByDrag(draggedPath, entry.name);
+                        setDraggedPath(null);
+                        setDragOverTarget(null);
+                      }}
+                      className={
+                        "entry-row" +
+                        (file?.name === entry.name ? " active" : "") +
+                        (isFolderSelected ? " folder-selected" : "") +
+                        (dragOverTarget === entry.name ? " drag-over" : "")
+                      }
+                      onContextMenu={(e) => openEntryContextMenu(e, entry)}
+                    >
+                      <button
+                        disabled={busy}
+                        title={entry.name}
+                        className={
+                          "entry kind-" +
+                          entry.kind +
+                          (file?.name === entry.name ? " active" : "")
+                        }
+                        style={{
+                          paddingLeft:
+                            10 +
+                            (query
+                              ? 0
+                              : Math.min(8, entry.name.split("/").length - 1)) *
+                              12,
+                        }}
+                        onClick={() => {
+                          if (dir) {
+                            setSelectedFolder(entry.name);
+                            collapse((old) => {
+                              const next = new Set(old);
+                              if (!next.delete(entry.name)) next.add(entry.name);
+                              return next;
+                            });
+                          } else {
+                            navigate(entry.name);
+                          }
+                        }}
+                      >
+                        {dir &&
+                          (collapsed.has(entry.name) ? (
+                            <ChevronRight size={12} />
+                          ) : (
+                            <ChevronDown size={12} />
+                          ))}
+                        <Icon size={15} />
+                        <span>{displayLabel}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="entry-more"
+                        title={"Ações de " + leaf(entry.name)}
+                        aria-label={"Ações de " + entry.name}
+                        onClick={(e) => openEntryContextMenu(e, entry)}
+                      >
+                        <MoreHorizontal size={14} />
+                      </button>
+                    </div>
+                  );
+                })}
+                {!visible.length && (
+                  <p className="hint">
+                    {query ? "Nenhum arquivo encontrado." : "Cofre vazio."}
+                  </p>
+                )}
+              </>
             )}
           </nav>
           <div className="aside-foot">
@@ -517,6 +1578,7 @@ function App() {
           </div>
         </aside>
       )}
+
       <main>
         {notice && (
           <div className="notice" role="alert">
@@ -530,20 +1592,50 @@ function App() {
           <>
             <div className="toolbar">
               <div className="type">
-                {kind === "note" ? (
-                  <FileText />
-                ) : kind === "drawing" ? (
-                  <PenTool />
-                ) : (
-                  <Paperclip />
-                )}
-                {types[kind]}
+                {React.createElement(fileIcons[kind] || Paperclip, { size: 15 })}
+                <span>{types[kind] || "Anexo"}</span>
+                <FileTitle
+                  key={file.name}
+                  path={file.name}
+                  disabled={busy}
+                  rename={renameFromTitle}
+                  inputRef={titleRef}
+                />
               </div>
               <div className="actions">
+                {kind === "pdf" && (
+                  <div
+                    className="pdf-mode-pill"
+                    role="group"
+                    aria-label="Modo do PDF"
+                  >
+                    <button
+                      type="button"
+                      className={!pdfEditMode ? "active" : ""}
+                      aria-label="Apenas leitura"
+                      title="Apenas leitura"
+                      aria-pressed={!pdfEditMode}
+                      onClick={() => setPdfEditMode(false)}
+                    >
+                      <Lock size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className={pdfEditMode ? "active" : ""}
+                      aria-label="Editar PDF"
+                      title="Editar anotações do PDF"
+                      aria-pressed={pdfEditMode}
+                      onClick={() => setPdfEditMode(true)}
+                    >
+                      <Pencil size={14} />
+                    </button>
+                  </div>
+                )}
                 {kind === "note" && (
                   <div className="segment">
                     {[
                       ["read", BookOpen, "Ler"],
+                      ["split", Columns2, "Dividido"],
                       ["edit", Pencil, "Editar"],
                     ].map(([key, Icon, label]) => (
                       <button
@@ -558,6 +1650,34 @@ function App() {
                   </div>
                 )}
                 <IconButton
+                  label={
+                    isBookmarked
+                      ? "Remover dos favoritos"
+                      : "Adicionar aos favoritos"
+                  }
+                  aria-pressed={isBookmarked}
+                  onClick={() => toggleBookmark(file.name)}
+                >
+                  <Star className={isBookmarked ? "star-filled" : ""} />
+                </IconButton>
+                <IconButton
+                  label="Alternar índice e backlinks"
+                  aria-pressed={showInspector}
+                  onClick={() => setShowInspector((v) => !v)}
+                >
+                  <ListTree />
+                </IconButton>
+                {canExport && (
+                  <button
+                    type="button"
+                    className="toolbar-export-btn"
+                    onClick={() => openExportModal(file)}
+                  >
+                    <Download size={14} />
+                    Exportar
+                  </button>
+                )}
+                <IconButton
                   label="Mostrar arquivo no Finder"
                   onClick={() => run(() => api.reveal(vault.id, file.name))}
                 >
@@ -565,56 +1685,260 @@ function App() {
                 </IconButton>
               </div>
             </div>
-            {kind === "note" &&
-              (mode === "edit" ? (
-                <textarea
-                  className="editor"
-                  aria-label="Editor Markdown"
-                  readOnly={busy}
-                  autoFocus
-                  spellCheck={false}
-                  value={body}
-                  onChange={(e) => edit(e.target.value)}
-                />
-              ) : (
-                <div className="paper" key={file.name}>
-                  <Preview
-                    text={body}
+
+            <div className="workspace-row">
+              <div className="workspace-main">
+                {kind === "note" && (
+                  <div className={"note-split mode-" + mode}>
+                    {(mode === "edit" || mode === "split") && (
+                      <div className="editor-pane">
+                        <div className="md-quickbar" aria-label="Inserção rápida">
+                          <button
+                            type="button"
+                            onClick={() => insertMarkdownSnippet("\n## Seção\n")}
+                          >
+                            H2
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => insertMarkdownSnippet("**negrito**")}
+                          >
+                            Negrito
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              insertMarkdownSnippet("\n- [ ] Tarefa\n")
+                            }
+                          >
+                            Checklist
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              insertMarkdownSnippet(
+                                "\n> [!TIP]\n> Escreva sua dica aqui.\n",
+                              )
+                            }
+                          >
+                            Callout
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              insertMarkdownSnippet(
+                                "\n```mermaid\nflowchart LR\n  A[Ideia] --> B[Nota]\n```\n",
+                              )
+                            }
+                          >
+                            Mermaid
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              insertMarkdownSnippet(`\n![[${firstDrawing}]]\n`)
+                            }
+                          >
+                            + Excalidraw
+                          </button>
+                        </div>
+                        <textarea
+                          ref={editorRef}
+                          className="editor"
+                          aria-label="Editor Markdown"
+                          readOnly={busy}
+                          autoFocus={mode === "edit"}
+                          spellCheck={false}
+                          value={body}
+                          onChange={(e) => edit(e.target.value)}
+                        />
+                      </div>
+                    )}
+                    {(mode === "read" || mode === "split") && (
+                      <div
+                        className="paper"
+                        key={file.name + "-" + mode}
+                        ref={proseWrapRef}
+                      >
+                        <Preview
+                          text={body}
+                          file={file.name}
+                          vault={vault.id}
+                          entries={entries}
+                          dark={dark}
+                          navigate={navigate}
+                          notify={notify}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {kind === "board" && (
+                  <Board
+                    key={file.viewId}
+                    initial={file.content}
                     file={file.name}
                     vault={vault.id}
                     entries={entries}
                     dark={dark}
+                    boardBg={prefs.boardBg || "dots"}
+                    change={edit}
                     navigate={navigate}
                     notify={notify}
                   />
-                </div>
-              ))}
-            {kind === "drawing" && (
-              <div className="canvas">
-                <Suspense fallback={<p className="hint">Abrindo desenho…</p>}>
-                  <Drawing
-                    key={file.viewId}
-                    initial={file.content}
-                    dark={dark}
-                    change={edit}
-                  />
-                </Suspense>
-              </div>
-            )}
-            {kind === "attachment" && (
-              <div className="empty">
-                <Paperclip />
-                <h2>{leaf(file.name)}</h2>
-                {/\.(png|jpe?g|webp|gif|avif)$/i.test(file.name) && (
-                  <LocalImage vault={vault.id} name={file.name} />
                 )}
-                <button
-                  onClick={() => run(() => api.reveal(vault.id, file.name))}
-                >
-                  Mostrar no Finder
-                </button>
+
+                {kind === "drawing" && (
+                  <div className="canvas">
+                    <Suspense fallback={<p className="hint">Abrindo desenho…</p>}>
+                      <Drawing
+                        key={file.viewId}
+                        initial={file.content}
+                        dark={dark}
+                        change={edit}
+                      />
+                    </Suspense>
+                  </div>
+                )}
+
+                {kind === "pdf" && (
+                  <Suspense fallback={<p className="hint">Abrindo PDF…</p>}>
+                    <PdfAnnotator
+                      key={file.viewId}
+                      vault={vault.id}
+                      file={file.name}
+                      editMode={pdfEditMode}
+                      boards={boardsList}
+                      onPinToBoard={pinToBoard}
+                      notify={notify}
+                      onExportAnnotated={(htmlDoc) => {
+                        run(async () => {
+                          const dir = parent(file.name);
+                          const stem = leaf(file.name).replace(/\.pdf$/i, "");
+                          const target = dir
+                            ? `${dir}/${stem} (anotado).pdf`
+                            : `${stem} (anotado).pdf`;
+                          const res = await api.exportPdf(
+                            vault.id,
+                            target,
+                            htmlDoc,
+                          );
+                          setEntries(await api.list(vault.id));
+                          notify("Cópia anotada salva em " + res.name);
+                        });
+                      }}
+                    />
+                  </Suspense>
+                )}
+
+                {kind === "html" && (
+                  <HtmlViewer
+                    body={body}
+                    busy={busy}
+                    edit={edit}
+                    file={file.name}
+                    boards={boardsList}
+                    onPinToBoard={pinToBoard}
+                  />
+                )}
+
+                {kind === "attachment" && (
+                  <div className="empty">
+                    <Paperclip />
+                    <h2>{leaf(file.name)}</h2>
+                    {/\.(png|jpe?g|webp|gif|avif|svg)$/i.test(file.name) && (
+                      <LocalImage vault={vault.id} name={file.name} />
+                    )}
+                    <button
+                      onClick={() => run(() => api.reveal(vault.id, file.name))}
+                    >
+                      Mostrar no Finder
+                    </button>
+                  </div>
+                )}
               </div>
-            )}
+
+              {showInspector && (
+                <aside className="inspector" aria-label="Índice e Backlinks">
+                  {kind === "note" && (
+                    <>
+                      <div className="inspector-section">
+                        <h3>Índice</h3>
+                        {outline.length ? (
+                          <ul className="outline-list">
+                            {outline.map((h, i) => (
+                              <li key={i} className={"lvl-" + h.level}>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (mode === "edit") setMode("split");
+                                    requestAnimationFrame(() => {
+                                      document
+                                        .getElementById(h.id)
+                                        ?.scrollIntoView({ behavior: "smooth" });
+                                    });
+                                  }}
+                                >
+                                  {h.text}
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="hint">
+                            Adicione títulos (#, ##) para gerar índice.
+                          </p>
+                        )}
+                      </div>
+                      <div className="inspector-section">
+                        <h3>Tags</h3>
+                        {tags.length ? (
+                          <div className="tag-list">
+                            {tags.map((t) => (
+                              <span key={t} className="badge-pill">
+                                {t}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="hint">Use #tags no texto.</p>
+                        )}
+                      </div>
+                    </>
+                  )}
+                  <div className="inspector-section">
+                    <h3>Backlinks ({backlinks.length})</h3>
+                    {backlinks.length ? (
+                      <div className="backlink-list">
+                        {backlinks.map((b) => {
+                          const BIcon = fileIcons[b.kind] || FileText;
+                          return (
+                            <button
+                              key={b.name}
+                              type="button"
+                              className="backlink-item"
+                              onClick={() => navigate(b.name)}
+                            >
+                              <div className="backlink-name">
+                                <BIcon size={12} />
+                                <span>{title(b.name)}</span>
+                              </div>
+                              <div className="backlink-snippet">{b.snippet}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="hint">
+                        Nenhuma nota ou quadro aponta para este arquivo ainda.
+                      </p>
+                    )}
+                  </div>
+                </aside>
+              )}
+            </div>
+
             <footer>
               <span>
                 <Check size={14} />
@@ -631,35 +1955,65 @@ function App() {
           <div className="empty">
             <Sun size={32} />
             <h1>{busy ? "Abrindo caderno…" : "Seu caderno"}</h1>
-            <button
-              className="primary"
-              disabled={busy || !vault}
-              onClick={() => newItem("note")}
-            >
-              Criar primeira nota
-            </button>
+            <div className="empty-actions">
+              <button
+                className="primary"
+                disabled={busy || !vault}
+                onClick={() => newItem("note")}
+              >
+                Criar primeira nota
+              </button>
+              <button
+                className="secondary-btn"
+                disabled={busy || !vault}
+                onClick={() => newItem("board")}
+              >
+                <LayoutGrid size={15} /> Criar quadro modular
+              </button>
+            </div>
           </div>
         )}
       </main>
-      {modal === "settings" && (
-        <Appearance
-          prefs={prefs}
-          update={setPrefs}
-          close={() => setModal("")}
+
+      {ctxMenu && (
+        <ContextMenu
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          items={ctxMenu.items}
+          onClose={() => setCtxMenu(null)}
         />
       )}
-      {["note", "drawing", "folder"].includes(modal) && (
-        <Modal
-          heading={
-            {
-              note: "Nova nota",
-              drawing: "Novo desenho",
-              folder: "Nova pasta",
-            }[modal]
-          }
+
+      {paletteOpen && (
+        <CommandPalette
+          commands={paletteCommands}
+          files={paletteFiles}
+          onOpenFile={navigate}
+          onClose={() => setPaletteOpen(false)}
+        />
+      )}
+
+      {modal === "settings" && (
+        <AppearanceStudio
+          prefs={prefs}
+          update={setPrefs}
+          snippets={snippets}
+          onSaveSnippet={async (snipName, css) => {
+            await api.saveSnippet(vault.id, snipName, css);
+            await loadSnippets(vault.id);
+          }}
+          onDeleteSnippet={async (snipName) => {
+            await api.deleteSnippet(vault.id, snipName);
+            await loadSnippets(vault.id);
+          }}
           close={() => setModal("")}
-        >
-          <form onSubmit={create} className="fields">
+          Modal={Modal}
+        />
+      )}
+
+      {modal === "folder" && (
+        <Modal heading="Nova pasta" close={() => setModal("")}>
+          <form onSubmit={createFolder} className="fields">
             <label className="stack">
               Nome
               <input
@@ -687,6 +2041,111 @@ function App() {
             <button disabled={busy} className="primary">
               Criar
             </button>
+          </form>
+        </Modal>
+      )}
+
+      {modal === "export" && file && (
+        <Modal heading="Exportar para o cofre" close={() => setModal("")}>
+          <form onSubmit={submitExport} className="fields">
+            <label>
+              Formato
+              <select
+                aria-label="Formato de exportação"
+                value={exportFormat}
+                onChange={(e) => setExportFormat(e.target.value)}
+              >
+                <option value="pdf">PDF (.pdf)</option>
+                {kind !== "html" && (
+                  <option value="html">HTML autônomo (.html)</option>
+                )}
+              </select>
+            </label>
+            <label className="stack">
+              Nome do arquivo
+              <input
+                autoFocus
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+              />
+            </label>
+            <label className="stack">
+              Pasta de destino no cofre
+              <input
+                list="vault-folders"
+                placeholder="Raiz do cofre ou ex: Exportados"
+                value={folder}
+                onChange={(e) => setFolder(e.target.value)}
+              />
+              <datalist id="vault-folders">
+                <option value="" />
+                <option value="Exportados" />
+                {entries
+                  .filter((e) => e.kind === "folder")
+                  .map((e) => (
+                    <option key={e.name} value={e.name} />
+                  ))}
+              </datalist>
+            </label>
+            {formError && <p role="alert">{formError}</p>}
+            <button disabled={busy} className="primary">
+              {busy
+                ? "Exportando…"
+                : `Salvar ${exportFormat.toUpperCase()} no cofre`}
+            </button>
+          </form>
+        </Modal>
+      )}
+
+      {modal === "manage" && manageTarget && (
+        <Modal
+          heading={"Gerenciar " + leaf(manageTarget.name)}
+          close={() => setModal("")}
+        >
+          <form onSubmit={submitRenameOrMove} className="fields">
+            <label className="stack">
+              Novo nome
+              <input
+                autoFocus
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+              />
+            </label>
+            <label className="stack">
+              Pasta
+              <select
+                value={folder}
+                onChange={(e) => setFolder(e.target.value)}
+              >
+                <option value="">{vault.name}</option>
+                {entries
+                  .filter(
+                    (e) =>
+                      e.kind === "folder" &&
+                      e.name !== manageTarget.name &&
+                      !e.name.startsWith(manageTarget.name + "/"),
+                  )
+                  .map((e) => (
+                    <option key={e.name}>{e.name}</option>
+                  ))}
+              </select>
+            </label>
+            {formError && <p role="alert">{formError}</p>}
+            <div className="manage-actions">
+              <button disabled={busy} className="primary">
+                Renomear / Mover
+              </button>
+              <button
+                type="button"
+                className="danger-btn"
+                disabled={busy}
+                onClick={() => trashItem(manageTarget.name)}
+              >
+                <Trash2 size={14} /> Mover para Lixeira
+              </button>
+            </div>
           </form>
         </Modal>
       )}

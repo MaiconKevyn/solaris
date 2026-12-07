@@ -1,4 +1,8 @@
-import { cp } from "node:fs/promises";
+import { cp, copyFile } from "node:fs/promises";
 await cp("node_modules/@excalidraw/excalidraw/dist/prod/fonts", "dist/fonts", {
   recursive: true,
 });
+await copyFile(
+  "node_modules/pdfjs-dist/build/pdf.worker.min.mjs",
+  "dist/pdf.worker.min.mjs",
+);

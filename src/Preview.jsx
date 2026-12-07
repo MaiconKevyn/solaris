@@ -2,7 +2,48 @@ import React, { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import DOMPurify from "dompurify";
-import { GitFork } from "lucide-react";
+import { ExternalLink, GitFork, LayoutGrid, PenTool } from "lucide-react";
+import ExcalidrawPreview from "./ExcalidrawPreview";
+
+function slugify(text) {
+  return String(text || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+export function extractOutline(markdown) {
+  const items = [];
+  let inCode = false;
+  for (const line of String(markdown || "").split("\n")) {
+    if (line.trim().startsWith("```")) {
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) continue;
+    const match = /^(#{1,3})\s+(.+)$/.exec(line.trim());
+    if (match) {
+      const text = match[2].replace(/[*_`[\]]/g, "").trim();
+      items.push({
+        level: match[1].length,
+        text,
+        id: "h-" + slugify(text),
+      });
+    }
+  }
+  return items;
+}
+
+export function extractTags(markdown) {
+  const tags = new Set();
+  const stripped = String(markdown || "").replace(/```[\s\S]*?```/g, "");
+  for (const match of stripped.matchAll(/(?:^|\s)#([a-zA-Z0-9À-ÿ_-]{2,32})/g)) {
+    tags.add("#" + match[1]);
+  }
+  return [...tags];
+}
 
 function wikiLinks() {
   function walk(node) {
@@ -17,17 +58,25 @@ function wikiLinks() {
       let last = 0;
       for (const match of child.value.matchAll(pattern)) {
         const [target, alias] = match[2].split("|");
-        const url = "./__wiki__/" + encodeURIComponent(target);
-        const image = match[1] && /\.(png|jpe?g|gif|webp|avif)$/i.test(target);
+        const isEmbed = Boolean(match[1]);
+        const url =
+          (isEmbed ? "./__embed__/" : "./__wiki__/") +
+          encodeURIComponent(target);
+        const isImage =
+          isEmbed && /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(target);
+        const isRichEmbed =
+          isEmbed && /\.(excalidraw|sboard|canvas)$/i.test(target);
         parts.push(
           { type: "text", value: child.value.slice(last, match.index) },
-          image
-            ? { type: "image", url, alt: alias || target }
-            : {
-                type: "link",
-                url,
-                children: [{ type: "text", value: alias || target }],
-              },
+          isImage
+            ? { type: "image", url: "./__wiki__/" + encodeURIComponent(target), alt: alias || target }
+            : isRichEmbed
+              ? { type: "image", url, alt: alias || target }
+              : {
+                  type: "link",
+                  url: "./__wiki__/" + encodeURIComponent(target),
+                  children: [{ type: "text", value: alias || target }],
+                },
         );
         last = match.index + match[0].length;
       }
@@ -37,12 +86,13 @@ function wikiLinks() {
   return walk;
 }
 
-function Diagram({ source, dark }) {
+export function Diagram({ source, dark }) {
   const container = useRef(null);
   const [error, setError] = useState("");
   useEffect(() => {
     let active = true;
     const target = container.current;
+    if (!target) return;
     target.replaceChildren();
     setError("");
     (async () => {
@@ -105,9 +155,59 @@ export function LocalImage({ vault, name, alt }) {
   );
 }
 
+function BoardEmbedCard({ vault, name, navigate }) {
+  const [info, setInfo] = useState(null);
+  useEffect(() => {
+    let active = true;
+    if (!name) return;
+    window.solaris
+      .read(vault, name)
+      .then((res) => {
+        if (!active || !res?.content) return;
+        const parsed = JSON.parse(res.content);
+        const nodes = Array.isArray(parsed.nodes) ? parsed.nodes : [];
+        setInfo({ count: nodes.length, titles: nodes.slice(0, 4).map((n) => n.title || n.type) });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [vault, name]);
+
+  return (
+    <figure className="embed-card">
+      <figcaption>
+        <span>
+          <LayoutGrid size={14} /> {name}
+        </span>
+        <button type="button" className="mini-action-btn" onClick={() => navigate(name)}>
+          <ExternalLink size={12} /> Abrir quadro
+        </button>
+      </figcaption>
+      <div className="embed-board-summary">
+        {info ? (
+          <>
+            <strong>{info.count} {info.count === 1 ? "box" : "boxes"} no quadro</strong>
+            {info.titles.length > 0 && (
+              <div className="embed-chips">
+                {info.titles.map((t, i) => (
+                  <span key={i} className="badge-pill">{t}</span>
+                ))}
+              </div>
+            )}
+          </>
+        ) : (
+          <span>Carregando resumo do quadro…</span>
+        )}
+      </div>
+    </figure>
+  );
+}
+
 export function resolveLink(href, file, entries) {
-  const wiki = href?.startsWith("./__wiki__/");
-  const raw = wiki ? href.slice(11) : href || "";
+  const isEmbed = href?.startsWith("./__embed__/");
+  const wiki = isEmbed || href?.startsWith("./__wiki__/");
+  const raw = isEmbed ? href.slice(12) : wiki ? href.slice(11) : href || "";
   let target;
   try {
     target = decodeURIComponent(raw).split("#")[0];
@@ -115,7 +215,7 @@ export function resolveLink(href, file, entries) {
     return;
   }
   if (!target || /^(?:[a-z]+:|\/\/)/i.test(target)) return;
-  const folder = file.split("/").slice(0, -1);
+  const folder = (file || "").split("/").slice(0, -1);
   const path = target.startsWith("/") ? [] : [...folder];
   for (const part of target.split("/")) {
     if (part === "..") {
@@ -124,7 +224,13 @@ export function resolveLink(href, file, entries) {
     } else if (part && part !== ".") path.push(part);
   }
   const candidates = [path.join("/"), target];
-  if (wiki) candidates.push(...candidates.map((p) => p + ".md"));
+  if (wiki) {
+    candidates.push(
+      ...candidates.map((p) => p + ".md"),
+      ...candidates.map((p) => p + ".sboard"),
+      ...candidates.map((p) => p + ".excalidraw"),
+    );
+  }
   const files = entries.filter((e) => e.kind !== "folder");
   for (const candidate of candidates)
     if (files.some((e) => e.name === candidate)) return candidate;
@@ -136,6 +242,24 @@ export function resolveLink(href, file, entries) {
   }
 }
 
+function textFromChildren(children) {
+  return React.Children.toArray(children)
+    .map((c) => {
+      if (typeof c === "string" || typeof c === "number") return String(c);
+      if (c?.props?.children) return textFromChildren(c.props.children);
+      return "";
+    })
+    .join("");
+}
+
+const CALLOUT_LABELS = {
+  NOTE: "Nota",
+  TIP: "Dica",
+  IMPORTANT: "Importante",
+  WARNING: "Atenção",
+  CAUTION: "Cuidado",
+};
+
 export default function Preview({
   text,
   dark,
@@ -144,12 +268,36 @@ export default function Preview({
   entries,
   navigate,
   notify,
+  compact = false,
 }) {
   return (
-    <article className="prose">
+    <article className={"prose" + (compact ? " compact" : "")}>
       <Markdown
         remarkPlugins={[remarkGfm, wikiLinks]}
         components={{
+          h1({ children }) {
+            return <h1 id={"h-" + slugify(textFromChildren(children))}>{children}</h1>;
+          },
+          h2({ children }) {
+            return <h2 id={"h-" + slugify(textFromChildren(children))}>{children}</h2>;
+          },
+          h3({ children }) {
+            return <h3 id={"h-" + slugify(textFromChildren(children))}>{children}</h3>;
+          },
+          blockquote({ children }) {
+            const raw = textFromChildren(children).trim();
+            const match = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/i.exec(raw);
+            if (match) {
+              const type = match[1].toUpperCase();
+              return (
+                <aside className={"callout callout-" + type.toLowerCase()}>
+                  <div className="callout-title">{CALLOUT_LABELS[type] || type}</div>
+                  <div className="callout-body">{raw.slice(match[0].length)}</div>
+                </aside>
+              );
+            }
+            return <blockquote>{children}</blockquote>;
+          },
           pre({ children }) {
             const child = React.Children.toArray(children)[0];
             return child?.props?.className === "language-mermaid" ? (
@@ -162,13 +310,39 @@ export default function Preview({
             );
           },
           img({ src, alt }) {
-            return (
-              <LocalImage
-                vault={vault}
-                name={resolveLink(src, file, entries)}
-                alt={alt}
-              />
-            );
+            const resolved = resolveLink(src, file, entries);
+            if (src?.startsWith("./__embed__/")) {
+              if (!resolved) {
+                return <span className="embed-missing">Anexo não encontrado: {alt}</span>;
+              }
+              if (/\.excalidraw$/i.test(resolved)) {
+                return (
+                  <figure className="embed-card">
+                    <figcaption>
+                      <span>
+                        <PenTool size={14} /> {resolved}
+                      </span>
+                      <button
+                        type="button"
+                        className="mini-action-btn"
+                        onClick={() => navigate(resolved)}
+                      >
+                        <ExternalLink size={12} /> Abrir desenho
+                      </button>
+                    </figcaption>
+                    <div className="embed-excalidraw-box">
+                      <ExcalidrawPreview vault={vault} file={resolved} dark={dark} />
+                    </div>
+                  </figure>
+                );
+              }
+              if (/\.(sboard|canvas)$/i.test(resolved)) {
+                return (
+                  <BoardEmbedCard vault={vault} name={resolved} navigate={navigate} />
+                );
+              }
+            }
+            return <LocalImage vault={vault} name={resolved} alt={alt} />;
           },
           a({ href, children }) {
             return (

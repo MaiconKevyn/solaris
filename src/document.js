@@ -25,6 +25,9 @@ export function documentSession(save, report, onConflict) {
       doc = next && { ...next };
       saved = doc?.content;
     },
+    relocate(name) {
+      doc.name = name;
+    },
     change(content) {
       if (!doc || content === doc.content) return;
       doc.content = content;

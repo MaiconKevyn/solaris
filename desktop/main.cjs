@@ -10,7 +10,9 @@ const {
   shell,
 } = require("electron");
 const fs = require("node:fs/promises");
+const os = require("node:os");
 const path = require("node:path");
+const { randomUUID } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { Vault } = require("./vault.cjs");
 
@@ -35,6 +37,19 @@ const configPath = () => path.join(app.getPath("userData"), "vault.json");
 const descriptor = () => ({ id: vault.id, name: path.basename(vault.root) });
 const send = (command) => win?.webContents.send("solaris:command", command);
 
+const MIME_TYPES = {
+  ".pdf": "application/pdf",
+  ".html": "text/html; charset=utf-8",
+  ".htm": "text/html; charset=utf-8",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".avif": "image/avif",
+  ".svg": "image/svg+xml",
+};
+
 async function startVault() {
   let saved;
   try {
@@ -56,6 +71,34 @@ async function startVault() {
     if (error.code !== "EEXIST") throw error;
   }
   return new Vault(root);
+}
+
+async function renderHtmlToPdfBuffer(htmlDocument) {
+  const tempFile = path.join(os.tmpdir(), `solaris-export-${randomUUID()}.html`);
+  let printWin;
+  try {
+    await fs.writeFile(tempFile, htmlDocument, "utf8");
+    printWin = new BrowserWindow({
+      show: false,
+      width: 1024,
+      height: 1200,
+      webPreferences: {
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        javascript: false,
+      },
+    });
+    await printWin.loadFile(tempFile);
+    return await printWin.webContents.printToPDF({
+      printBackground: true,
+      pageSize: "A4",
+      margins: { top: 0.45, bottom: 0.45, left: 0.45, right: 0.45 },
+    });
+  } finally {
+    if (printWin && !printWin.isDestroyed()) printWin.destroy();
+    await fs.rm(tempFile, { force: true }).catch(() => {});
+  }
 }
 
 function registerIPC() {
@@ -89,6 +132,43 @@ function registerIPC() {
   handle("read", (name) => vault.read(name));
   handle("save", (...args) => vault.save(...args));
   handle("create", (...args) => vault.create(...args));
+  handle("createUntitled", (folder, kind) => vault.createUntitled(folder, kind));
+  handle("rename", (oldName, newName) => vault.rename(oldName, newName));
+  handle("duplicate", (name) => vault.duplicate(name));
+  handle("searchContent", (query) => vault.searchContent(query));
+  handle("backlinks", (name) => vault.backlinks(name));
+  handle("trash", async (name) => {
+    const target = await vault.resolve(name);
+    try {
+      await shell.trashItem(target);
+    } catch {
+      await vault.remove(name);
+    }
+  });
+  handle("exportHtml", async (targetPath, htmlDocument) => {
+    if (typeof htmlDocument !== "string")
+      throw new Error("Conteúdo HTML inválido.");
+    return vault.writeExport(targetPath, htmlDocument);
+  });
+  handle("exportPdf", async (targetPath, htmlDocument) => {
+    if (typeof htmlDocument !== "string")
+      throw new Error("Conteúdo HTML inválido para gerar PDF.");
+    const pdfBuffer = await renderHtmlToPdfBuffer(htmlDocument);
+    return vault.writeExport(targetPath, pdfBuffer);
+  });
+  handle("listSnippets", () => vault.listSnippets());
+  handle("saveSnippet", (name, css) => vault.saveSnippet(name, css));
+  handle("deleteSnippet", (name) => vault.deleteSnippet(name));
+  handle("readPdfBytes", async (name) => {
+    const file = await vault.resolve(name);
+    const stat = await fs.stat(file);
+    if (!stat.isFile()) throw new Error("Arquivo PDF inválido.");
+    if (stat.size > 80 * 1024 * 1024)
+      throw new Error("PDF grande demais para abrir no editor (> 80 MB).");
+    return new Uint8Array(await fs.readFile(file));
+  });
+  handle("readAnnotations", (name) => vault.readAnnotations(name));
+  handle("saveAnnotations", (name, data) => vault.saveAnnotations(name, data));
   handle("reveal", async (name) => {
     if (name) shell.showItemInFolder(await vault.resolve(name));
     else {
@@ -127,6 +207,7 @@ function registerIPC() {
       ".webp": "webp",
       ".gif": "gif",
       ".avif": "avif",
+      ".svg": "svg+xml",
     }[path.extname(name).toLowerCase()];
     if (!mime) return null;
     const file = await vault.resolve(name);
@@ -156,10 +237,10 @@ function registerIPC() {
 function createWindow() {
   allowClose = false;
   win = new BrowserWindow({
-    width: 1180,
-    height: 800,
-    minWidth: 760,
-    minHeight: 510,
+    width: 1280,
+    height: 840,
+    minWidth: 780,
+    minHeight: 540,
     title: "Solaris",
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 18, y: 19 },
@@ -169,6 +250,7 @@ function createWindow() {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      plugins: true,
     },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -195,12 +277,44 @@ else
     .whenReady()
     .then(async () => {
       const dist = path.join(__dirname, "../dist");
-      protocol.handle("solaris", (request) => {
+      protocol.handle("solaris", async (request) => {
         const url = new URL(request.url);
-        const file = path.resolve(dist, "." + decodeURIComponent(url.pathname));
-        if (url.host !== "app" || !file.startsWith(dist + path.sep))
-          return new Response(null, { status: 403 });
-        return net.fetch(pathToFileURL(file).href);
+        if (url.host === "app") {
+          const file = path.resolve(
+            dist,
+            "." + decodeURIComponent(url.pathname),
+          );
+          if (!file.startsWith(dist + path.sep))
+            return new Response(null, { status: 403 });
+          return net.fetch(pathToFileURL(file).href);
+        }
+        if (url.host === "vault" && vault) {
+          try {
+            const segments = url.pathname.replace(/^\/+/, "").split("/");
+            const id = segments.shift();
+            if (id !== vault.id || !segments.length)
+              return new Response(null, { status: 403 });
+            const relPath = segments.map(decodeURIComponent).join("/");
+            const file = await vault.resolve(relPath);
+            const stat = await fs.stat(file);
+            if (!stat.isFile()) return new Response(null, { status: 404 });
+            const mime =
+              MIME_TYPES[path.extname(file).toLowerCase()] ||
+              "application/octet-stream";
+            const data = await fs.readFile(file);
+            return new Response(data, {
+              status: 200,
+              headers: {
+                "Content-Type": mime,
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+              },
+            });
+          } catch {
+            return new Response(null, { status: 404 });
+          }
+        }
+        return new Response(null, { status: 403 });
       });
       session.defaultSession.setPermissionRequestHandler(
         (_wc, _permission, callback) => callback(false),
@@ -223,6 +337,20 @@ else
                 click: () => send("note"),
               },
               {
+                label: "Novo quadro",
+                accelerator: "CmdOrCtrl+Shift+N",
+                click: () => send("board"),
+              },
+              {
+                label: "Novo desenho",
+                click: () => send("drawing"),
+              },
+              {
+                label: "Novo HTML",
+                click: () => send("html"),
+              },
+              { type: "separator" },
+              {
                 label: "Abrir cofre…",
                 accelerator: "CmdOrCtrl+O",
                 click: () => send("choose"),
@@ -232,6 +360,11 @@ else
                 accelerator: "CmdOrCtrl+S",
                 click: () => send("save"),
               },
+              {
+                label: "Exportar PDF / HTML…",
+                accelerator: "CmdOrCtrl+Shift+E",
+                click: () => send("export"),
+              },
               { type: "separator" },
               { role: "close" },
             ],
@@ -240,6 +373,11 @@ else
           {
             label: "Visualização",
             submenu: [
+              {
+                label: "Paleta de comandos",
+                accelerator: "CmdOrCtrl+P",
+                click: () => send("palette"),
+              },
               {
                 label: "Buscar arquivos",
                 accelerator: "CmdOrCtrl+K",

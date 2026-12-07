@@ -5,7 +5,12 @@ const { createHash, randomUUID } = require("node:crypto");
 const revision = (text) => createHash("sha256").update(text).digest("hex");
 const isNote = (name) => /\.(md|markdown)$/i.test(name);
 const isDrawing = (name) => /\.excalidraw$/i.test(name);
-const isEditable = (name) => isNote(name) || isDrawing(name);
+const isBoard = (name) => /\.(sboard|canvas)$/i.test(name);
+const isHtml = (name) => /\.html?$/i.test(name);
+const isPdf = (name) => /\.pdf$/i.test(name);
+const isEditable = (name) =>
+  isNote(name) || isDrawing(name) || isBoard(name) || isHtml(name);
+
 const emptyDrawing = () =>
   JSON.stringify(
     {
@@ -20,6 +25,55 @@ const emptyDrawing = () =>
     2,
   );
 
+const emptyBoard = (title = "Quadro") =>
+  JSON.stringify(
+    {
+      version: 1,
+      type: "solaris-board",
+      title,
+      layout: "canvas",
+      nodes: [],
+      edges: [],
+    },
+    null,
+    2,
+  );
+
+const emptyHtml = (title = "Documento") => `<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${title.replace(/[<>&"]/g, "")}</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+      max-width: 720px;
+      margin: 40px auto;
+      padding: 0 20px;
+      line-height: 1.6;
+      color: #292b26;
+      background: #fdfcf9;
+    }
+    h1 { font-family: Georgia, serif; }
+  </style>
+</head>
+<body>
+  <h1>${title.replace(/[<>&"]/g, "")}</h1>
+  <p>Documento HTML local salvo no seu cofre Solaris.</p>
+</body>
+</html>
+`;
+
+function classify(name) {
+  if (isNote(name)) return "note";
+  if (isDrawing(name)) return "drawing";
+  if (isBoard(name)) return "board";
+  if (isHtml(name)) return "html";
+  if (isPdf(name)) return "pdf";
+  return "attachment";
+}
+
 function components(relative) {
   if (
     typeof relative !== "string" ||
@@ -30,6 +84,16 @@ function components(relative) {
     throw new Error("Use um caminho relativo ao cofre, com nomes visíveis.");
   }
   return relative.split("/");
+}
+
+function validateSnippetName(name) {
+  if (
+    typeof name !== "string" ||
+    !/^[a-zA-Z0-9À-ÿ _-]{1,64}\.css$/.test(name.trim())
+  ) {
+    throw new Error("Informe um nome válido para o snippet (.css).");
+  }
+  return name.trim();
 }
 
 class Vault {
@@ -51,6 +115,26 @@ class Vault {
     return path.join(this.root, ...parts);
   }
 
+  async ensureFolder(folder) {
+    if (!folder) return this.root;
+    const parts = components(folder);
+    let current = this.root;
+    for (const part of parts) {
+      current = path.join(current, part);
+      const stat = await fs.lstat(current).catch((e) => {
+        if (e.code !== "ENOENT") throw e;
+      });
+      if (!stat) {
+        await fs.mkdir(current);
+      } else if (stat.isSymbolicLink()) {
+        throw new Error("Links simbólicos não são abertos pelo Solaris.");
+      } else if (!stat.isDirectory()) {
+        throw new Error("Um arquivo já existe com o nome dessa pasta.");
+      }
+    }
+    return current;
+  }
+
   async list(folder = "") {
     const result = [];
     const entries = await fs.readdir(
@@ -69,11 +153,7 @@ class Vault {
       } else if (entry.isFile()) {
         result.push({
           name,
-          kind: isNote(name)
-            ? "note"
-            : isDrawing(name)
-              ? "drawing"
-              : "attachment",
+          kind: classify(name),
         });
       }
     }
@@ -90,21 +170,370 @@ class Vault {
     return { name, content, revision: revision(raw) };
   }
 
-  async create(name, kind) {
+  async createUntitled(folder, kind) {
+    const extensions = { note: ".md", drawing: ".excalidraw", board: ".sboard", html: ".html" };
+    if (!Object.hasOwn(extensions, kind)) throw new Error("Tipo de arquivo inválido.");
+    for (let index = 1; ; index++) {
+      const stem = index === 1 ? "Sem título" : `Sem título ${index}`;
+      const base = stem + extensions[kind];
+      const name = folder ? folder + "/" + base : base;
+      try {
+        await this.create(name, kind, { blankNote: true });
+        return name;
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+      }
+    }
+  }
+
+  async create(name, kind, { blankNote = false } = {}) {
     if (kind === "folder") {
       await fs.mkdir(await this.resolve(name, true));
       return;
     }
-    if (!(
+    const valid =
       (kind === "note" && isNote(name)) ||
-      (kind === "drawing" && isDrawing(name))
-    ))
-      throw new Error("Extensão inválida.");
+      (kind === "drawing" && isDrawing(name)) ||
+      (kind === "board" && isBoard(name)) ||
+      (kind === "html" && isHtml(name));
+    if (!valid) throw new Error("Extensão inválida.");
+    const stem = path.parse(name).name;
     const body =
       kind === "drawing"
         ? emptyDrawing()
-        : "# " + path.parse(name).name + "\n\n";
+        : kind === "board"
+          ? emptyBoard(stem)
+          : kind === "html"
+            ? emptyHtml(stem)
+            : blankNote ? "" : "# " + stem + "\n\n";
     await fs.writeFile(await this.resolve(name, true), body, { flag: "wx" });
+  }
+
+  async rename(oldName, newName) {
+    const src = await this.resolve(oldName);
+    const dir = path.posix.dirname(newName);
+    if (dir && dir !== ".") await this.ensureFolder(dir);
+    const dest = await this.resolve(newName, true);
+    if (src === dest) return { name: newName };
+    const exists = await fs.lstat(dest).catch((e) => {
+      if (e.code !== "ENOENT") throw e;
+    });
+    if (exists) {
+      // On case-insensitive volumes the new spelling can resolve to the source.
+      const oldStat = await fs.lstat(src);
+      const sameFile = oldStat.dev === exists.dev && oldStat.ino === exists.ino;
+      const spellingChange = sameFile && path.dirname(src) === path.dirname(dest) &&
+        !(await fs.readdir(path.dirname(dest))).some(
+          (name) => name.normalize() === path.basename(dest).normalize(),
+        );
+      if (!spellingChange) throw new Error("Já existe um item com esse nome no destino.");
+    }
+    await fs.rename(src, dest);
+    if (isPdf(oldName) && isPdf(newName)) {
+      const oldSidecar = await this.annotationPath(oldName, false);
+      if (oldSidecar) {
+        const hasSidecar = await fs.lstat(oldSidecar).catch(() => null);
+        if (hasSidecar && hasSidecar.isFile()) {
+          const newSidecar = await this.annotationPath(newName, true);
+          await fs.rename(oldSidecar, newSidecar).catch(() => {});
+        }
+      }
+    }
+    return { name: newName };
+  }
+
+  async remove(name) {
+    const target = await this.resolve(name);
+    await fs.rm(target, { recursive: true });
+  }
+
+  async duplicate(name) {
+    const src = await this.resolve(name);
+    const stat = await fs.lstat(src);
+    if (!stat.isFile())
+      throw new Error("Apenas arquivos podem ser duplicados.");
+    const parsed = path.posix.parse(name);
+    let n = 1;
+    let copyName;
+    while (true) {
+      const suffix = n === 1 ? " (cópia)" : ` (cópia ${n})`;
+      const candidate = parsed.dir
+        ? `${parsed.dir}/${parsed.name}${suffix}${parsed.ext}`
+        : `${parsed.name}${suffix}${parsed.ext}`;
+      const dest = await this.resolve(candidate, true);
+      const exists = await fs.lstat(dest).catch((e) => {
+        if (e.code !== "ENOENT") throw e;
+      });
+      if (!exists) {
+        copyName = candidate;
+        await fs.copyFile(src, dest, fs.constants.COPYFILE_EXCL);
+        break;
+      }
+      n++;
+    }
+    return { name: copyName };
+  }
+
+  async searchContent(query) {
+    const needle = String(query || "").trim().toLocaleLowerCase();
+    if (!needle) return [];
+    const entries = await this.list();
+    const results = [];
+    for (const entry of entries) {
+      if (!isEditable(entry.name) || isDrawing(entry.name)) continue;
+      try {
+        const text = await fs.readFile(await this.resolve(entry.name), "utf8");
+        const lines = text.split(/\r?\n/);
+        for (let i = 0; i < lines.length; i++) {
+          if (lines[i].toLocaleLowerCase().includes(needle)) {
+            results.push({
+              name: entry.name,
+              kind: entry.kind,
+              line: i + 1,
+              snippet: lines[i].trim().slice(0, 140),
+            });
+            break;
+          }
+        }
+      } catch {
+        // skip unreadable files
+      }
+      if (results.length >= 60) break;
+    }
+    return results;
+  }
+
+  async backlinks(targetName) {
+    if (!targetName) return [];
+    const stem = path.posix.parse(targetName).name.toLocaleLowerCase();
+    const leafName = path.posix.basename(targetName).toLocaleLowerCase();
+    const fullLower = targetName.toLocaleLowerCase();
+    const entries = await this.list();
+    const hits = [];
+
+    for (const entry of entries) {
+      if (entry.name === targetName) continue;
+      if (!isNote(entry.name) && !isBoard(entry.name)) continue;
+      try {
+        const text = await fs.readFile(await this.resolve(entry.name), "utf8");
+        if (isBoard(entry.name)) {
+          if (
+            text.toLocaleLowerCase().includes(fullLower) ||
+            text.toLocaleLowerCase().includes(`[[${stem}`) ||
+            text.toLocaleLowerCase().includes(`"${leafName}"`)
+          ) {
+            hits.push({
+              name: entry.name,
+              kind: entry.kind,
+              snippet: "Referenciado em um box do quadro",
+            });
+          }
+          continue;
+        }
+        const lines = text.split(/\r?\n/);
+        for (const line of lines) {
+          let matched = false;
+          for (const m of line.matchAll(/!?\[\[([^\]|#\n]+)/g)) {
+            const ref = m[1].trim().toLocaleLowerCase();
+            if (
+              ref === stem ||
+              ref === leafName ||
+              ref === fullLower ||
+              ref + ".md" === fullLower ||
+              ref + ".md" === leafName
+            ) {
+              matched = true;
+              break;
+            }
+          }
+          if (!matched && line.toLocaleLowerCase().includes(leafName)) {
+            if (/\]\([^)]+\)/.test(line)) matched = true;
+          }
+          if (matched) {
+            hits.push({
+              name: entry.name,
+              kind: entry.kind,
+              snippet: line.trim().slice(0, 120),
+            });
+            break;
+          }
+        }
+      } catch {
+        // ignore unreadable
+      }
+    }
+    return hits;
+  }
+
+  async writeExport(name, data, overwrite = false) {
+    if (!isPdf(name) && !isHtml(name))
+      throw new Error("A exportação suporta apenas arquivos .pdf ou .html.");
+    const dir = path.posix.dirname(name);
+    if (dir && dir !== ".") await this.ensureFolder(dir);
+    let finalName = name;
+    let target = await this.resolve(finalName, true);
+    if (!overwrite) {
+      const exists = await fs.lstat(target).catch((e) => {
+        if (e.code !== "ENOENT") throw e;
+      });
+      if (exists) {
+        const parsed = path.posix.parse(name);
+        let n = 2;
+        while (true) {
+          const candidate = parsed.dir
+            ? `${parsed.dir}/${parsed.name} (${n})${parsed.ext}`
+            : `${parsed.name} (${n})${parsed.ext}`;
+          const candTarget = await this.resolve(candidate, true);
+          const taken = await fs.lstat(candTarget).catch((e) => {
+            if (e.code !== "ENOENT") throw e;
+          });
+          if (!taken) {
+            finalName = candidate;
+            target = candTarget;
+            break;
+          }
+          n++;
+        }
+      }
+    }
+    const staged = path.join(path.dirname(target), ".solaris-" + randomUUID());
+    try {
+      await fs.writeFile(staged, data, { flag: "wx", mode: 0o600 });
+      await fs.rename(staged, target);
+      return { name: finalName };
+    } finally {
+      await fs.rm(staged, { force: true });
+    }
+  }
+
+  async snippetsDir(create = false) {
+    const dotSolaris = path.join(this.root, ".solaris");
+    const snippets = path.join(dotSolaris, "snippets");
+    for (const dir of [dotSolaris, snippets]) {
+      const stat = await fs.lstat(dir).catch((e) => {
+        if (e.code !== "ENOENT") throw e;
+      });
+      if (stat && stat.isSymbolicLink())
+        throw new Error("Links simbólicos não são abertos pelo Solaris.");
+      if (!stat) {
+        if (!create) return null;
+        await fs.mkdir(dir);
+      }
+    }
+    return snippets;
+  }
+
+  async listSnippets() {
+    const dir = await this.snippetsDir(false);
+    if (!dir) return [];
+    const entries = await fs.readdir(dir, { withFileTypes: true });
+    const list = [];
+    for (const entry of entries.sort((a, b) =>
+      a.name.localeCompare(b.name, "pt-BR"),
+    )) {
+      if (
+        !entry.isFile() ||
+        entry.isSymbolicLink() ||
+        !entry.name.endsWith(".css") ||
+        entry.name.startsWith(".")
+      )
+        continue;
+      const css = await fs.readFile(path.join(dir, entry.name), "utf8");
+      list.push({ name: entry.name, css });
+    }
+    return list;
+  }
+
+  async saveSnippet(name, css) {
+    const safe = validateSnippetName(name);
+    if (typeof css !== "string") throw new Error("CSS inválido.");
+    const dir = await this.snippetsDir(true);
+    const target = path.join(dir, safe);
+    const stat = await fs.lstat(target).catch((e) => {
+      if (e.code !== "ENOENT") throw e;
+    });
+    if (stat && stat.isSymbolicLink())
+      throw new Error("Links simbólicos não são abertos pelo Solaris.");
+    const staged = path.join(dir, ".solaris-" + randomUUID());
+    try {
+      await fs.writeFile(staged, css, { flag: "wx", mode: 0o600 });
+      await fs.rename(staged, target);
+      return { name: safe, css };
+    } finally {
+      await fs.rm(staged, { force: true });
+    }
+  }
+
+  async deleteSnippet(name) {
+    const safe = validateSnippetName(name);
+    const dir = await this.snippetsDir(false);
+    if (!dir) return;
+    const target = path.join(dir, safe);
+    const stat = await fs.lstat(target).catch((e) => {
+      if (e.code !== "ENOENT") throw e;
+    });
+    if (stat && stat.isSymbolicLink())
+      throw new Error("Links simbólicos não são abertos pelo Solaris.");
+    if (stat) await fs.unlink(target);
+  }
+
+  async annotationPath(pdfName, create = false) {
+    components(pdfName);
+    const dotSolaris = path.join(this.root, ".solaris");
+    const annDir = path.join(dotSolaris, "annotations");
+    for (const dir of [dotSolaris, annDir]) {
+      const stat = await fs.lstat(dir).catch((e) => {
+        if (e.code !== "ENOENT") throw e;
+      });
+      if (stat && stat.isSymbolicLink())
+        throw new Error("Links simbólicos não são abertos pelo Solaris.");
+      if (!stat) {
+        if (!create) return null;
+        await fs.mkdir(dir);
+      }
+    }
+    const key = createHash("sha256").update(pdfName).digest("hex") + ".json";
+    return path.join(annDir, key);
+  }
+
+  async readAnnotations(pdfName) {
+    await this.resolve(pdfName);
+    const file = await this.annotationPath(pdfName, false);
+    if (!file) return { version: 1, file: pdfName, pages: {} };
+    try {
+      const parsed = JSON.parse(await fs.readFile(file, "utf8"));
+      return {
+        version: 1,
+        file: pdfName,
+        pages: parsed && typeof parsed.pages === "object" ? parsed.pages : {},
+      };
+    } catch (e) {
+      if (e.code === "ENOENT") return { version: 1, file: pdfName, pages: {} };
+      throw e;
+    }
+  }
+
+  async saveAnnotations(pdfName, data) {
+    await this.resolve(pdfName);
+    const target = await this.annotationPath(pdfName, true);
+    const payload = JSON.stringify(
+      {
+        version: 1,
+        file: pdfName,
+        updatedAt: new Date().toISOString(),
+        pages: data && typeof data.pages === "object" ? data.pages : {},
+      },
+      null,
+      2,
+    );
+    const staged = path.join(path.dirname(target), ".solaris-" + randomUUID());
+    try {
+      await fs.writeFile(staged, payload, { flag: "wx", mode: 0o600 });
+      await fs.rename(staged, target);
+      return { ok: true };
+    } finally {
+      await fs.rm(staged, { force: true });
+    }
   }
 
   save(name, content, base) {
@@ -145,4 +574,5 @@ class Vault {
     }
   }
 }
-module.exports = { Vault, emptyDrawing };
+
+module.exports = { Vault, emptyDrawing, emptyBoard, emptyHtml };
