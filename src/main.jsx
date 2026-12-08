@@ -64,6 +64,7 @@ import { HtmlViewer } from "./DocumentViewers";
 import AppearanceStudio, { defaultAppearance } from "./AppearanceStudio";
 import ContextMenu from "./ContextMenu";
 import CommandPalette from "./CommandPalette";
+import SolarisLogo from "./SolarisLogo";
 import { buildExportHtml } from "./exporter";
 import { documentSession } from "./document";
 import {
@@ -1696,9 +1697,7 @@ function App() {
         <aside id="vault-sidebar" className="vault-sidebar">
           <SidebarResizeHandle {...sidebarSize} />
           <div className="brand">
-            <span className="sun">
-              <Sun size={21} />
-            </span>
+            <SolarisLogo size={30} className="brand-logo" />
             Solaris
           </div>
           <button className="vault" onClick={choose} disabled={busy || !vault}>
@@ -2584,7 +2583,7 @@ function App() {
           </>
         ) : (
           <div className="empty">
-            <Sun size={32} />
+            <SolarisLogo size={54} className="empty-logo" />
             <h1>{busy ? t("Abrindo caderno…") : t("Seu caderno")}</h1>
             <div className="empty-actions">
               <button

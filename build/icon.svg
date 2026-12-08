@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#1B1B22" />
+      <stop offset="100%" stop-color="#0B0B0F" />
+    </linearGradient>
+    <radialGradient id="gemGlow" cx="50%" cy="48%" r="46%">
+      <stop offset="0%" stop-color="#FF8C38" stop-opacity="0.34" />
+      <stop offset="55%" stop-color="#D94226" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#0B0B0F" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="f1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFF8D6" />
+      <stop offset="100%" stop-color="#FFD063" />
+    </linearGradient>
+    <linearGradient id="f2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFC24C" />
+      <stop offset="100%" stop-color="#F27A29" />
+    </linearGradient>
+    <linearGradient id="f3" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#FFA933" />
+      <stop offset="100%" stop-color="#E85A24" />
+    </linearGradient>
+    <linearGradient id="f4" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E34B22" />
+      <stop offset="100%" stop-color="#9E231D" />
+    </linearGradient>
+    <linearGradient id="f5" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#D44820" />
+      <stop offset="100%" stop-color="#851E19" />
+    </linearGradient>
+    <linearGradient id="f6" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7A1A1D" />
+      <stop offset="100%" stop-color="#3E0B10" />
+    </linearGradient>
+    <linearGradient id="ridge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFF9DC" stop-opacity="0.68" />
+      <stop offset="55%" stop-color="#FFD48A" stop-opacity="0.38" />
+      <stop offset="100%" stop-color="#FF9A5C" stop-opacity="0.12" />
+    </linearGradient>
+    <clipPath id="tile">
+      <rect x="100" y="100" width="824" height="824" rx="185" />
+    </clipPath>
+    <filter id="tileShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#000000" flood-opacity="0.34" />
+    </filter>
+    <filter id="gemShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="26" stdDeviation="26" flood-color="#000000" flood-opacity="0.65" />
+    </filter>
+  </defs>
+
+  <!-- macOS HIG 824x824 Squircle centered on 1024x1024 canvas -->
+  <g filter="url(#tileShadow)">
+    <g clip-path="url(#tile)">
+      <rect x="100" y="100" width="824" height="824" fill="url(#bg)" />
+      <rect x="100" y="100" width="824" height="824" fill="url(#gemGlow)" />
+
+      <!-- Faceted Solar Prism scaled cleanly inside the 824x824 safe area -->
+      <g transform="translate(512,512) scale(1.775) translate(-256,-256)" filter="url(#gemShadow)">
+        <polygon points="256,86 240,214 166,202" fill="url(#f1)" />
+        <polygon points="256,86 346,196 240,214" fill="url(#f2)" />
+        <polygon points="166,202 240,214 270,308 184,332" fill="url(#f3)" />
+        <polygon points="240,214 346,196 336,326 270,308" fill="url(#f4)" />
+        <polygon points="184,332 270,308 256,426" fill="url(#f5)" />
+        <polygon points="270,308 336,326 256,426" fill="url(#f6)" />
+
+        <polyline points="256,86 240,214 270,308 256,426" fill="none" stroke="url(#ridge)" stroke-width="2" stroke-linejoin="round" />
+        <line x1="166" y1="202" x2="240" y2="214" stroke="#FFF7D6" stroke-width="1.6" opacity="0.45" />
+        <line x1="240" y1="214" x2="346" y2="196" stroke="#FFD68A" stroke-width="1.4" opacity="0.30" />
+      </g>
+    </g>
+
+    <rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="rgba(255,220,175,0.16)" stroke-width="3" />
+  </g>
+</svg>

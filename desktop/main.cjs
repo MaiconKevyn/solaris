@@ -6,6 +6,7 @@ const {
   dialog,
   ipcMain,
   Menu,
+  nativeImage,
   net,
   protocol,
   session,
@@ -462,6 +463,12 @@ else
         return "";
       }));
       updateMenu();
+      if (process.platform === "darwin" && !app.isPackaged && app.dock) {
+        const devIcon = nativeImage.createFromPath(
+          path.join(__dirname, "../build/icon.png"),
+        );
+        if (!devIcon.isEmpty()) app.dock.setIcon(devIcon);
+      }
       createWindow();
     })
     .catch((error) => {
