@@ -2406,6 +2406,7 @@ function App() {
                 {kind === "html" && (
                   <HtmlViewer
                     key={file.viewId}
+                    revision={draft.current()?.revision}
                     vault={vault.id}
                     vaultName={vault.name}
                     body={body}

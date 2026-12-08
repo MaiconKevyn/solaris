@@ -63,6 +63,7 @@ export function PdfViewer({ vault, file, boards, onPinToBoard }) {
 export function HtmlViewer({
   vault,
   vaultName,
+  revision,
   body,
   busy,
   edit,
@@ -70,8 +71,14 @@ export function HtmlViewer({
   boards,
   onPinToBoard,
 }) {
+  const saved = getViewState(vaultName, file);
+  const [viewMode, setViewMode] = useState(saved?.htmlViewMode || "preview");
+  const [allowScripts, setAllowScripts] = useState(saved?.allowScripts ?? true);
+  const url = vaultFileUrl(vault, file);
   const preview = useMemo(() => {
-    const url = vaultFileUrl(vault, file);
+    // srcdoc inherits the app's script policy. Give interactive documents their
+    // own sandboxed navigation; keep static drafts and scroll tracking inline.
+    if (allowScripts && /<script\b|\son[a-z]+\s*=/i.test(body)) return null;
     const doc = new DOMParser().parseFromString(body, "text/html");
     const base = doc.querySelector("base[href]") || doc.createElement("base");
     try {
@@ -82,10 +89,8 @@ export function HtmlViewer({
     doc.head.prepend(base);
     const doctype = doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : "";
     return doctype + doc.documentElement.outerHTML;
-  }, [vault, file, body]);
-  const saved = getViewState(vaultName, file);
-  const [viewMode, setViewMode] = useState(saved?.htmlViewMode || "preview");
-  const [allowScripts, setAllowScripts] = useState(Boolean(saved?.allowScripts));
+  }, [allowScripts, url, body]);
+  const interactive = preview === null;
   const [targetBoard, setTargetBoard] = useState(boards[0]?.name || "");
   const codeRef = useRef(null);
   const iframeRef = useRef(null);
@@ -99,15 +104,15 @@ export function HtmlViewer({
   }, [vaultName, file, viewMode]);
 
   useEffect(() => {
-    patchViewState(vaultName, file, { htmlViewMode: viewMode, allowScripts });
-  }, [vaultName, file, viewMode, allowScripts]);
+    patchViewState(vaultName, file, { htmlViewMode: viewMode });
+  }, [vaultName, file, viewMode]);
 
   useEffect(() => {
     return () => {
       iframeCleanupRef.current?.();
       const patch = {};
       if (codeRef.current) patch.codeScrollTop = Math.round(codeRef.current.scrollTop);
-      if (!allowScripts) {
+      if (!interactive) {
         try {
           const y = iframeRef.current?.contentWindow?.scrollY;
           if (Number.isFinite(y)) patch.previewScrollTop = Math.round(y);
@@ -117,12 +122,12 @@ export function HtmlViewer({
       }
       if (Object.keys(patch).length) patchViewState(vaultName, file, patch);
     };
-  }, [vaultName, file, allowScripts]);
+  }, [vaultName, file, interactive]);
 
   const handleIframeLoad = () => {
     iframeCleanupRef.current?.();
     iframeCleanupRef.current = null;
-    if (allowScripts) return;
+    if (interactive) return;
     try {
       const win = iframeRef.current?.contentWindow;
       if (!win) return;
@@ -171,7 +176,10 @@ export function HtmlViewer({
             <input
               type="checkbox"
               checked={allowScripts}
-              onChange={(e) => setAllowScripts(e.target.checked)}
+              onChange={(e) => {
+                setAllowScripts(e.target.checked);
+                patchViewState(vaultName, file, { allowScripts: e.target.checked }, true);
+              }}
             />
             Permitir JS local
           </label>
@@ -226,11 +234,13 @@ export function HtmlViewer({
         {(viewMode === "preview" || viewMode === "split") && (
           <div className="html-preview-pane">
             <iframe
+              key={interactive ? "interactive" : "static"}
               ref={iframeRef}
               title={file}
               className="html-iframe"
-              sandbox={allowScripts ? "allow-scripts" : "allow-same-origin"}
-              srcDoc={preview}
+              sandbox={interactive ? "allow-scripts" : "allow-same-origin"}
+              src={interactive ? url + "?revision=" + encodeURIComponent(revision || "") : undefined}
+              srcDoc={interactive ? undefined : preview}
               onLoad={handleIframeLoad}
             />
           </div>

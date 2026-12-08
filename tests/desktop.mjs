@@ -694,7 +694,12 @@ try {
   await folderRow.click();
   await folderRow.scrollIntoViewIfNeeded();
   const externalHtml = path.join(profile, "relatório.html");
-  const htmlSource = "<h1>Resultados do benchmark</h1>";
+  const htmlSource = `<!doctype html><h1>Resultados do benchmark</h1><table><tbody></tbody></table>
+    <script>
+      for (const score of [92.3, 88.6]) {
+        document.querySelector("tbody").insertRow().insertCell().textContent = score + "%";
+      }
+    </script>`;
   const externalPdf = path.join(profile, "resultado.pdf");
   const pdfBytes = await readFile(path.join(vault, "Exportados/Primeiros passos.pdf"));
   await writeFile(externalHtml, htmlSource);
@@ -724,6 +729,20 @@ try {
   await imported.click();
   const htmlFrame = page.frameLocator("iframe.html-iframe");
   await htmlFrame.getByRole("heading", { name: "Resultados do benchmark" }).waitFor();
+
+  const scores = htmlFrame.getByRole("cell");
+  await scores.first().waitFor();
+  assert.deepEqual(await scores.allTextContents(), ["92.3%", "88.6%"]);
+  const scripts = page.getByLabel("Permitir JS local");
+  await scripts.uncheck();
+  await page.locator("iframe.html-iframe[srcdoc]").waitFor();
+  await htmlFrame.getByRole("heading", { name: "Resultados do benchmark" }).waitFor();
+  assert.equal(await scores.count(), 0);
+  await scripts.check();
+  await scores.first().waitFor();
+  await page.getByRole("button", { name: "Dividido", exact: true }).click();
+  await page.getByRole("textbox", { name: "Editor HTML" }).fill(htmlSource.replace("88.6", "90.1"));
+  await htmlFrame.getByRole("cell", { name: "90.1%" }).waitFor();
 
   const reportDir = path.join(profile, "Rodada 01");
   const assets = path.join(reportDir, "assets");

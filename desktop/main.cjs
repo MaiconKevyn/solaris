@@ -40,6 +40,8 @@ const send = (command) => win?.webContents.send("solaris:command", command);
 const MIME_TYPES = {
   ".pdf": "application/pdf",
   ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
   ".woff": "font/woff",
   ".woff2": "font/woff2",
   ".ttf": "font/ttf",
@@ -297,6 +299,17 @@ else
             headers.set("Content-Type", mime);
             headers.set("Cache-Control", "private, max-age=60");
             headers.set("X-Content-Type-Options", "nosniff");
+            if (mime.startsWith("text/html")) {
+              headers.set("Cache-Control", "no-store");
+              headers.set("Content-Security-Policy", [
+                "sandbox allow-scripts", "default-src 'none'",
+                "script-src 'unsafe-inline' solaris://vault",
+                "style-src 'unsafe-inline' solaris://vault",
+                "img-src data: blob: solaris://vault", "font-src data: solaris://vault",
+                "media-src data: blob: solaris://vault", "base-uri solaris://vault",
+                "form-action 'none'", "frame-ancestors solaris://app",
+              ].join("; "));
+            }
             if (mime.startsWith("font/")) headers.set("Access-Control-Allow-Origin", "*");
             return new Response(upstream.body, {
               status: upstream.status,
