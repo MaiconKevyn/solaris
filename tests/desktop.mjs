@@ -168,10 +168,12 @@ try {
   const secondBox = await boxes.nth(1).boundingBox();
   assert.ok(secondBox.x >= firstBox.x + firstBox.width + 19);
   // Move towards the first box, then grow the first box towards its neighbour.
-  const dot = await boxes.nth(1).locator(".box-dot").boundingBox();
-  await page.mouse.move(dot.x + 3, dot.y + 3);
+  const header = await boxes.nth(1).locator(".board-box-head").boundingBox();
+  const dragX = header.x + 9;
+  const dragY = header.y + header.height / 2;
+  await page.mouse.move(dragX, dragY);
   await page.mouse.down();
-  await page.mouse.move(dot.x - 100, dot.y + 3, { steps: 6 });
+  await page.mouse.move(dragX - 100, dragY, { steps: 6 });
   await page.mouse.up();
   const stopped = await boxes.nth(1).boundingBox();
   assert.equal(stopped.x, firstBox.x + firstBox.width);
@@ -506,7 +508,8 @@ try {
   const types = ["excalidraw", "image", "pdf", "html", "markdown", "mermaid"];
   const titlesPath = path.join(vault, "Títulos.sboard");
   await writeFile(titlesPath, JSON.stringify({ layout: "grid", nodes: types.map(type => ({
-    type, id: type, title: type, text: type === "mermaid" ? "graph LR\nA --> B" : "",
+    type, id: type, title: type, file: type === "excalidraw" ? "Mapa.excalidraw" : "",
+    text: type === "mermaid" ? "graph LR\nA --> B" : "",
   })) }));
   await page.getByRole("button", { name: "Atualizar cofre", exact: true }).click();
   await page.getByRole("button", { name: "Títulos", exact: true }).click();
@@ -526,10 +529,20 @@ try {
     const css = await title.evaluate(el => [getComputedStyle(el).fontSize, getComputedStyle(el).fontFamily, getComputedStyle(el).textAlign]);
     assert.deepEqual(css, ["24px", "Georgia, serif", "center"]);
     const inputRect = await title.boundingBox();
+    const actions = await box.locator(".box-head-actions").boundingBox();
     const boxRect = await box.boundingBox();
-    assert.ok(Math.abs((inputRect.x + inputRect.width / 2) - (boxRect.x + boxRect.width / 2)) < 1);
+    assert.ok(inputRect.x >= boxRect.x && inputRect.x + inputRect.width <= actions.x);
+    assert.ok(Math.abs((inputRect.y + inputRect.height / 2) - (actions.y + actions.height / 2)) < 1);
+    if (inputRect.width + 2 * (actions.width + 17) <= boxRect.width) {
+      assert.ok(Math.abs((inputRect.x + inputRect.width / 2) - (boxRect.x + boxRect.width / 2)) < 1);
+    }
   }
-  await boxes.first().getByLabel("Fonte do Excalidraw").selectOption("Mapa.excalidraw");
+  assert.equal(await boxes.locator(".board-box-head > svg, .box-dot").count(), 0);
+  assert.equal(await boxes.first().getByRole("combobox", { name: "Fonte do Excalidraw" }).count(), 0);
+  await boxes.first().locator(".excalidraw-svg-host svg").waitFor();
+  const head = await boxes.first().locator(".board-box-head").boundingBox();
+  const stage = await boxes.first().locator(".box-excalidraw-stage").boundingBox();
+  assert.ok(Math.abs(stage.y - head.y - head.height) < 1);
   await page.getByRole("tab", { name: "Antigo", exact: true }).click();
   await page.getByRole("tab", { name: "Títulos", exact: true }).click();
   await eventually(async () => {

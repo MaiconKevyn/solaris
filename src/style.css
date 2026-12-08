@@ -957,7 +957,6 @@ footer span,
 }
 
 .board-box {
-  container-type: inline-size;
   scroll-margin: 12px 12px 76px;
   background: var(--card);
   border: 1px solid var(--line);
@@ -978,38 +977,34 @@ footer span,
 }
 .board-box-head {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
-  grid-template-areas: var(--title-layout, "marker type title actions");
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "title actions";
   align-items: center;
-  gap: 3px 7px;
-  padding: 6px 10px;
+  column-gap: 6px;
+  padding: 3px 10px;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--side) 70%, var(--card));
   user-select: none;
 }
-/* Give the title the full box width when aligning it or when the toolbar would crowd it. */
-.board-box-head[data-full-title] {
-  --title-layout: "marker type . actions" "title title title title";
+/* Balance the space around a centered title while reserving room for every action. */
+.board-box-head[data-title-align="center"] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content) minmax(max-content, 1fr);
+  grid-template-areas: ". title actions";
 }
-@container (max-width: 300px) {
-  .board-box-head { --title-layout: "marker type . actions" "title title title title"; }
-}
+.board-box-head[data-title-align="right"] .box-title-input { justify-self: end; }
 .board-box-head.draggable {
   cursor: grab;
 }
 .board-box-head.draggable:active {
   cursor: grabbing;
 }
-.box-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 99px;
-  flex-shrink: 0;
-}
 .box-title-input {
   grid-area: title;
-  width: 100%;
-  min-width: 0;
+  justify-self: start;
+  field-sizing: content;
+  min-width: min(3ch, 100%);
+  max-width: 100%;
+  text-overflow: ellipsis;
   border: 0;
   background: transparent;
   font-size: 12.5px;
@@ -1022,6 +1017,7 @@ footer span,
 }
 .box-head-actions {
   grid-area: actions;
+  justify-self: end;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -1062,7 +1058,6 @@ footer span,
   line-height: 1.5;
   outline: 0 !important;
 }
-.box-excalidraw-wrap,
 .box-media-wrap {
   flex: 1;
   min-height: 0;

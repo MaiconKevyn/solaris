@@ -771,7 +771,6 @@ export default function Board({
   );
   const pdfEntries = entries.filter((e) => e.kind === "pdf");
   const htmlEntries = entries.filter((e) => e.kind === "html");
-  const drawingEntries = entries.filter((e) => e.kind === "drawing");
 
   const addNode = (type, atPoint = null) => {
     const count = board.nodes.length;
@@ -1755,8 +1754,6 @@ export default function Board({
   );
 
   function renderBox(node, isGrid) {
-    const meta = BOX_META[node.type] || BOX_META.markdown;
-    const Icon = meta.Icon;
     const { titleStyle } = node;
     const rename = title => updateNode(node.id, { title, customTitle: true });
     const linkFile = (file, fallback = node.title) => {
@@ -1795,17 +1792,16 @@ export default function Board({
       >
         <header
           className={"board-box-head" + (isGrid ? "" : " draggable")}
-          data-full-title={titleStyle.align !== "left" || titleStyle.size > 16 || undefined}
+          data-title-align={titleStyle.align}
           onMouseDown={(e) => {
             if (isGrid) return;
             if (!e.shiftKey) startBoxDrag(e, node);
           }}
         >
-          <span className="box-dot" style={{ background: meta.color }} />
-          <Icon size={13} style={{ color: meta.color, flexShrink: 0 }} />
           <input
             className="box-title-input"
             aria-label="Título do box"
+            title={node.title}
             value={node.title}
             style={{ fontFamily: titleFontFamily(titleStyle.font), fontSize: titleStyle.size, textAlign: titleStyle.align }}
             onChange={e => rename(e.target.value)}
@@ -1889,36 +1885,20 @@ export default function Board({
 
         <div className="board-box-body">
           {node.type === "excalidraw" && (
-            <div className="box-excalidraw-wrap">
-              <div className="box-mini-bar">
-                <select
-                  aria-label="Fonte do Excalidraw"
-                  value={node.file}
-                  onChange={e => linkFile(e.target.value)}
-                >
-                  <option value="">Cena embutida neste quadro</option>
-                  {drawingEntries.map((d) => (
-                    <option key={d.name} value={d.name}>
-                      Vincular: {d.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div
-                className="box-excalidraw-stage"
-                onDoubleClick={() =>
-                  node.file
-                    ? navigate(node.file)
-                    : setExpandedExcalidrawId(node.id)
-                }
-              >
-                <ExcalidrawPreview
-                  scene={node.file ? null : node.scene}
-                  vault={vault}
-                  file={node.file || null}
-                  dark={boxDark}
-                />
-              </div>
+            <div
+              className="box-excalidraw-stage"
+              onDoubleClick={() =>
+                node.file
+                  ? navigate(node.file)
+                  : setExpandedExcalidrawId(node.id)
+              }
+            >
+              <ExcalidrawPreview
+                scene={node.file ? null : node.scene}
+                vault={vault}
+                file={node.file || null}
+                dark={boxDark}
+              />
             </div>
           )}
 
