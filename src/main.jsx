@@ -42,6 +42,7 @@ import {
   Minimize2,
   MoreHorizontal,
   PanelLeft,
+  Palette,
   Paperclip,
   Pencil,
   PenTool,
@@ -74,6 +75,9 @@ import {
 } from "./viewState";
 import { invalidatePdfCache } from "./pdfCache";
 import { docReadCache } from "./renderCache";
+import SidebarResizeHandle, { useSidebarWidth } from "./SidebarResizeHandle";
+import FolderColorControls from "./FolderColorControls";
+import { isFolderColor, readFolderColors, saveFolderColors } from "./sidebarPreferences";
 import "./style.css";
 
 window.EXCALIDRAW_ASSET_PATH = "solaris://app/";
@@ -215,6 +219,7 @@ function Modal({ heading, close, wide = false, children }) {
 
 function App() {
   const language = useLanguage();
+  const sidebarSize = useSidebarWidth();
   const [vault, setVault] = useState(null),
     [entries, setEntries] = useState([]),
     [snippets, setSnippets] = useState([]);
@@ -230,6 +235,7 @@ function App() {
   const [history, setHistory] = useState([]),
     [historyIndex, setHistoryIndex] = useState(-1);
   const [bookmarks, setBookmarks] = useState([]);
+  const [folderColors, setFolderColors] = useState({});
   const [selectedFolder, setSelectedFolder] = useState(null);
   const [showInspector, setShowInspector] = useState(false);
   const [backlinks, setBacklinks] = useState([]);
@@ -411,6 +417,7 @@ function App() {
     setHistoryIndex(-1);
     setSelectedFolder(null);
     setBookmarks(loadBookmarks(next.name));
+    setFolderColors(readFolderColors(next.storageKey));
     search("");
     setContentMatches([]);
     collapse(new Set());
@@ -639,6 +646,9 @@ function App() {
       if (vault) saveBookmarks(vault.name, next);
       return next;
     });
+    const renamedColors = Object.fromEntries(Object.entries(folderColors).map(([path, color]) => [remap(path), color]));
+    setFolderColors(renamedColors);
+    saveFolderColors(vault.storageKey, renamedColors);
     if (vault) {
       renameViewState(vault.name, oldPath, targetPath);
       invalidatePdfCache(vault.id, oldPath);
@@ -693,6 +703,11 @@ function App() {
         if (vault) saveBookmarks(vault.name, next);
         return next;
       });
+      const remainingColors = Object.fromEntries(
+        Object.entries(folderColors).filter(([path]) => path !== targetName && !path.startsWith(prefix)),
+      );
+      setFolderColors(remainingColors);
+      saveFolderColors(vault.storageKey, remainingColors);
       if (vault) {
         deleteViewState(vault.name, targetName);
         invalidatePdfCache(vault.id, targetName);
@@ -941,6 +956,14 @@ function App() {
     });
   }
 
+  function changeFolderColor(path, color) {
+    if (color && !isFolderColor(color)) return;
+    const next = { ...folderColors, [path]: color };
+    if (!color) delete next[path];
+    setFolderColors(next);
+    saveFolderColors(vault.storageKey, next);
+  }
+
   function openEntryContextMenu(e, entry) {
     e.preventDefault();
     e.stopPropagation();
@@ -1039,6 +1062,14 @@ function App() {
             label: t("Renomear / Mover…"),
             icon: FolderInput,
             onClick: () => openManageModal(entry),
+          },
+          {
+            label: t("Cor do ícone da pasta"),
+            icon: Palette,
+            onClick: () => {
+              setManageTarget(entry);
+              setModal("folder-color");
+            },
           },
           copyPathItem,
           {
@@ -1561,6 +1592,7 @@ function App() {
       className={"app" + (!sidebar ? " folded" : "")}
       style={{
         "--accent": prefs.accent,
+        "--sidebar-width": sidebarSize.width + "px",
         "--page-width": prefs.width + "px",
         "--reading-size": prefs.size + "px",
         "--reading-font": prefs.font,
@@ -1661,7 +1693,8 @@ function App() {
       </div>
 
       {sidebar && (
-        <aside>
+        <aside id="vault-sidebar" className="vault-sidebar">
+          <SidebarResizeHandle {...sidebarSize} />
           <div className="brand">
             <span className="sun">
               <Sun size={21} />
@@ -1741,13 +1774,13 @@ function App() {
                     key={"bm:" + bm}
                     type="button"
                     className={
-                      "bookmark-entry" + (file?.name === bm ? " active" : "")
+                      "bookmark-entry kind-" + bmKind + (file?.name === bm ? " active" : "")
                     }
                     title={bm}
                     onClick={() => navigate(bm)}
                   >
                     <Star size={12} className="star-filled" />
-                    <BmIcon size={13} />
+                    <BmIcon className="sidebar-file-icon" size={13} />
                     <span>
                       {["note", "drawing", "board"].includes(bmKind)
                         ? title(bm)
@@ -1815,11 +1848,11 @@ function App() {
                     <button
                       key={m.name + ":" + m.line}
                       type="button"
-                      className="search-hit"
+                      className={"search-hit kind-" + m.kind}
                       onClick={() => navigate(m.name)}
                     >
                       <div className="search-hit-title">
-                        <Icon size={13} />
+                        <Icon className="sidebar-file-icon" size={13} />
                         <span>{m.name}</span>
                         <small>L{m.line}</small>
                       </div>
@@ -1899,7 +1932,8 @@ function App() {
                           ) : (
                             <ChevronDown size={12} />
                           ))}
-                        <Icon size={15} />
+                        <Icon className="sidebar-file-icon" size={15}
+                          style={dir && Object.hasOwn(folderColors, entry.name) ? { color: folderColors[entry.name] } : undefined} />
                         <span>{displayLabel}</span>
                       </button>
                       <button
@@ -2750,6 +2784,16 @@ function App() {
               {t("Inserir bloco")}
             </button>
           </form>
+        </Modal>
+      )}
+
+      {modal === "folder-color" && manageTarget && (
+        <Modal heading={t("Cor do ícone da pasta")} close={() => setModal("")}>
+          <FolderColorControls
+            name={leaf(manageTarget.name)}
+            value={Object.hasOwn(folderColors, manageTarget.name) ? folderColors[manageTarget.name] : ""}
+            onChange={color => changeFolderColor(manageTarget.name, color)}
+          />
         </Modal>
       )}
 

@@ -928,6 +928,62 @@ try {
     JSON.parse(await readFile(path.join(profile, "vault.json"), "utf8")).root,
     await (await import("node:fs/promises")).realpath(existing),
   );
+
+  const resizer = () => page.getByRole("separator", { name: "Redimensionar barra lateral" });
+  const sidebarWidth = () => page.locator(".vault-sidebar").evaluate(el => el.getBoundingClientRect().width);
+  const gripRect = await resizer().boundingBox();
+  const originalWidth = await sidebarWidth();
+  const gripX = gripRect.x + gripRect.width / 2;
+  const gripY = gripRect.y + gripRect.height / 2;
+  await page.mouse.move(gripX, gripY);
+  assert.equal(await resizer().evaluate(el => getComputedStyle(el).cursor), "col-resize");
+  await page.mouse.down();
+  await page.mouse.move(gripX + 90, gripY, { steps: 9 });
+  await page.mouse.up();
+  const expandedWidth = originalWidth + 90;
+  await eventually(async () => assert.equal(await sidebarWidth(), expandedWidth));
+  assert.equal(await page.locator(".chrome-left").evaluate(el => el.getBoundingClientRect().width), expandedWidth);
+  await resizer().press("ArrowLeft");
+  const savedWidth = expandedWidth - 16;
+  assert.equal(await sidebarWidth(), savedWidth);
+
+  await mkdir(path.join(existing, "Outros"));
+  await page.getByRole("button", { name: "Atualizar cofre", exact: true }).click();
+  const sidebarEntry = name => page.locator("nav").getByTitle(name, { exact: true });
+  const iconColor = name => sidebarEntry(name).locator(".sidebar-file-icon").evaluate(el => getComputedStyle(el).color);
+  const colorMenu = () => page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "Cor do ícone da pasta" }) });
+  async function openFolderColors(folder) {
+    await sidebarEntry(folder).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Cor do ícone da pasta", exact: true }).click();
+    await colorMenu().waitFor();
+  }
+  const defaultFolderColor = await iconColor("Outros");
+  await openFolderColors("Projetos");
+  await colorMenu().getByRole("button", { name: "Verde", exact: true }).click();
+  await colorMenu().getByRole("button", { name: "Fechar", exact: true }).click();
+  assert.equal(await iconColor("Projetos"), "rgb(38, 155, 106)");
+  assert.equal(await iconColor("Outros"), defaultFolderColor);
+  await openFolderColors("Outros");
+  await colorMenu().getByLabel("Cor personalizada").fill("#aa2255");
+  await colorMenu().getByRole("button", { name: "Fechar", exact: true }).click();
+  assert.equal(await iconColor("Outros"), "rgb(170, 34, 85)");
+  await sidebarEntry("Projetos").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Renomear / Mover…", exact: true }).click();
+  await page.getByRole("textbox", { name: "Novo nome", exact: true }).fill("Planejamento");
+  await page.getByRole("button", { name: "Renomear / Mover", exact: true }).click();
+  assert.equal(await iconColor("Planejamento"), "rgb(38, 155, 106)");
+  await app.close();
+  page = await launch();
+  await sidebarEntry("Planejamento").waitFor();
+  assert.equal(await sidebarWidth(), savedWidth);
+  assert.equal(await iconColor("Planejamento"), "rgb(38, 155, 106)");
+  assert.equal(await iconColor("Outros"), "rgb(170, 34, 85)");
+  assert.equal(await iconColor("Índice.md"), "rgb(96, 165, 250)");
+  await openFolderColors("Outros");
+  await colorMenu().getByRole("button", { name: "Restaurar padrão", exact: true }).click();
+  await colorMenu().getByRole("button", { name: "Fechar", exact: true }).click();
+  assert.equal(await iconColor("Outros"), defaultFolderColor);
+
   assert.deepEqual(failures, []);
   console.log(
     "OK · Markdown++, Split, Quadro .sboard, PDF/HTML export & viewer, CSS Snippets, Excalidraw e reabertura.",

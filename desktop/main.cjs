@@ -14,7 +14,7 @@ const {
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { randomUUID } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { Vault } = require("./vault.cjs");
 
@@ -37,7 +37,12 @@ let vault,
   allowClose = false;
 const configPath = () => path.join(app.getPath("userData"), "vault.json");
 const languagePath = () => path.join(app.getPath("userData"), "language");
-const descriptor = () => ({ id: vault.id, name: path.basename(vault.root), language: getLanguage() });
+const descriptor = () => ({
+  id: vault.id,
+  name: path.basename(vault.root),
+  language: getLanguage(),
+  storageKey: createHash("sha256").update(vault.root).digest("hex"),
+});
 const send = (command) => win?.webContents.send("solaris:command", command);
 
 const MIME_TYPES = {

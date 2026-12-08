@@ -9,6 +9,7 @@
   --hover: #e9e8df;
   --card: #ffffff;
   --grid-dot: rgba(41, 43, 38, 0.14);
+  --markdown-icon: #2563eb;
   --ui: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
   font: 14px var(--ui);
   color: var(--fg);
@@ -25,6 +26,7 @@
   --hover: #33372f;
   --card: #272a24;
   --grid-dot: rgba(238, 237, 229, 0.14);
+  --markdown-icon: #60a5fa;
 }
 :root[data-preset="obsidian"][data-theme="dark"] {
   --bg: #1e1e24;
@@ -109,7 +111,7 @@ button svg {
 .app {
   height: 100dvh;
   display: grid;
-  grid-template-columns: 262px minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width, 262px) minmax(0, 1fr);
   grid-template-rows: 46px minmax(0, 1fr);
   background: var(--bg);
   --tint: color-mix(in srgb, var(--accent) 13%, var(--side));
@@ -129,11 +131,14 @@ button svg {
   background: var(--side);
 }
 .chrome-left {
-  width: 262px;
+  width: var(--sidebar-width, 262px);
   flex-shrink: 0;
   padding: 15px 20px 0 94px;
   background: var(--side);
   border-right: 1px solid var(--line);
+}
+.app.folded .chrome-left {
+  width: 262px;
 }
 .titlebar-right {
   flex: 1;
@@ -216,6 +221,43 @@ textarea {
 }
 
 /* Sidebar */
+.vault-sidebar {
+  position: relative;
+  min-width: 0;
+}
+.vault-sidebar .tree-head {
+  flex-wrap: wrap;
+}
+.sidebar-resize-handle {
+  position: absolute;
+  z-index: 16;
+  inset-block: 0;
+  right: -4px;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.sidebar-resize-handle:is(:hover, :focus-visible, [data-resizing])::after {
+  content: "";
+  position: absolute;
+  inset: 0 3px;
+  background: var(--accent);
+}
+.app:has(.sidebar-resize-handle[data-resizing]) {
+  user-select: none;
+}
+.app:has(.sidebar-resize-handle[data-resizing]) * {
+  cursor: col-resize !important;
+}
+.folder-color-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.folder-color-preview svg {
+  flex-shrink: 0;
+}
 aside {
   background: var(--side);
   border-right: 1px solid var(--line);
@@ -422,6 +464,9 @@ nav {
 }
 .entry.kind-drawing svg {
   color: #7c3aed;
+}
+.vault-sidebar .kind-note .sidebar-file-icon {
+  color: var(--markdown-icon);
 }
 .entry-more {
   opacity: 0;
