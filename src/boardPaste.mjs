@@ -2,7 +2,7 @@ const MERMAID_HEAD_RE =
   /^(?:flowchart(?:-v2|-elk)?|graph|sequenceDiagram|classDiagram(?:-v2)?|stateDiagram(?:-v2)?|erDiagram|gantt|pie|journey|gitGraph|mindmap|timeline|quadrantChart|requirementDiagram|C4Context|C4Container|C4Component|C4Dynamic|C4Deployment|sankey-beta|xychart-beta|block-beta|packet-beta|kanban|architecture-beta|radar-beta|zenuml)\b/i;
 
 const MERMAID_LABELS = {
-  flowchart: "Flowchart",
+  flowchart: "Fluxograma",
   graph: "Grafo",
   sequencediagram: "Sequência",
   classdiagram: "Classes",
@@ -41,44 +41,38 @@ function mermaidTitle(source) {
   if (titleMatch) return titleMatch[1].trim().slice(0, 48);
   const firstCode = stripMermaidHeaderNoise(source.split(/\r?\n/));
   const head = firstCode.split(/[\s-]/)[0]?.toLowerCase() || "";
-  const nice = MERMAID_LABELS[head];
-  return nice ? `Mermaid · ${nice}` : "Diagrama Mermaid";
+  return MERMAID_LABELS[head] || "Diagrama";
+}
+
+function unwrapMarkdownEscapes(source) {
+  // Markdown copied as source can encode both indentation and hard line breaks.
+  if (!/\\\r?\n|^[ \t]*&#x20;/im.test(source)) return source;
+  return source
+    .replace(/\\(?=\r?\n|$)/g, "")
+    .replace(/^(?:[ \t]|&#x20;)+/gim, (indent) => indent.replace(/&#x20;/gi, " "))
+    .replace(/([\]})])\\:::/g, "$1:::")
+    .replace(/\\\*/g, "*");
 }
 
 export function detectPastedBoardContent(rawText) {
   const trimmed = String(rawText || "").trim();
   if (!trimmed) return null;
 
-  // 1. Fenced ```mermaid ... ``` block
-  const fencedMermaid = /^`{3,}\s*mermaid\s*\r?\n([\s\S]*?)\r?\n`{3,}\s*$/i.exec(
-    trimmed,
-  );
-  if (fencedMermaid) {
-    const code = fencedMermaid[1].trim();
-    if (code) {
-      return {
-        type: "mermaid",
-        title: mermaidTitle(code),
-        text: code,
-        width: 460,
-        height: 340,
-      };
-    }
-  }
-
-  // 2. Raw Mermaid diagram source
-  const firstMeaningful = stripMermaidHeaderNoise(trimmed.split(/\r?\n/));
-  if (MERMAID_HEAD_RE.test(firstMeaningful)) {
+  const fenced = /^`{3,}\s*mermaid\s*\r?\n([\s\S]*?)\r?\n`{3,}\s*$/i.exec(trimmed);
+  const source = fenced ? fenced[1].trim() : trimmed;
+  const code = unwrapMarkdownEscapes(source);
+  const header = stripMermaidHeaderNoise(code.split(/\r?\n/));
+  if (code && (fenced || MERMAID_HEAD_RE.test(header))) {
     return {
       type: "mermaid",
-      title: mermaidTitle(trimmed),
-      text: trimmed,
+      title: mermaidTitle(code),
+      text: code,
       width: 460,
       height: 340,
     };
   }
 
-  // 3. Excalidraw JSON scene
+  // Excalidraw JSON scene
   if (trimmed.startsWith("{") && trimmed.includes('"excalidraw"')) {
     try {
       const parsed = JSON.parse(trimmed);
@@ -96,7 +90,7 @@ export function detectPastedBoardContent(rawText) {
     }
   }
 
-  // 4. Full HTML document
+  // Full HTML document
   if (/^(?:<!doctype\s+html|<html\b)/i.test(trimmed)) {
     return {
       type: "html",
@@ -107,7 +101,7 @@ export function detectPastedBoardContent(rawText) {
     };
   }
 
-  // 5. Fallback: Markdown note box
+  // Fallback: Markdown note box
   const firstLine = trimmed
     .split(/\r?\n/)
     .find((l) => l.trim())

@@ -175,7 +175,7 @@ try {
   await page.mouse.up();
   const stopped = await boxes.nth(1).boundingBox();
   assert.equal(stopped.x, firstBox.x + firstBox.width);
-  const handle = await boxes.nth(0).locator(".box-resize-handle").boundingBox();
+  const handle = await boxes.nth(0).locator('.box-resize-handle[data-direction="se"]').boundingBox();
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
   await page.mouse.down();
   await page.mouse.move(handle.x + 100, handle.y + 45, { steps: 6 });
@@ -183,6 +183,44 @@ try {
   const resized = await boxes.nth(0).boundingBox();
   assert.equal(resized.width, firstBox.width);
   assert.ok(resized.height > firstBox.height);
+  // Drag each side and corner towards the centre, then undo the single gesture.
+  for (const direction of ["n", "e", "s", "w", "ne", "se", "sw", "nw"]) {
+    const grip = await boxes.first().locator(`[data-direction="${direction}"]`).boundingBox();
+    const x = grip.x + grip.width / 2;
+    const y = grip.y + grip.height / 2;
+    const dx = direction.includes("w") ? 20 : direction.includes("e") ? -20 : 0;
+    const dy = direction.includes("n") ? 15 : direction.includes("s") ? -15 : 0;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 4 });
+    await page.mouse.up();
+    assert.deepEqual(await boxes.first().boundingBox(), {
+      x: resized.x + Math.max(0, dx),
+      y: resized.y + Math.max(0, dy),
+      width: resized.width - Math.abs(dx),
+      height: resized.height - Math.abs(dy),
+    }, direction);
+    await page.getByRole("button", { name: "Desfazer no board", exact: true }).click();
+    assert.deepEqual(await boxes.first().boundingBox(), resized);
+  }
+
+  // The color is applied to the actual drawing surface and belongs to just this box.
+  const colorButton = boxes.first().getByRole("button", { name: "Cor de fundo do box" });
+  const boxColors = boxes.first().getByRole("group", { name: "Escolher cor do box" });
+  const surfaceColor = () => boxes.first().locator(".box-excalidraw-stage")
+    .evaluate(el => getComputedStyle(el).backgroundColor);
+  const defaultColor = await surfaceColor();
+  const neighborColor = await boxes.nth(1).evaluate(el => getComputedStyle(el).backgroundColor);
+  await colorButton.click();
+  await boxColors.getByRole("button", { name: "Menta" }).click();
+  assert.equal(await surfaceColor(), "rgb(238, 246, 241)");
+  await colorButton.click();
+  await boxColors.getByRole("button", { name: "Tema (Automático)" }).click();
+  assert.equal(await surfaceColor(), defaultColor);
+  await colorButton.click();
+  await boxColors.getByLabel("Cor personalizada do fundo").fill("#c8b4de");
+  assert.equal(await surfaceColor(), "rgb(200, 180, 222)");
+  assert.equal(await boxes.nth(1).evaluate(el => getComputedStyle(el).backgroundColor), neighborColor);
   await page.getByRole("button", { name: "Personalizar fundo do quadro", exact: true }).click();
   await page.getByRole("button", { name: "Listrado", exact: true }).click();
   await page.getByRole("button", { name: "Azul Blueprint", exact: true }).click();
@@ -248,20 +286,69 @@ try {
   await eventually(async () => assert.equal(await boxes.count(), 2));
   await page.keyboard.press("Escape");
 
-  // Smart paste Mermaid code directly onto board + per-box diagram zoom
-  await page.evaluate(() => {
-    const dt = new DataTransfer();
-    dt.setData("text/plain", "flowchart LR\n  A[Colar] --> B[Diagrama]");
-    const ev = new ClipboardEvent("paste", {
-      clipboardData: dt,
-      bubbles: true,
-      cancelable: true,
-    });
-    window.dispatchEvent(ev);
+  // Paste the Markdown-escaped workflow onto the board and reopen its native drawing.
+  const workflow = await readFile(new URL("./fixtures/pasted-workflow.txt", import.meta.url), "utf8");
+  const boardFile = path.join(vault, "Quadro.sboard");
+  const viewport = page.locator(".board-viewport");
+  await viewport.evaluate((el, source) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", source);
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, workflow);
+  const overlay = page.getByRole("dialog", { name: "Editor Excalidraw do Box" });
+  const preview = boxes.nth(2).locator(".excalidraw-svg-host svg");
+  await preview.waitFor();
+  assert.equal(await overlay.count(), 0);
+  const expectedLabels = [...workflow.matchAll(/(?:\["|\{")(.+?)"(?:\]|\})/g)]
+    .map((match) => match[1].replace("\\*", "*"))
+    .concat(["Hit", "Miss", "Native OK", "Flagged"]);
+  await eventually(async () => {
+    const { nodes } = JSON.parse(await readFile(boardFile, "utf8"));
+    assert.equal(nodes.length, 3);
+    assert.equal(nodes[2].type, "excalidraw");
+    const elements = nodes[2].scene.elements;
+    assert.equal(elements.filter(e => e.type === "arrow").length, 10);
+    const labels = elements.filter(e => e.type === "text");
+    assert.deepEqual(labels.map(e => e.originalText).sort(), [...expectedLabels].sort());
+    assert.ok(labels.every(e => elements.some(shape => shape.id === e.containerId)));
   });
-  await eventually(async () => assert.equal(await boxes.count(), 3));
+  const visibleText = (await preview.locator("text").allTextContents()).join("").replace(/\s+/g, "");
+  for (const label of expectedLabels) assert.ok(visibleText.includes(label.replace(/\s+/g, "")), label);
+  // Resize the pasted workflow at a non-default board zoom while its preview stays visible.
+  await page.getByRole("button", { name: "Diminuir zoom", exact: true }).click();
+  const eastGrip = boxes.nth(2).locator('[data-direction="e"]');
+  await eastGrip.hover();
+  const grip = await eastGrip.boundingBox();
+  const previewBefore = await preview.boundingBox();
+  const startX = grip.x + grip.width / 2;
+  const startY = grip.y + grip.height / 2;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX - 36, startY, { steps: 5 });
+  await page.mouse.up();
+  const previewAfter = await preview.boundingBox();
+  assert.ok(Math.abs(previewBefore.width - previewAfter.width - 36) < 1);
+  assert.equal(previewBefore.height, previewAfter.height);
+  assert.equal(await overlay.count(), 0);
+  await page.getByRole("button", { name: "Desfazer no board", exact: true }).click();
+  await page.getByRole("button", { name: "Redefinir zoom", exact: true }).click();
+
+  const pencil = boxes.nth(2).getByRole("button", { name: "Editar desenho Excalidraw" });
+  assert.equal(await pencil.innerText(), "");
+  await pencil.click();
+  await overlay.locator("canvas.interactive").waitFor();
+  await overlay.getByRole("button", { name: "Concluir edição" }).click();
+  await page.getByRole("button", { name: "Desfazer no board", exact: true }).click();
+  await eventually(async () => assert.equal(await boxes.count(), 2));
+
+  // Manually created Mermaid boxes still show labels and keep their own zoom.
+  await page.locator(".board-dock").getByRole("button", { name: "Mermaid", exact: true }).click();
   const mermaidBox = boxes.nth(2);
-  await mermaidBox.locator('.box-diagram-stage svg[role="graphics-document document"]').waitFor();
+  await mermaidBox.getByRole("textbox", { name: "Código Mermaid do box" }).fill("flowchart LR\n  A[Colar] --> B[Diagrama]");
+  await mermaidBox.getByRole("button", { name: "Visualizar box" }).click();
+  const mermaidSvg = mermaidBox.locator(".box-diagram-stage svg[role]");
+  await mermaidSvg.waitFor();
+  await mermaidSvg.locator("text").filter({ hasText: "Colar" }).first().waitFor();
   assert.equal(
     await mermaidBox.getByRole("button", { name: "Redefinir zoom do diagrama", exact: true }).textContent(),
     "100%",
@@ -293,13 +380,12 @@ try {
       "100%",
     );
   });
-  // Undo paste so Quadro.sboard stays at 2 boxes for the subsequent layout persistence checks
+  // Undo the manually inserted box before checking board layout persistence.
   await page.getByRole("button", { name: "Desfazer no board", exact: true }).click();
   await eventually(async () => assert.equal(await boxes.count(), 2));
 
   await page.getByRole("button", { name: "Grade Bento", exact: true }).click();
   await page.locator(".board-zoom-hud").waitFor();
-  const boardFile = path.join(vault, "Quadro.sboard");
   await eventually(async () => {
     const parsed = JSON.parse(await readFile(boardFile, "utf8"));
     assert.equal(parsed.layout, "grid");
@@ -385,6 +471,8 @@ try {
   await eventually(async () => {
     const { nodes } = JSON.parse(await readFile(boardFile, "utf8"));
     assert.equal(nodes.length, 3);
+    assert.equal(nodes[0].backgroundColor, "#c8b4de");
+    assert.equal(await surfaceColor(), "rgb(200, 180, 222)");
     const pinned = nodes[2];
     assert.equal(pinned.file, "Exportados/Resumo.html");
     for (const n of nodes.slice(0, 2)) {

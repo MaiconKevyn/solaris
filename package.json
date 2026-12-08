@@ -1,7 +1,7 @@
 {
   "name": "solaris-notes",
   "productName": "Solaris",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Caderno local de Markdown e desenho para macOS",
   "author": "MaiconKevyn",
   "private": true,
@@ -16,6 +16,7 @@
   "devDependencies": {
     "@electron/packager": "^20.3.1",
     "@excalidraw/excalidraw": "^0.18.1",
+    "@excalidraw/mermaid-to-excalidraw": "2.2.2",
     "dompurify": "^3.5.1",
     "electron": "^45.6.1",
     "lucide-react": "^1.88.0",

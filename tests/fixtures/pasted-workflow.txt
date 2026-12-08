@@ -1,0 +1,22 @@
+flowchart LR\
+&#x20;   classDef bq fill:#DBEAFE,stroke:#1D4ED8,color:#1E3A8A\
+&#x20;   classDef gcs fill:#FEF3C7,stroke:#D97706,color:#78350F\
+&#x20;   classDef proc fill:#F1F5F9,stroke:#475569,color:#0F172A\
+&#x20;   classDef ai fill:#EDE9FE,stroke:#7C3AED,color:#4C1D95\
+&#x20;   classDef gate fill:#FFE4E6,stroke:#E11D48,color:#881337\
+\
+&#x20;   BQ["BQ: document_manifest (utility_id, document_key, gcs_uri)"]\:::bq\
+&#x20;   PDF["GCS Bucket: example-document-bucket | Raw PDF (pinned generation)"]\:::gcs\
+&#x20;   CACHE{"Page JSON cache hit?"}:::gate\
+&#x20;   PLUMB["pdfplumber + pdfminer.six | SHA-256 + 1-based physical pages"]\:::proc\
+&#x20;   ROUTE{"Layout Gate v3 (dev): >= 1/3 unmapped glyphs OR < 20 alnum + graphics?"}:::gate\
+&#x20;   PIKE["pikepdf | Split 1-page PDF"]\:::proc\
+&#x20;   DOCAI["Document AI Layout Parser (us) | pretrained-layout-parser-v1.0"]\:::ai\
+&#x20;   CKPT["GCS Checkpoint | \*.layout-page-N.json"]\:::gcs\
+&#x20;   OUT["GCS Immutable JSON (schema v1) | archive/example/raw-pages/v1/ (pages, text, native_text, parser)"]\:::gcs\
+\
+&#x20;   BQ --> PDF --> CACHE\
+&#x20;   CACHE -->|Hit| OUT\
+&#x20;   CACHE -->|Miss| PLUMB --> ROUTE\
+&#x20;   ROUTE -->|Native OK| OUT\
+&#x20;   ROUTE -->|Flagged| PIKE --> DOCAI --> CKPT --> OUT

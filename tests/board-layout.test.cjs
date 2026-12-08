@@ -19,17 +19,20 @@ test("inserção em espaço livre com tamanhos variados e zoom", async () => {
 });
 
 test("arraste e redimensionamento param nas quatro bordas dos vizinhos", async () => {
-  const { limitGesture } = await layout;
+  const { limitMove, resizeBox } = await layout;
   const box = { id: "moving", x: 300, y: 300, width: 250, height: 200 };
   const sides = [
     { x: 35, y: 300 }, { x: 585, y: 300 }, { x: 300, y: 75 }, { x: 300, y: 530 },
   ].map((p, id) => ({ ...p, id, width: 250, height: 200 }));
-  assert.equal(limitGesture(box, sides, { x: 0, y: 300 }, false).x, 285);
-  assert.equal(limitGesture(box, sides, { x: 800, y: 300 }, false).x, 335);
-  assert.equal(limitGesture(box, sides, { x: 300, y: 0 }, false).y, 275);
-  assert.equal(limitGesture(box, sides, { x: 300, y: 990 }, false).y, 330);
-  const resized = limitGesture(box, sides, { width: 550, height: 510 }, true);
+  assert.equal(limitMove(box, sides, { x: 0, y: 300 }).x, 285);
+  assert.equal(limitMove(box, sides, { x: 800, y: 300 }).x, 335);
+  assert.equal(limitMove(box, sides, { x: 300, y: 0 }).y, 275);
+  assert.equal(limitMove(box, sides, { x: 300, y: 990 }).y, 330);
+  const resized = resizeBox(box, sides, "se", 300, 310);
   assert.deepEqual([resized.width, resized.height], [285, 230]);
+  assert.deepEqual(resizeBox(box, sides, "nw", -500, -500), { x: 285, y: 275, width: 265, height: 225 });
+  assert.deepEqual(resizeBox(box, [], "nw", -500, -500), { x: 12, y: 12, width: 538, height: 488 });
+  assert.deepEqual(resizeBox(box, [], "nw", 500, 500), { x: 330, y: 350, width: 220, height: 150 });
 });
 
 test("separar uma pilha antiga mantém os blocos livres e seus conteúdos", async () => {
@@ -83,7 +86,7 @@ test("detecção automática ao colar Mermaid, Excalidraw, HTML ou texto no boar
 
   const fencedMermaid = detectPastedBoardContent("```mermaid\nsequenceDiagram\n  Alice->>Bob: Olá\n```");
   assert.equal(fencedMermaid.type, "mermaid");
-  assert.equal(fencedMermaid.title, "Mermaid · Sequência");
+  assert.equal(fencedMermaid.title, "Sequência");
   assert.equal(fencedMermaid.text, "sequenceDiagram\n  Alice->>Bob: Olá");
 
   const withDirective = detectPastedBoardContent("%%{init: {'theme': 'neutral'}}%%\ngraph LR\n  X --> Y");

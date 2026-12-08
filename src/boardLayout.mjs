@@ -49,32 +49,42 @@ export function separateBoxes(nodes, canvasWidth) {
 }
 
 // Clip each axis separately so a moving box can slide along its neighbour.
-export function limitGesture(node, others, wanted, resizing) {
-  let { x, y, width, height } = node;
-  if (resizing) width = wanted.width;
-  else x = wanted.x;
+export function limitMove(node, others, wanted) {
+  let { x, y } = wanted;
   for (const other of others) {
-    if (other.id === node.id || !intervalsOverlap(y, height, other.y, other.height)) continue;
-    if (node.x + node.width <= other.x) {
-      if (resizing) width = Math.min(width, other.x - x);
-      else x = Math.min(x, other.x - width);
-    } else if (!resizing && other.x + other.width <= node.x) {
-      x = Math.max(x, other.x + other.width);
-    }
+    if (other.id === node.id || !intervalsOverlap(node.y, node.height, other.y, other.height)) continue;
+    if (node.x + node.width <= other.x) x = Math.min(x, other.x - node.width);
+    else if (other.x + other.width <= node.x) x = Math.max(x, other.x + other.width);
   }
+  for (const other of others) {
+    if (other.id === node.id || !intervalsOverlap(x, node.width, other.x, other.width)) continue;
+    if (node.y + node.height <= other.y) y = Math.min(y, other.y - node.height);
+    else if (other.y + other.height <= node.y) y = Math.max(y, other.y + other.height);
+  }
+  return { ...node, x, y };
+}
 
-  if (resizing) height = wanted.height;
-  else y = wanted.y;
+export function resizeBox(node, others, direction, dx, dy) {
+  const right = node.x + node.width;
+  const bottom = node.y + node.height;
+  let x1 = node.x, x2 = right, y1 = node.y, y2 = bottom;
+  if (direction.includes("w")) x1 = Math.max(12, Math.min(right - 220, node.x + Math.round(dx)));
+  if (direction.includes("e")) x2 = Math.max(node.x + 220, right + Math.round(dx));
+  if (direction.includes("n")) y1 = Math.max(12, Math.min(bottom - 150, node.y + Math.round(dy)));
+  if (direction.includes("s")) y2 = Math.max(node.y + 150, bottom + Math.round(dy));
+
+  // Keep the opposite edge fixed when the dragged edge reaches another box.
   for (const other of others) {
-    if (other.id === node.id || !intervalsOverlap(x, width, other.x, other.width)) continue;
-    if (node.y + node.height <= other.y) {
-      if (resizing) height = Math.min(height, other.y - y);
-      else y = Math.min(y, other.y - height);
-    } else if (!resizing && other.y + other.height <= node.y) {
-      y = Math.max(y, other.y + other.height);
-    }
+    if (other.id === node.id || !intervalsOverlap(node.y, node.height, other.y, other.height)) continue;
+    if (other.x >= right) x2 = Math.min(x2, other.x);
+    else if (other.x + other.width <= node.x) x1 = Math.max(x1, other.x + other.width);
   }
-  return { ...node, x, y, width, height };
+  for (const other of others) {
+    if (other.id === node.id || !intervalsOverlap(x1, x2 - x1, other.x, other.width)) continue;
+    if (other.y >= bottom) y2 = Math.min(y2, other.y);
+    else if (other.y + other.height <= node.y) y1 = Math.max(y1, other.y + other.height);
+  }
+  return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
 }
 
 export function nodesInRect(nodes, rect) {

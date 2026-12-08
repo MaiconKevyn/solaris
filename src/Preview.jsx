@@ -197,7 +197,7 @@ export const Diagram = memo(function Diagram({ source, dark }) {
         securityLevel: "strict",
         suppressErrorRendering: true,
         theme: dark ? "dark" : "neutral",
-        flowchart: { htmlLabels: false },
+        htmlLabels: false,
       });
       const { svg } = await mermaid.render(
         "m" + crypto.randomUUID().replaceAll("-", ""),

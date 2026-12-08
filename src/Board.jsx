@@ -3,6 +3,7 @@ import React, {
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -25,7 +26,6 @@ import {
   Link2,
   Magnet,
   Maximize,
-  Maximize2,
   Minimize2,
   MousePointer2,
   Palette,
@@ -43,7 +43,8 @@ import {
   alignNodes,
   freePosition,
   hasOverlap,
-  limitGesture,
+  limitMove,
+  resizeBox,
   moveGroup,
   nodesInRect,
   separateBoxes,
@@ -99,6 +100,7 @@ function normalizeNode(raw, index) {
     text: typeof raw.text === "string" ? raw.text : "",
     file: typeof raw.file === "string" ? raw.file : "",
     scene: raw.scene || null,
+    backgroundColor: /^#[0-9a-f]{6}$/i.test(raw.backgroundColor) ? raw.backgroundColor : "",
     caption: typeof raw.caption === "string" ? raw.caption : "",
     allowScripts: Boolean(raw.allowScripts),
     diagramZoom: Number.isFinite(raw.diagramZoom)
@@ -106,6 +108,8 @@ function normalizeNode(raw, index) {
       : 1,
   };
 }
+
+const RESIZE_DIRECTIONS = ["n", "e", "s", "w", "ne", "se", "sw", "nw"];
 
 const BG_PATTERNS = [
   { id: "dots", label: "Pontilhado" },
@@ -128,6 +132,55 @@ const BG_COLORS = [
   { label: "Quadro-negro", value: "#1b2620" },
   { label: "Azul Marinho", value: "#142238" },
 ];
+
+function ColorSwatches({ value, dark, onChange }) {
+  return (
+    <div className="bg-color-row">
+      {BG_COLORS.map((color) => (
+        <button
+          key={color.label}
+          type="button"
+          className={`bg-color-swatch${(value || "") === color.value ? " active" : ""}${color.value ? "" : " auto"}`}
+          style={color.value ? { background: color.value } : undefined}
+          title={color.label}
+          aria-label={color.label}
+          aria-pressed={(value || "") === color.value}
+          onClick={() => onChange(color.value)}
+        >
+          {!color.value && "A"}
+        </button>
+      ))}
+      <label className="bg-color-custom" title="Escolher cor personalizada">
+        <input
+          type="color"
+          aria-label="Cor personalizada do fundo"
+          value={value || (dark ? "#222420" : "#fdfcf9")}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </label>
+    </div>
+  );
+}
+
+function BoxColorPicker({ color, dark, onChange }) {
+  const id = useId();
+  const popover = useRef(null);
+  return (
+    <>
+      <button type="button" className="icon" popovertarget={id}
+        aria-label="Cor de fundo do box" title="Cor de fundo do box">
+        <Palette size={14} />
+      </button>
+      <div id={id} ref={popover} popover="auto" className="box-color-popover"
+        role="group" aria-label="Escolher cor do box" onMouseDown={(e) => e.stopPropagation()}>
+        <ColorSwatches value={color} dark={dark} onChange={(value) => {
+          if (value !== color) onChange(value);
+          popover.current?.hidePopover();
+        }} />
+      </div>
+    </>
+  );
+}
 
 function isDarkHex(hex) {
   if (!/^#[0-9a-f]{6}$/i.test(hex || "")) return null;
@@ -640,7 +693,7 @@ export default function Board({
   useEffect(() => {
     const onMove = (e) => {
       const act = interactionRef.current;
-      if (!act) return;
+      if (!act || !e.isPrimary) return;
       const dx = (e.clientX - act.startX) / act.zoom;
       const dy = (e.clientY - act.startY) / act.zoom;
       act.moved = act.moved || Math.abs(dx) > 1 || Math.abs(dy) > 1;
@@ -663,28 +716,24 @@ export default function Board({
           ...prev,
           nodes: prev.nodes.map((n) => {
             if (n.id !== act.id) return n;
-            const resizing = act.kind === "resize";
+            if (act.kind === "resize") {
+              const bounds = resizeBox(act.original, prev.nodes, act.direction, dx, dy);
+              return { ...n, ...bounds };
+            }
             let nextX = Math.max(12, Math.round(act.origX + dx));
             let nextY = Math.max(12, Math.round(act.origY + dy));
-            if (snap && !resizing) {
+            if (snap) {
               nextX = Math.max(12, Math.round(nextX / snap) * snap);
               nextY = Math.max(12, Math.round(nextY / snap) * snap);
             }
-            const wanted = resizing ? {
-              width: Math.max(220, Math.round(act.origW + dx)),
-              height: Math.max(150, Math.round(act.origH + dy)),
-            } : {
-              x: nextX,
-              y: nextY,
-            };
-            return limitGesture(n, prev.nodes, wanted, resizing);
+            return limitMove(n, prev.nodes, { x: nextX, y: nextY });
           }),
         };
       });
     };
-    const onUp = () => {
+    const onUp = (e) => {
       const act = interactionRef.current;
-      if (!act) return;
+      if (!act || !e.isPrimary) return;
       interactionRef.current = null;
       if (act.moved && act.snapshot) {
         setUndoStack((u) => [...u.slice(-39), act.snapshot]);
@@ -694,11 +743,13 @@ export default function Board({
         change(JSON.stringify(boardRef.current, null, 2));
       }
     };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
     return () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
     };
   }, [change]);
 
@@ -794,11 +845,11 @@ export default function Board({
     if (type === "markdown" || type === "mermaid") setEditingId(id);
   };
 
-  const updateNode = (id, patch) => {
+  const updateNode = (id, patch, recordUndo = false) => {
     commit((prev) => ({
       ...prev,
       nodes: prev.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)),
-    }), false);
+    }), recordUndo);
   };
 
   const removeNodes = (idsSet) => {
@@ -876,17 +927,41 @@ export default function Board({
       nodes: moveGroup(prev.nodes, sel, dx, dy),
     }));
   };
-  pasteNodeRef.current = (detected) => {
+  pasteNodeRef.current = async (detected) => {
+    const pt = lastPointerRef.current;
+    let content = detected;
+    if (detected.type === "mermaid") {
+      try {
+        const [{ parseMermaidToExcalidraw }, { convertToExcalidrawElements }] = await Promise.all([
+          import("@excalidraw/mermaid-to-excalidraw"),
+          import("@excalidraw/excalidraw"),
+        ]);
+        const { elements, files } = await parseMermaidToExcalidraw(detected.text);
+        if (!elements.length) throw new Error("O diagrama está vazio.");
+        content = {
+          ...detected,
+          type: "excalidraw",
+          scene: {
+            ...emptyExcalidrawScene(),
+            elements: convertToExcalidrawElements(elements, { regenerateIds: true }),
+            files: files || {},
+          },
+        };
+      } catch (error) {
+        if (viewportRef.current) notify?.(`Não foi possível importar o Mermaid: ${error.message}`);
+        return;
+      }
+      if (!viewportRef.current) return;
+    }
     const id = "box-" + crypto.randomUUID().slice(0, 8);
     const node = normalizeNode(
       {
         id,
-        ...detected,
+        ...content,
       },
       boardRef.current?.nodes?.length || 0,
     );
     const width = canvasWidth();
-    const pt = lastPointerRef.current;
     commit((prev) => {
       let placed;
       if (pt && prev.layout === "canvas") {
@@ -910,12 +985,11 @@ export default function Board({
     setSelectedIds(new Set([id]));
     setEditingId(null);
     const labelMap = {
-      mermaid: "Diagrama Mermaid colado no quadro!",
       excalidraw: "Desenho Excalidraw colado no quadro!",
       html: "Bloco HTML colado no quadro!",
       markdown: "Nota colada no quadro!",
     };
-    notify?.(labelMap[detected.type] || "Bloco colado no quadro!");
+    notify?.(labelMap[content.type] || "Bloco colado no quadro!");
   };
 
   const handleNodeMouseDown = (e, nodeId) => {
@@ -1158,59 +1232,13 @@ export default function Board({
 
                 <div className="bg-popover-section">
                   <div className="bg-popover-title">Cor de fundo</div>
-                  <div className="bg-color-row">
-                    {BG_COLORS.map((c) => {
-                      const activeColor =
-                        (board.background?.color || "") === c.value;
-                      return (
-                        <button
-                          key={c.label}
-                          type="button"
-                          className={
-                            "bg-color-swatch" +
-                            (activeColor ? " active" : "") +
-                            (!c.value ? " auto" : "")
-                          }
-                          style={c.value ? { background: c.value } : undefined}
-                          title={c.label}
-                          aria-label={c.label}
-                          onClick={() =>
-                            commit((prev) => ({
-                              ...prev,
-                              background: {
-                                ...prev.background,
-                                color: c.value,
-                              },
-                            }))
-                          }
-                        >
-                          {!c.value && "A"}
-                        </button>
-                      );
-                    })}
-                    <label
-                      className="bg-color-custom"
-                      title="Escolher cor personalizada"
-                    >
-                      <input
-                        type="color"
-                        aria-label="Cor personalizada do fundo"
-                        value={
-                          board.background?.color ||
-                          (dark ? "#222420" : "#fdfcf9")
-                        }
-                        onChange={(e) =>
-                          commit((prev) => ({
-                            ...prev,
-                            background: {
-                              ...prev.background,
-                              color: e.target.value,
-                            },
-                          }))
-                        }
-                      />
-                    </label>
-                  </div>
+                  <ColorSwatches
+                    value={board.background?.color}
+                    dark={dark}
+                    onChange={(color) => commit((prev) => ({
+                      ...prev, background: { ...prev.background, color },
+                    }))}
+                  />
                 </div>
 
                 {(board.background?.pattern || boardBg) !== "plain" && (
@@ -1728,6 +1756,7 @@ export default function Board({
     const isMultiSelected = selectedIds.size > 1 && isSelected;
     const isEditing = editingId === node.id;
     const isConnectSource = connectFrom === node.id;
+    const boxDark = node.backgroundColor ? isDarkHex(node.backgroundColor) : dark;
     const easyGrabBody = !isGrid && (isMultiSelected || zoom < 0.75);
 
     return (
@@ -1740,17 +1769,13 @@ export default function Board({
           (easyGrabBody ? " overview-grab" : "") +
           (isConnectSource ? " connect-source" : "")
         }
-        style={
-          isGrid
+        data-colored={node.backgroundColor ? (boxDark ? "dark" : "light") : undefined}
+        style={{
+          "--box-bg": node.backgroundColor || undefined,
+          ...(isGrid
             ? { minHeight: Math.max(220, Math.min(node.height, 360)) }
-            : {
-                position: "absolute",
-                left: node.x,
-                top: node.y,
-                width: node.width,
-                height: node.height,
-              }
-        }
+            : { position: "absolute", left: node.x, top: node.y, width: node.width, height: node.height }),
+        }}
         onMouseDown={(e) => {
           handleNodeMouseDown(e, node.id);
           if (easyGrabBody) startBoxDrag(e, node, isMultiSelected);
@@ -1772,6 +1797,8 @@ export default function Board({
             onChange={(e) => updateNode(node.id, { title: e.target.value })}
           />
           <div className="box-head-actions">
+            <BoxColorPicker color={node.backgroundColor} dark={dark}
+              onChange={(color) => updateNode(node.id, { backgroundColor: color }, true)} />
             {node.type === "excalidraw" && (
               <button
                 type="button"
@@ -1784,7 +1811,7 @@ export default function Board({
                   else setExpandedExcalidrawId(node.id);
                 }}
               >
-                <Maximize2 size={13} />
+                <Pencil size={13} />
               </button>
             )}
             {(node.type === "markdown" ||
@@ -1866,17 +1893,6 @@ export default function Board({
                     </option>
                   ))}
                 </select>
-                <button
-                  type="button"
-                  className="mini-action-btn"
-                  onClick={() =>
-                    node.file
-                      ? navigate(node.file)
-                      : setExpandedExcalidrawId(node.id)
-                  }
-                >
-                  <PenTool size={12} /> Desenhar
-                </button>
               </div>
               <div
                 className="box-excalidraw-stage"
@@ -1890,7 +1906,7 @@ export default function Board({
                   scene={node.file ? null : node.scene}
                   vault={vault}
                   file={node.file || null}
-                  dark={dark}
+                  dark={boxDark}
                 />
               </div>
             </div>
@@ -1915,7 +1931,7 @@ export default function Board({
                   file={file}
                   vault={vault}
                   entries={entries}
-                  dark={dark}
+                  dark={boxDark}
                   navigate={navigate}
                   notify={notify}
                   compact
@@ -2115,34 +2131,39 @@ export default function Board({
                     className="box-diagram-stage"
                     style={{ zoom: node.diagramZoom || 1 }}
                   >
-                    <Diagram source={node.text} dark={dark} />
+                    <Diagram source={node.text} dark={boxDark} />
                   </div>
                 </div>
               </div>
             ))}
         </div>
 
-        {!isGrid && (
+        {!isGrid && RESIZE_DIRECTIONS.map((direction) => (
           <div
+            key={direction}
             className="box-resize-handle"
+            data-direction={direction}
             title="Arraste para redimensionar"
-            onMouseDown={(e) => {
-              e.stopPropagation();
+            onPointerDown={(e) => {
+              if (!e.isPrimary || e.button !== 0 || spaceDown || pointerTool === "pan") return;
               e.preventDefault();
+              e.stopPropagation();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setSelectedIds(new Set([node.id]));
               interactionRef.current = {
                 kind: "resize",
+                direction,
                 id: node.id,
                 startX: e.clientX,
                 startY: e.clientY,
-                origW: node.width,
-                origH: node.height,
+                original: node,
                 zoom: zoomRef.current,
                 snapshot: boardRef.current,
                 moved: false,
               };
             }}
           />
-        )}
+        ))}
       </section>
     );
   }
