@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { convertToExcalidrawElements, newElementWith, restoreElements } from "@excalidraw/excalidraw";
 
 function updateLabel(label, shape, text, ink, labelPatch, shapePatch) {
@@ -43,7 +44,7 @@ function ColorField({ label, value, onChange }) {
   );
 }
 
-export default function DrawingElementEditor({ scene, element, point, onSave, close }) {
+export default function DrawingElementEditor({ scene, element, point, textGroup, selection, onSave, close }) {
   const find = id => scene.elements.find(e => e.id === id && !e.isDeleted);
   const shape = element.type === "text" ? find(element.containerId) : element;
   const label = element.type === "text" ? element : find(shape.boundElements?.find(b => b.type === "text")?.id);
@@ -59,6 +60,12 @@ export default function DrawingElementEditor({ scene, element, point, onSave, cl
   const input = useRef(null);
 
   useLayoutEffect(() => {
+    if (textGroup) {
+      textGroup.classList.add("editing-drawing-label");
+      input.current.focus({ preventScroll: true });
+      input.current.setSelectionRange(...selection);
+      return () => textGroup.classList.remove("editing-drawing-label");
+    }
     const el = form.current;
     el.showPopover();
     const rect = el.getBoundingClientRect();
@@ -71,7 +78,20 @@ export default function DrawingElementEditor({ scene, element, point, onSave, cl
     const dismissed = event => { if (event.newState === "closed") close(); };
     el.addEventListener("toggle", dismissed);
     return () => el.removeEventListener("toggle", dismissed);
-  }, []);
+  }, [textGroup]);
+
+  // Measure in SVG user units so wrapped edits stay visible at any board zoom.
+  useLayoutEffect(() => {
+    if (!textGroup) return;
+    const field = input.current;
+    const frame = field.parentElement;
+    const lineHeight = element.fontSize * element.lineHeight;
+    const baseHeight = Math.max(element.height, lineHeight) + 2;
+    frame.setAttribute("height", baseHeight);
+    const height = Math.min(Math.max(baseHeight, field.scrollHeight + 1), baseHeight + 4 * lineHeight);
+    frame.setAttribute("height", height);
+    if (element.verticalAlign === "middle") frame.setAttribute("y", (baseHeight - height) / 2);
+  }, [text, textGroup, element]);
 
   const save = event => {
     event.preventDefault();
@@ -99,6 +119,31 @@ export default function DrawingElementEditor({ scene, element, point, onSave, cl
     }
   };
 
+  if (textGroup) {
+    const line = textGroup.querySelector("text");
+    const width = Math.max(element.width + 2, element.fontSize * 2);
+    const x = (element.width - width) * ({ center: 0.5, right: 1 }[element.textAlign] || 0);
+    const lineHeight = element.fontSize * element.lineHeight;
+    return createPortal(
+      <foreignObject x={x} y={0} width={width} height={Math.max(element.height, lineHeight) + 2}
+        onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}
+        onDoubleClick={e => e.stopPropagation()} onPaste={e => e.stopPropagation()}>
+        <textarea ref={input} className="drawing-inline-label" aria-label="Editar rótulo no desenho"
+          value={text} dir={line.getAttribute("direction") || "auto"}
+          style={{ fontFamily: line.getAttribute("font-family"), fontSize: element.fontSize,
+            textAlign: element.textAlign, lineHeight: element.lineHeight }}
+          onChange={e => setText(e.target.value)} onBlur={close}
+          onKeyDown={e => {
+            e.stopPropagation();
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Enter" && !e.shiftKey) save(e);
+            if (e.key === "Escape") { e.preventDefault(); close(); }
+          }} />
+        {error && <span role="alert">{error}</span>}
+      </foreignObject>, textGroup
+    );
+  }
+
   return (
     <form ref={form} popover="auto" className="drawing-element-editor" role="dialog" aria-label="Edição rápida do elemento"
       onSubmit={save} onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}
@@ -110,7 +155,7 @@ export default function DrawingElementEditor({ scene, element, point, onSave, cl
           form.current.requestSubmit();
         }
       }}>
-      {editableLabel && <label>Texto
+      {editableLabel && !label && <label>Texto
         <textarea ref={input} aria-label="Texto" rows={2} value={text} onChange={e => setText(e.target.value)} />
       </label>}
       <div className="drawing-element-colors">

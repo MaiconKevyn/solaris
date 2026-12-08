@@ -323,14 +323,44 @@ try {
   const cacheShape = originalScene.elements.find(e => e.id === cacheLabel.containerId);
   const labelTarget = preview.locator(`[data-scene-element="${cacheLabel.id}"]`);
   const quickEditor = page.getByRole("dialog", { name: "Edição rápida do elemento" });
-  await preview.getByRole("button", { name: "Editar elemento: Page JSON cache hit?", exact: true }).click();
+  const inline = page.getByRole("textbox", { name: "Editar rótulo no desenho" });
+  const shapeTarget = preview.locator(`[data-scene-element="${cacheShape.id}"]`);
+  const wordPoint = await labelTarget.locator("text").filter({ hasText: "cache" }).evaluate(line => {
+    const r = line.getExtentOfChar(line.textContent.indexOf("cache") + 2);
+    const p = new DOMPoint(r.x + r.width / 2, r.y + r.height / 2).matrixTransform(line.getScreenCTM());
+    return { x: p.x, y: p.y };
+  });
+  await page.mouse.click(wordPoint.x, wordPoint.y);
+  assert.equal(await quickEditor.count(), 0);
+  assert.equal(await inline.count(), 0);
+  await page.mouse.dblclick(wordPoint.x, wordPoint.y);
+  await inline.waitFor();
+  assert.equal(await quickEditor.count(), 0);
   assert.equal(await overlay.count(), 0);
-  await quickEditor.getByLabel("Texto", { exact: true }).fill("Cache da página?");
+  assert.equal(await inline.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), "cache");
+  const inlineBounds = await inline.boundingBox();
+  assert.ok(inlineBounds.x <= wordPoint.x && wordPoint.x <= inlineBounds.x + inlineBounds.width);
+  assert.ok(inlineBounds.y <= wordPoint.y && wordPoint.y <= inlineBounds.y + inlineBounds.height);
+  await page.keyboard.insertText("CACHE");
+  await inline.press("Enter");
+  await inline.waitFor({ state: "detached" });
+  await eventually(async () => {
+    const { elements } = await readPastedScene();
+    assert.equal(elements.find(e => e.id === cacheLabel.id).originalText, "Page JSON CACHE hit?");
+    assert.equal((await labelTarget.locator("text").allTextContents()).join(" ").trim(), "Page JSON CACHE hit?");
+  });
+  await labelTarget.dblclick();
+  await inline.fill("Cancelar esta edição");
+  await inline.press("Escape");
+  await inline.waitFor({ state: "detached" });
+  assert.equal((await labelTarget.locator("text").allTextContents()).join(" ").trim(), "Page JSON CACHE hit?");
+
+  await labelTarget.click({ button: "right" });
+  assert.equal(await quickEditor.getByLabel("Texto", { exact: true }).count(), 0);
   await quickEditor.getByLabel("Fundo", { exact: true }).fill("#ffde80");
   await quickEditor.getByLabel("Traço", { exact: true }).fill("#004488");
   await quickEditor.getByLabel("Cor do texto", { exact: true }).fill("#332211");
-  await quickEditor.getByLabel("Texto", { exact: true }).press("Enter");
-  await quickEditor.waitFor({ state: "hidden" });
+  await quickEditor.getByRole("button", { name: "Aplicar" }).click();
   await eventually(async () => {
     const { elements } = await readPastedScene();
     assert.deepEqual(elements.map(e => e.id), originalScene.elements.map(e => e.id));
@@ -339,25 +369,20 @@ try {
     assert.equal(shape.backgroundColor, "#ffde80");
     assert.equal(shape.strokeColor, "#004488");
     assert.equal(label.strokeColor, "#332211");
-    assert.equal(label.originalText, "Cache da página?");
+    assert.equal(label.originalText, "Page JSON CACHE hit?");
     assert.equal(label.containerId, shape.id);
     assert.deepEqual(shape.boundElements, cacheShape.boundElements);
     assert.deepEqual(elements.filter(e => e.type === "arrow"), originalScene.elements.filter(e => e.type === "arrow"));
-    assert.equal((await labelTarget.locator("text").allTextContents()).join(" ").trim(), "Cache da página?");
   });
-  await labelTarget.click();
-  await quickEditor.getByLabel("Texto", { exact: true }).fill("Cancelar esta edição");
-  await quickEditor.getByLabel("Texto", { exact: true }).press("Escape");
-  await quickEditor.waitFor({ state: "hidden" });
-  assert.equal((await labelTarget.locator("text").allTextContents()).join(" ").trim(), "Cache da página?");
-  await page.getByRole("button", { name: "Desfazer no board", exact: true }).click();
+  const undo = page.getByRole("button", { name: "Desfazer no board", exact: true });
+  await undo.click();
+  await undo.click();
   await eventually(async () => assert.deepEqual(await readPastedScene(), originalScene));
 
-  // A shape remains editable after its label is removed. Re-adding text restores a native binding.
-  const shapeTarget = preview.locator(`[data-scene-element="${cacheShape.id}"]`);
-  await shapeTarget.press("Enter");
-  await quickEditor.getByLabel("Texto", { exact: true }).fill("");
-  await quickEditor.getByRole("button", { name: "Aplicar" }).click();
+  // Removing the inline label leaves the shape available for a new native binding.
+  await labelTarget.dblclick();
+  await inline.fill("");
+  await inline.press("Enter");
   await labelTarget.waitFor({ state: "detached" });
   await shapeTarget.press("Enter");
   await quickEditor.getByLabel("Texto", { exact: true }).fill("Novo rótulo");
@@ -376,8 +401,8 @@ try {
   const edgeTarget = preview.locator(`[data-scene-element="${edgeLabel.id}"]`);
   await edgeTarget.focus();
   await edgeTarget.press("Enter");
-  await quickEditor.getByLabel("Texto", { exact: true }).fill("Acerto");
-  await quickEditor.getByRole("button", { name: "Aplicar" }).click();
+  await inline.fill("Acerto");
+  await inline.press("Enter");
   await eventually(async () => {
     const { elements } = await readPastedScene();
     assert.equal(elements.find(e => e.id === edgeLabel.id).originalText, "Acerto");
@@ -587,7 +612,10 @@ try {
     const box = boxes.nth(index);
     const title = box.getByRole("textbox", { name: "Título do box", exact: true });
     const menu = box.getByRole("group", { name: "Formatação do título" });
-    assert.equal(await title.evaluate(el => getComputedStyle(el).fontSize), "12.5px");
+    await eventually(async () => {
+      assert.equal(await title.inputValue(), type);
+      assert.equal(await title.evaluate(el => getComputedStyle(el).fontSize), "12.5px");
+    });
     await box.getByRole("button", { name: "Formatar título do box" }).click();
     await menu.getByLabel("Título", { exact: true }).fill("Título " + type);
     await menu.getByLabel("Fonte do título", { exact: true }).selectOption("georgia");

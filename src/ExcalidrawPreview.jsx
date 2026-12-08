@@ -29,6 +29,24 @@ function interactiveExport(elements) {
   return { elements: marked, tag };
 }
 
+// SVG lines may contain soft wraps that aren't in the editable source. Walk
+// them in order so double-clicking a repeated word selects the right occurrence.
+function wordAtPoint(target, original, x, y) {
+  let from = 0;
+  for (const line of target.querySelectorAll("text")) {
+    const start = original.indexOf(line.textContent, from);
+    if (start < 0) continue;
+    from = start + line.textContent.length;
+    const point = new DOMPoint(x, y).matrixTransform(line.getScreenCTM().inverse());
+    const char = line.getCharNumAtPosition(point);
+    if (char < 0) continue;
+    const word = new Intl.Segmenter(undefined, { granularity: "word" })
+      .segment(original).containing(start + char);
+    if (word) return [word.index, word.index + word.segment.length];
+  }
+  return [original.length, original.length];
+}
+
 export function emptyExcalidrawScene() {
   return {
     type: "excalidraw",
@@ -64,6 +82,7 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
 
   useEffect(() => {
     let active = true;
+    setEditing(null);
     (async () => {
       let data = scene;
       let cacheKey = sceneKey(scene, dark);
@@ -133,11 +152,15 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
     };
   }, [scene, vault, file, dark, interactive]);
 
-  function edit(event, keyboard = false) {
-    if (!interactive || !allowQuickEdit || event.shiftKey || event.metaKey || event.ctrlKey) return;
+  function edit(event, gesture) {
+    const keyboard = event.type === "keydown";
+    if (!interactive || !allowQuickEdit || event.shiftKey || event.metaKey || (event.ctrlKey && gesture !== "colors")) return;
     const target = event.target.closest("[data-scene-element]");
     if (!target || !hostRef.current?.contains(target)) return;
-    if (!keyboard && pointer.current) {
+    const textTarget = target.dataset.sceneType === "text";
+    if (gesture === "inline" && !textTarget) return;
+    if (gesture === "click" && textTarget) return;
+    if (!keyboard && gesture !== "colors" && pointer.current) {
       const start = pointer.current;
       if (!start.allowed || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) return;
     }
@@ -146,6 +169,13 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
         (element.containerId && scene.elements.some(el => el.id === element.containerId && el.locked))) return;
     event.preventDefault();
     event.stopPropagation();
+    if (gesture === "inline" || (gesture === "activate" && textTarget)) {
+      const original = element.originalText ?? element.text;
+      const selection = keyboard ? [0, original.length] : wordAtPoint(target, original, event.clientX, event.clientY);
+      const textGroup = target.querySelector("text")?.parentElement;
+      if (textGroup) setEditing({ scene, element, textGroup, selection });
+      return;
+    }
     const rect = target.getBoundingClientRect();
     const point = keyboard ? { x: rect.left, y: rect.bottom } : { x: event.clientX, y: event.clientY };
     setEditing({ scene, element, point });
@@ -155,11 +185,16 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
     <div className="excalidraw-preview-wrap">
       <div
         ref={hostRef}
-        title={interactive && allowQuickEdit ? "Clique em um elemento para editar texto e cores" : undefined}
+        title={interactive && allowQuickEdit ? "Dois cliques no texto para corrigir. Clique na forma ou use o botão direito para mudar as cores." : undefined}
         data-quick-edit={interactive && allowQuickEdit || undefined}
         onPointerDown={e => { pointer.current = { x: e.clientX, y: e.clientY, allowed: allowQuickEdit }; }}
-        onClick={e => edit(e)}
-        onKeyDown={e => { if (e.key === "Enter" || e.key === " ") edit(e, true); }}
+        onClick={e => edit(e, "click")}
+        onDoubleClick={e => edit(e, "inline")}
+        onContextMenu={e => edit(e, "colors")}
+        onKeyDown={e => {
+          if (e.key === "Enter") edit(e, "activate");
+          if (e.key === " ") edit(e, "colors");
+        }}
         className="excalidraw-svg-host"
         style={{ display: status === "ready" ? "flex" : "none" }}
       />
