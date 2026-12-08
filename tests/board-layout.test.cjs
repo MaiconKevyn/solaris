@@ -73,3 +73,26 @@ test("seleção em área, movimento de grupo e alinhamento", async () => {
   assert.ok(!hasOverlap(rowed));
   assert.deepEqual(rowed.map((n) => n.y), [40, 40, 40]);
 });
+
+test("detecção automática ao colar Mermaid, Excalidraw, HTML ou texto no board", async () => {
+  const { detectPastedBoardContent } = await import("../src/boardPaste.mjs");
+
+  const rawMermaid = detectPastedBoardContent("flowchart TD\n  A[Start] --> B[End]");
+  assert.equal(rawMermaid.type, "mermaid");
+  assert.match(rawMermaid.text, /A\[Start\] --> B\[End\]/);
+
+  const fencedMermaid = detectPastedBoardContent("```mermaid\nsequenceDiagram\n  Alice->>Bob: Olá\n```");
+  assert.equal(fencedMermaid.type, "mermaid");
+  assert.equal(fencedMermaid.title, "Mermaid · Sequência");
+  assert.equal(fencedMermaid.text, "sequenceDiagram\n  Alice->>Bob: Olá");
+
+  const withDirective = detectPastedBoardContent("%%{init: {'theme': 'neutral'}}%%\ngraph LR\n  X --> Y");
+  assert.equal(withDirective.type, "mermaid");
+
+  const html = detectPastedBoardContent("<!doctype html><html><body><h1>Oi</h1></body></html>");
+  assert.equal(html.type, "html");
+
+  const md = detectPastedBoardContent("# Minhas ideias\n- Item 1");
+  assert.equal(md.type, "markdown");
+  assert.equal(md.title, "Minhas ideias");
+});

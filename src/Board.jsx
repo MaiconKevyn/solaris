@@ -48,6 +48,7 @@ import {
   nodesInRect,
   separateBoxes,
 } from "./boardLayout.mjs";
+import { detectPastedBoardContent } from "./boardPaste.mjs";
 import Preview, { Diagram, LocalImage } from "./Preview";
 import ExcalidrawPreview, { emptyExcalidrawScene } from "./ExcalidrawPreview";
 import { getViewState, patchViewState } from "./viewState";
@@ -100,6 +101,9 @@ function normalizeNode(raw, index) {
     scene: raw.scene || null,
     caption: typeof raw.caption === "string" ? raw.caption : "",
     allowScripts: Boolean(raw.allowScripts),
+    diagramZoom: Number.isFinite(raw.diagramZoom)
+      ? Math.max(0.4, Math.min(3, raw.diagramZoom))
+      : 1,
   };
 }
 
@@ -290,6 +294,8 @@ export default function Board({
   const pendingZoomAnchorRef = useRef(null);
   const panRef = useRef(null);
   const marqueeRef = useRef(null);
+  const lastPointerRef = useRef(null);
+  const pasteNodeRef = useRef(null);
 
   const clampZoom = (z) => Math.max(0.25, Math.min(3, +z.toFixed(3)));
 
@@ -477,10 +483,21 @@ export default function Board({
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
+    const onPaste = (e) => {
+      if (expandedExcalidrawId || isTyping(e.target)) return;
+      const raw = e.clipboardData?.getData("text/plain");
+      if (!raw || !raw.trim()) return;
+      const detected = detectPastedBoardContent(raw);
+      if (!detected) return;
+      e.preventDefault();
+      pasteNodeRef.current?.(detected);
+    };
+    window.addEventListener("paste", onPaste);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("paste", onPaste);
     };
   }, [expandedExcalidrawId, stepZoom, zoomAt, fitToView]);
 
@@ -858,6 +875,47 @@ export default function Board({
       ...prev,
       nodes: moveGroup(prev.nodes, sel, dx, dy),
     }));
+  };
+  pasteNodeRef.current = (detected) => {
+    const id = "box-" + crypto.randomUUID().slice(0, 8);
+    const node = normalizeNode(
+      {
+        id,
+        ...detected,
+      },
+      boardRef.current?.nodes?.length || 0,
+    );
+    const width = canvasWidth();
+    const pt = lastPointerRef.current;
+    commit((prev) => {
+      let placed;
+      if (pt && prev.layout === "canvas") {
+        const candidate = {
+          ...node,
+          x: Math.max(12, Math.round(pt.x - node.width / 2)),
+          y: Math.max(12, Math.round(pt.y - 40)),
+        };
+        placed = hasOverlap([...prev.nodes, candidate])
+          ? { ...node, ...freePosition(prev.nodes, node, width) }
+          : candidate;
+      } else {
+        placed = { ...node, ...freePosition(prev.nodes, node, width) };
+      }
+      return {
+        ...prev,
+        nodes: [...prev.nodes, placed],
+      };
+    });
+    newBoxRef.current = id;
+    setSelectedIds(new Set([id]));
+    setEditingId(null);
+    const labelMap = {
+      mermaid: "Diagrama Mermaid colado no quadro!",
+      excalidraw: "Desenho Excalidraw colado no quadro!",
+      html: "Bloco HTML colado no quadro!",
+      markdown: "Nota colada no quadro!",
+    };
+    notify?.(labelMap[detected.type] || "Bloco colado no quadro!");
   };
 
   const handleNodeMouseDown = (e, nodeId) => {
@@ -1315,6 +1373,15 @@ export default function Board({
           dark,
           board.layout === "canvas" ? zoom : 1,
         )}
+        onMouseMove={(e) => {
+          const vp = viewportRef.current;
+          if (!vp) return;
+          const rect = vp.getBoundingClientRect();
+          lastPointerRef.current = {
+            x: (vp.scrollLeft + (e.clientX - rect.left)) / zoomRef.current,
+            y: (vp.scrollTop + (e.clientY - rect.top)) / zoomRef.current,
+          };
+        }}
         onDoubleClick={(e) => {
           if (board.layout !== "canvas") return;
           if (e.target.closest(".board-box, .board-empty, button, input, select, textarea"))
@@ -1990,11 +2057,67 @@ export default function Board({
                 onChange={(e) => updateNode(node.id, { text: e.target.value })}
               />
             ) : (
-              <div
-                className="box-md-preview"
-                onDoubleClick={() => setEditingId(node.id)}
-              >
-                <Diagram source={node.text} dark={dark} />
+              <div className="box-media-wrap">
+                <div className="box-mini-bar box-diagram-bar">
+                  <span className="box-diagram-label">Zoom do diagrama</span>
+                  <div className="box-diagram-zoom">
+                    <button
+                      type="button"
+                      className="icon"
+                      aria-label="Diminuir zoom do diagrama"
+                      title="Diminuir zoom dentro deste box"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const next = Math.max(
+                          0.4,
+                          +((node.diagramZoom || 1) - 0.2).toFixed(2),
+                        );
+                        updateNode(node.id, { diagramZoom: next });
+                      }}
+                    >
+                      <ZoomOut size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="box-diagram-pct"
+                      aria-label="Redefinir zoom do diagrama"
+                      title="Voltar para 100%"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        updateNode(node.id, { diagramZoom: 1 });
+                      }}
+                    >
+                      {Math.round((node.diagramZoom || 1) * 100)}%
+                    </button>
+                    <button
+                      type="button"
+                      className="icon"
+                      aria-label="Aumentar zoom do diagrama"
+                      title="Aumentar zoom dentro deste box"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const next = Math.min(
+                          3,
+                          +((node.diagramZoom || 1) + 0.2).toFixed(2),
+                        );
+                        updateNode(node.id, { diagramZoom: next });
+                      }}
+                    >
+                      <ZoomIn size={13} />
+                    </button>
+                  </div>
+                </div>
+                <div
+                  className="box-diagram-scroll"
+                  onDoubleClick={() => setEditingId(node.id)}
+                >
+                  <div
+                    className="box-diagram-stage"
+                    style={{ zoom: node.diagramZoom || 1 }}
+                  >
+                    <Diagram source={node.text} dark={dark} />
+                  </div>
+                </div>
               </div>
             ))}
         </div>

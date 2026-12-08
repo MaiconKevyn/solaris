@@ -2527,3 +2527,59 @@ nav.drag-over-root {
 .sel-btn.danger:hover {
   background: #dc262614;
 }
+
+/* ==================== PER-BOX MERMAID DIAGRAM ZOOM ==================== */
+.box-diagram-bar {
+  justify-content: space-between;
+}
+.box-diagram-label {
+  color: var(--muted);
+  font-size: 11px;
+}
+.box-diagram-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0 3px;
+}
+.box-diagram-zoom .icon {
+  width: 22px;
+  height: 22px;
+}
+.box-diagram-pct {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 5px;
+  min-width: 38px;
+  text-align: center;
+  color: var(--fg);
+  font-weight: 550;
+}
+.box-diagram-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  background: var(--field);
+}
+.box-diagram-stage {
+  display: inline-block;
+  min-width: 100%;
+}
+.box-diagram-stage .diagram {
+  margin: 0;
+  border: 0;
+  overflow: visible;
+}
+.box-diagram-stage .diagram figcaption {
+  display: none;
+}
+.box-diagram-stage .diagram > div {
+  padding: 6px;
+}
+.box-diagram-stage .diagram svg {
+  max-width: none;
+}

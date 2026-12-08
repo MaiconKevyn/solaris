@@ -248,6 +248,55 @@ try {
   await eventually(async () => assert.equal(await boxes.count(), 2));
   await page.keyboard.press("Escape");
 
+  // Smart paste Mermaid code directly onto board + per-box diagram zoom
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", "flowchart LR\n  A[Colar] --> B[Diagrama]");
+    const ev = new ClipboardEvent("paste", {
+      clipboardData: dt,
+      bubbles: true,
+      cancelable: true,
+    });
+    window.dispatchEvent(ev);
+  });
+  await eventually(async () => assert.equal(await boxes.count(), 3));
+  const mermaidBox = boxes.nth(2);
+  await mermaidBox.locator('.box-diagram-stage svg[role="graphics-document document"]').waitFor();
+  assert.equal(
+    await mermaidBox.getByRole("button", { name: "Redefinir zoom do diagrama", exact: true }).textContent(),
+    "100%",
+  );
+  await mermaidBox.getByRole("button", { name: "Aumentar zoom do diagrama", exact: true }).click();
+  await mermaidBox.getByRole("button", { name: "Aumentar zoom do diagrama", exact: true }).click();
+  await eventually(async () => {
+    assert.equal(
+      await mermaidBox.getByRole("button", { name: "Redefinir zoom do diagrama", exact: true }).textContent(),
+      "140%",
+    );
+  });
+  // Board zoom itself remains untouched at 100%
+  assert.equal(
+    await page.getByRole("button", { name: "Redefinir zoom", exact: true }).textContent(),
+    "100%",
+  );
+  await mermaidBox.getByRole("button", { name: "Diminuir zoom do diagrama", exact: true }).click();
+  await eventually(async () => {
+    assert.equal(
+      await mermaidBox.getByRole("button", { name: "Redefinir zoom do diagrama", exact: true }).textContent(),
+      "120%",
+    );
+  });
+  await mermaidBox.getByRole("button", { name: "Redefinir zoom do diagrama", exact: true }).click();
+  await eventually(async () => {
+    assert.equal(
+      await mermaidBox.getByRole("button", { name: "Redefinir zoom do diagrama", exact: true }).textContent(),
+      "100%",
+    );
+  });
+  // Undo paste so Quadro.sboard stays at 2 boxes for the subsequent layout persistence checks
+  await page.getByRole("button", { name: "Desfazer no board", exact: true }).click();
+  await eventually(async () => assert.equal(await boxes.count(), 2));
+
   await page.getByRole("button", { name: "Grade Bento", exact: true }).click();
   await page.locator(".board-zoom-hud").waitFor();
   const boardFile = path.join(vault, "Quadro.sboard");
