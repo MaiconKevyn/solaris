@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Code2,
   Columns2,
@@ -61,6 +61,7 @@ export function PdfViewer({ vault, file, boards, onPinToBoard }) {
 }
 
 export function HtmlViewer({
+  vault,
   vaultName,
   body,
   busy,
@@ -69,6 +70,19 @@ export function HtmlViewer({
   boards,
   onPinToBoard,
 }) {
+  const preview = useMemo(() => {
+    const url = vaultFileUrl(vault, file);
+    const doc = new DOMParser().parseFromString(body, "text/html");
+    const base = doc.querySelector("base[href]") || doc.createElement("base");
+    try {
+      base.href = new URL(base.getAttribute("href") || "", url).href;
+    } catch {
+      base.href = url;
+    }
+    doc.head.prepend(base);
+    const doctype = doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : "";
+    return doctype + doc.documentElement.outerHTML;
+  }, [vault, file, body]);
   const saved = getViewState(vaultName, file);
   const [viewMode, setViewMode] = useState(saved?.htmlViewMode || "preview");
   const [allowScripts, setAllowScripts] = useState(Boolean(saved?.allowScripts));
@@ -216,7 +230,7 @@ export function HtmlViewer({
               title={file}
               className="html-iframe"
               sandbox={allowScripts ? "allow-scripts" : "allow-same-origin"}
-              srcDoc={body}
+              srcDoc={preview}
               onLoad={handleIframeLoad}
             />
           </div>

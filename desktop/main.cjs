@@ -39,6 +39,11 @@ const send = (command) => win?.webContents.send("solaris:command", command);
 
 const MIME_TYPES = {
   ".pdf": "application/pdf",
+  ".css": "text/css; charset=utf-8",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".otf": "font/otf",
   ".html": "text/html; charset=utf-8",
   ".htm": "text/html; charset=utf-8",
   ".png": "image/png",
@@ -286,12 +291,13 @@ else
             if (!stat.isFile()) return new Response(null, { status: 404 });
             const mime =
               MIME_TYPES[path.extname(file).toLowerCase()] ||
-              "application/octet-stream";
+              (await vault.fileKind(relPath) === "html" ? "text/html; charset=utf-8" : "application/octet-stream");
             const upstream = await net.fetch(pathToFileURL(file).href);
             const headers = new Headers(upstream.headers);
             headers.set("Content-Type", mime);
             headers.set("Cache-Control", "private, max-age=60");
             headers.set("X-Content-Type-Options", "nosniff");
+            if (mime.startsWith("font/")) headers.set("Access-Control-Allow-Origin", "*");
             return new Response(upstream.body, {
               status: upstream.status,
               headers,

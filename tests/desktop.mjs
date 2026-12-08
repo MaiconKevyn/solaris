@@ -721,6 +721,33 @@ try {
   assert.equal(await readFile(path.join(importFolder, "relatório.html"), "utf8"), htmlSource);
   assert.deepEqual(await readFile(path.join(importFolder, "resultado.pdf")), pdfBytes);
   await assert.rejects(stat(path.join(vault, "relatório.html")), { code: "ENOENT" });
+  await imported.click();
+  const htmlFrame = page.frameLocator("iframe.html-iframe");
+  await htmlFrame.getByRole("heading", { name: "Resultados do benchmark" }).waitFor();
+
+  const reportDir = path.join(profile, "Rodada 01");
+  const assets = path.join(reportDir, "assets");
+  const extensionless = "RAG Engine vs Agent Retrieval";
+  const sourceReport = '<!doctype html><html><head><link rel="stylesheet" href="assets/cores.css"></head>' +
+    '<body><h1>Comparação de resultados</h1><img src="assets/marca.svg"></body></html>';
+  await mkdir(path.join(assets, "vazia"), { recursive: true });
+  await writeFile(path.join(reportDir, extensionless), sourceReport);
+  await writeFile(path.join(assets, "cores.css"), "h1 {color: rgb(12, 34, 56)}");
+  await writeFile(path.join(assets, "marca.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="41" height="12"/>');
+  await dropOnFolder([reportDir]);
+  await page.getByTitle("benchmarks/Rodada 01/" + extensionless, { exact: true }).click();
+  const heading = htmlFrame.getByRole("heading", { name: "Comparação de resultados" });
+  await heading.waitFor();
+  await eventually(async () => {
+    assert.equal(await heading.evaluate(el => getComputedStyle(el).color), "rgb(12, 34, 56)");
+    assert.equal(await htmlFrame.locator("img").evaluate(el => el.naturalWidth), 41);
+  });
+  assert.ok((await stat(path.join(importFolder, "Rodada 01/assets/vazia"))).isDirectory());
+  assert.equal(await readFile(path.join(importFolder, "Rodada 01", extensionless), "utf8"), sourceReport);
+  await writeFile(path.join(reportDir, "outro.txt"), "novo");
+  await dropOnFolder([reportDir]);
+  await page.getByRole("alert").filter({ hasText: "Rodada 01 já existe" }).waitFor();
+  await assert.rejects(stat(path.join(importFolder, "Rodada 01/outro.txt")), { code: "ENOENT" });
   await dropSession.detach();
 
   // Right-click file -> Duplicate

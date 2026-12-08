@@ -135,6 +135,22 @@ class Vault {
     return current;
   }
 
+  // Finder documents can contain HTML without a filename extension. Only read
+  // a short prefix when the name itself doesn't tell us what the file is.
+  async fileKind(name) {
+    const kind = classify(name);
+    if (kind !== "attachment" || path.extname(name)) return kind;
+    const handle = await fs.open(await this.resolve(name), "r");
+    try {
+      const prefix = Buffer.alloc(4096);
+      const { bytesRead } = await handle.read(prefix, 0, prefix.length, 0);
+      const html = /^\s*(?:<!--[\s\S]*?-->\s*)*(?:<!doctype\s+html\b|<(?:html|head|body)(?:\s|>))/i;
+      return html.test(prefix.toString("utf8", 0, bytesRead)) ? "html" : kind;
+    } finally {
+      await handle.close();
+    }
+  }
+
   async list(folder = "") {
     const entries = await fs.readdir(
       folder ? await this.resolve(folder) : this.root,
@@ -147,23 +163,22 @@ class Vault {
           Number(b.isDirectory()) - Number(a.isDirectory()) ||
           a.name.localeCompare(b.name, "pt-BR"),
       );
-    const chunks = await Promise.all(
-      sorted.map(async (entry) => {
-        const name = path.posix.join(folder, entry.name);
-        if (entry.isDirectory()) {
-          return [{ name, kind: "folder" }, ...(await this.list(name))];
-        }
-        if (entry.isFile()) {
-          return [{ name, kind: classify(name) }];
-        }
-        return [];
-      }),
-    );
-    return chunks.flat();
+    const result = [];
+    for (const entry of sorted) {
+      const name = path.posix.join(folder, entry.name);
+      if (entry.isDirectory()) {
+        result.push({ name, kind: "folder" });
+        for (const child of await this.list(name)) result.push(child);
+      } else if (entry.isFile()) {
+        const kind = await this.fileKind(name).catch(() => classify(name));
+        result.push({ name, kind });
+      }
+    }
+    return result;
   }
 
   async read(name) {
-    if (!isEditable(name)) return { name, content: null };
+    if (!isEditable(name) && await this.fileKind(name) !== "html") return { name, content: null };
     const raw = await fs.readFile(await this.resolve(name));
     const content = new TextDecoder("utf-8", {
       fatal: true,
@@ -179,13 +194,41 @@ class Vault {
       const name = folder ? folder + "/" + base : base;
       try {
         if (!source) throw new Error("Arquivo sem origem no disco.");
-        if (!(await fs.stat(source)).isFile()) throw new Error("Selecione um arquivo.");
-        await fs.copyFile(source, await this.resolve(name, true), fs.constants.COPYFILE_EXCL);
+        const target = await this.resolve(name, true);
+        const stat = await fs.stat(source);
+        if (stat.isFile()) {
+          await fs.copyFile(source, target, fs.constants.COPYFILE_EXCL);
+        } else if (stat.isDirectory()) {
+          await this.copyFolder(source, target);
+        } else {
+          throw new Error("Selecione um arquivo ou uma pasta.");
+        }
       } catch (error) {
         errors.push(error.code === "EEXIST" ? name + " já existe" : (base || "Arquivo") + " — " + error.message);
       }
     }
     return errors;
+  }
+
+  async copyFolder(source, target) {
+    const from = await fs.realpath(source);
+    const parent = await fs.realpath(path.dirname(target));
+    const relative = path.relative(from, parent);
+    if (!relative || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep))) {
+      throw new Error("Escolha um destino fora da pasta de origem.");
+    }
+    // Reserve the top-level name exclusively. Never merge into an existing tree.
+    await fs.mkdir(target);
+    try {
+      for (const child of await fs.readdir(from)) {
+        await fs.cp(path.join(from, child), path.join(target, child), {
+          recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true,
+        });
+      }
+    } catch (error) {
+      await fs.rm(target, { recursive: true, force: true });
+      throw error;
+    }
   }
 
   async createUntitled(folder, kind) {
@@ -561,7 +604,7 @@ class Vault {
   }
 
   async write(name, content, base) {
-    if (!isEditable(name) || typeof content !== "string")
+    if (typeof content !== "string" || (!isEditable(name) && await this.fileKind(name) !== "html"))
       throw new Error("Arquivo inválido.");
     const target = await this.resolve(name, true);
     const staged = path.join(path.dirname(target), ".solaris-" + randomUUID());

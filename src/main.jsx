@@ -892,7 +892,7 @@ function App() {
       if (droppedFiles && droppedFiles.length > errors.length) {
         collapse(old => new Set([...old].filter(dir => dir !== dest && !dest.startsWith(dir + "/"))));
         const count = droppedFiles.length - errors.length;
-        const copied = count === 1 ? "1 arquivo copiado" : count + " arquivos copiados";
+        const copied = count === 1 ? "1 item copiado" : count + " itens copiados";
         notify([copied + " para " + (dest || "a raiz do cofre") + ".", ...errors].join(" · "));
       } else if (errors.length) {
         notify(errors.join(" · "));
@@ -2406,6 +2406,7 @@ function App() {
                 {kind === "html" && (
                   <HtmlViewer
                     key={file.viewId}
+                    vault={vault.id}
                     vaultName={vault.name}
                     body={body}
                     busy={busy}

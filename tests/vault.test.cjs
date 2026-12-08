@@ -25,6 +25,20 @@ test("listas aninhadas, desenhos e criação exclusiva", async (t) => {
   );
   await assert.rejects(v.create("Notas/A.md", "note"), { code: "EEXIST" });
 });
+test("importação de pasta preserva a origem e rejeita cópia para dentro dela", async t => {
+  const vault = await fixture(t);
+  const source = await fixture(t);
+  await source.create("lote", "folder");
+  const original = path.join(source.root, "lote");
+  await fs.writeFile(path.join(original, ".metadados"), "dados");
+  await fs.writeFile(path.join(original, "anexo"), Buffer.from([0, 255, 1]));
+  assert.deepEqual(await vault.importFiles("", [original]), []);
+  assert.equal(await fs.readFile(path.join(vault.root, "lote/.metadados"), "utf8"), "dados");
+  assert.deepEqual(await vault.list(), [{ name: "lote", kind: "folder" }, { name: "lote/anexo", kind: "attachment" }]);
+  assert.match((await source.importFiles("lote", [original]))[0], /fora da pasta de origem/);
+  await assert.rejects(fs.stat(path.join(original, "lote")), { code: "ENOENT" });
+});
+
 test("criação imediata reserva nomes por pasta e por extensão", async (t) => {
   const v = await fixture(t);
   await v.create("100", "folder");
