@@ -136,28 +136,30 @@ class Vault {
   }
 
   async list(folder = "") {
-    const result = [];
     const entries = await fs.readdir(
       folder ? await this.resolve(folder) : this.root,
       { withFileTypes: true },
     );
-    for (const entry of entries.sort(
-      (a, b) =>
-        Number(b.isDirectory()) - Number(a.isDirectory()) ||
-        a.name.localeCompare(b.name, "pt-BR"),
-    )) {
-      if (entry.name.startsWith(".") || entry.isSymbolicLink()) continue;
-      const name = path.posix.join(folder, entry.name);
-      if (entry.isDirectory()) {
-        result.push({ name, kind: "folder" }, ...(await this.list(name)));
-      } else if (entry.isFile()) {
-        result.push({
-          name,
-          kind: classify(name),
-        });
-      }
-    }
-    return result;
+    const sorted = entries
+      .filter((entry) => !entry.name.startsWith(".") && !entry.isSymbolicLink())
+      .sort(
+        (a, b) =>
+          Number(b.isDirectory()) - Number(a.isDirectory()) ||
+          a.name.localeCompare(b.name, "pt-BR"),
+      );
+    const chunks = await Promise.all(
+      sorted.map(async (entry) => {
+        const name = path.posix.join(folder, entry.name);
+        if (entry.isDirectory()) {
+          return [{ name, kind: "folder" }, ...(await this.list(name))];
+        }
+        if (entry.isFile()) {
+          return [{ name, kind: classify(name) }];
+        }
+        return [];
+      }),
+    );
+    return chunks.flat();
   }
 
   async read(name) {

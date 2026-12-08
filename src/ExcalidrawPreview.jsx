@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { memo, useEffect, useRef, useState } from "react";
 import DOMPurify from "dompurify";
+import { excalidrawSvgCache } from "./renderCache";
 
 export function emptyExcalidrawScene() {
   return {
@@ -12,26 +13,57 @@ export function emptyExcalidrawScene() {
   };
 }
 
-export default function ExcalidrawPreview({ scene, vault, file, dark }) {
+function sceneKey(scene, dark) {
+  if (!scene || !Array.isArray(scene.elements)) return null;
+  const sig = scene.elements
+    .map((e) => `${e.id}:${e.version}:${e.versionNonce}:${e.isDeleted ? 1 : 0}`)
+    .join(",");
+  return `inline:${dark ? "d" : "l"}:${sig}`;
+}
+
+const ExcalidrawPreview = memo(function ExcalidrawPreview({
+  scene,
+  vault,
+  file,
+  dark,
+}) {
   const hostRef = useRef(null);
   const [status, setStatus] = useState("loading");
 
   useEffect(() => {
     let active = true;
-    setStatus("loading");
     (async () => {
       let data = scene;
+      let cacheKey = sceneKey(scene, dark);
+
       if (!data && vault && file) {
         const res = await window.solaris.read(vault, file);
         if (!active) return;
+        cacheKey = `file:${vault}:${file}:${res?.revision || ""}:${dark ? "d" : "l"}`;
+        const cachedFileSvg = excalidrawSvgCache.get(cacheKey);
+        if (cachedFileSvg) {
+          if (hostRef.current) hostRef.current.innerHTML = cachedFileSvg;
+          setStatus("ready");
+          return;
+        }
         data = res?.content ? JSON.parse(res.content) : null;
+      } else if (cacheKey) {
+        const cachedInlineSvg = excalidrawSvgCache.get(cacheKey);
+        if (cachedInlineSvg) {
+          if (hostRef.current) hostRef.current.innerHTML = cachedInlineSvg;
+          setStatus("ready");
+          return;
+        }
       }
+
       if (!active) return;
       if (!data || !Array.isArray(data.elements) || data.elements.length === 0) {
         setStatus("empty");
         if (hostRef.current) hostRef.current.replaceChildren();
         return;
       }
+
+      setStatus("loading");
       const { exportToSvg } = await import("@excalidraw/excalidraw");
       if (!active) return;
       const svg = await exportToSvg({
@@ -52,6 +84,7 @@ export default function ExcalidrawPreview({ scene, vault, file, dark }) {
       const clean = DOMPurify.sanitize(svg.outerHTML, {
         USE_PROFILES: { svg: true, svgFilters: true },
       });
+      if (cacheKey) excalidrawSvgCache.set(cacheKey, clean);
       if (hostRef.current) {
         hostRef.current.innerHTML = clean;
       }
@@ -88,4 +121,6 @@ export default function ExcalidrawPreview({ scene, vault, file, dark }) {
       )}
     </div>
   );
-}
+});
+
+export default ExcalidrawPreview;

@@ -1,5 +1,13 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
+import { flushViewState, getViewState, patchViewState } from "./viewState";
+import {
+  getCachedPageBitmap,
+  getCachedPdf,
+  setCachedPageBitmap,
+  setCachedPdf,
+  updateCachedPdfAnnotations,
+} from "./pdfCache";
 import {
   ChevronLeft,
   ChevronRight,
@@ -85,10 +93,15 @@ function pointNearStroke(px, py, item, threshold) {
   return false;
 }
 
-function PdfPage({
+const PdfPage = memo(function PdfPage({
+  vault,
+  file,
   pdfDoc,
   pageNumber,
+  metric,
   zoom,
+  initialNear,
+  scrollContainerRef,
   editMode,
   tool,
   color,
@@ -101,22 +114,80 @@ function PdfPage({
   onDeleteItem,
   registerCanvas,
 }) {
+  const shellRef = useRef(null);
   const canvasRef = useRef(null);
   const svgRef = useRef(null);
-  const [dims, setDims] = useState({ width: 680, height: 880, aspect: 1.294 });
+  const computedDims = (() => {
+    const bw = metric?.width || 544;
+    const bh = metric?.height || 704;
+    const w = Math.round(bw * 1.25 * zoom);
+    const h = Math.round(bh * 1.25 * zoom);
+    return { width: w, height: h, aspect: h / w };
+  })();
+  const [dims, setDims] = useState(computedDims);
+  const [shouldRender, setShouldRender] = useState(initialNear);
   const [draft, setDraft] = useState(null);
   const erasingRef = useRef(false);
 
   useEffect(() => {
+    setDims(computedDims);
+  }, [computedDims.width, computedDims.height]);
+
+  // Virtualize PDF page rendering with IntersectionObserver (pre-render 700px ahead)
+  useEffect(() => {
+    if (shouldRender) return;
+    const el = shellRef.current;
+    const root = scrollContainerRef?.current || null;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setShouldRender(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setShouldRender(true);
+          io.disconnect();
+        }
+      },
+      { root, rootMargin: "700px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [shouldRender, scrollContainerRef]);
+
+  useEffect(() => {
+    if (!shouldRender) return;
     let active = true;
     let renderTask = null;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    // Fast path: blit cached high-DPI bitmap synchronously (< 0.5ms)
+    const cachedBmp = getCachedPageBitmap(vault, file, pageNumber, zoom, dpr);
+    const canvas = canvasRef.current;
+    if (cachedBmp && canvas) {
+      const cssWidth = Math.round(cachedBmp.width / dpr);
+      const cssHeight = Math.round(cachedBmp.height / dpr);
+      canvas.width = cachedBmp.width;
+      canvas.height = cachedBmp.height;
+      canvas.style.width = cssWidth + "px";
+      canvas.style.height = cssHeight + "px";
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(cachedBmp, 0, 0);
+      }
+      registerCanvas(pageNumber, canvas, cssWidth, cssHeight);
+      return () => {
+        active = false;
+      };
+    }
+
     (async () => {
       const page = await pdfDoc.getPage(pageNumber);
       if (!active) return;
       const baseViewport = page.getViewport({ scale: 1 });
       const targetCssWidth = Math.round(baseViewport.width * 1.25 * zoom);
       const scale = targetCssWidth / baseViewport.width;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const viewport = page.getViewport({ scale: scale * dpr });
       const cssWidth = Math.round(viewport.width / dpr);
       const cssHeight = Math.round(viewport.height / dpr);
@@ -125,23 +196,26 @@ function PdfPage({
         height: cssHeight,
         aspect: cssHeight / cssWidth,
       });
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
-      canvas.style.width = cssWidth + "px";
-      canvas.style.height = cssHeight + "px";
-      const ctx = canvas.getContext("2d");
+      const targetCanvas = canvasRef.current;
+      if (!targetCanvas) return;
+      targetCanvas.width = viewport.width;
+      targetCanvas.height = viewport.height;
+      targetCanvas.style.width = cssWidth + "px";
+      targetCanvas.style.height = cssHeight + "px";
+      const ctx = targetCanvas.getContext("2d");
       renderTask = page.render({ canvasContext: ctx, viewport });
       await renderTask.promise;
-      if (active) registerCanvas(pageNumber, canvas, cssWidth, cssHeight);
+      if (active) {
+        setCachedPageBitmap(vault, file, pageNumber, zoom, dpr, targetCanvas);
+        registerCanvas(pageNumber, targetCanvas, cssWidth, cssHeight);
+      }
     })().catch(() => {});
 
     return () => {
       active = false;
       renderTask?.cancel?.();
     };
-  }, [pdfDoc, pageNumber, zoom, registerCanvas]);
+  }, [vault, file, pdfDoc, pageNumber, zoom, shouldRender, registerCanvas]);
 
   const vbHeight = Math.round(1000 * dims.aspect);
 
@@ -245,6 +319,7 @@ function PdfPage({
 
   return (
     <div
+      ref={shellRef}
       className="pdf-page-shell"
       data-page={pageNumber}
       style={{ width: dims.width, height: dims.height }}
@@ -359,10 +434,11 @@ function PdfPage({
       <span className="pdf-page-badge">{pageNumber}</span>
     </div>
   );
-}
+});
 
 export default function PdfAnnotator({
   vault,
+  vaultName,
   file,
   editMode,
   boards,
@@ -370,35 +446,105 @@ export default function PdfAnnotator({
   onExportAnnotated,
   notify,
 }) {
-  const [pdfDoc, setPdfDoc] = useState(null);
-  const [numPages, setNumPages] = useState(0);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [zoom, setZoom] = useState(1);
-  const [loading, setLoading] = useState(true);
+  const savedViewRef = useRef(getViewState(vaultName, file));
+  const initialView = savedViewRef.current;
+  const cachedPdfInitial = getCachedPdf(vault, file);
+
+  const [pdfDoc, setPdfDoc] = useState(cachedPdfInitial?.doc || null);
+  const [numPages, setNumPages] = useState(cachedPdfInitial?.doc?.numPages || 0);
+  const [pageMetrics, setPageMetrics] = useState(cachedPdfInitial?.metrics || []);
+  const initialPage = Math.max(
+    1,
+    cachedPdfInitial?.doc?.numPages
+      ? Math.min(cachedPdfInitial.doc.numPages, Number(initialView?.page) || 1)
+      : Number(initialView?.page) || 1,
+  );
+  const [currentPage, setCurrentPage] = useState(initialPage);
+  const [zoom, setZoom] = useState(
+    Number.isFinite(initialView?.zoom)
+      ? Math.max(0.6, Math.min(2, initialView.zoom))
+      : 1,
+  );
+  const [loading, setLoading] = useState(!cachedPdfInitial);
   const [error, setError] = useState("");
 
-  const [tool, setTool] = useState("pen");
-  const [penColor, setPenColor] = useState(PEN_COLORS[0].value);
-  const [highlightColor, setHighlightColor] = useState(HIGHLIGHT_COLORS[0].value);
-  const [penSize, setPenSize] = useState(PEN_SIZES[1]);
-  const [highlightSize, setHighlightSize] = useState(HIGHLIGHT_SIZES[1]);
-  const [straightHighlight, setStraightHighlight] = useState(false);
+  const [tool, setTool] = useState(initialView?.tool || "pen");
+  const [penColor, setPenColor] = useState(
+    initialView?.penColor || PEN_COLORS[0].value,
+  );
+  const [highlightColor, setHighlightColor] = useState(
+    initialView?.highlightColor || HIGHLIGHT_COLORS[0].value,
+  );
+  const [penSize, setPenSize] = useState(
+    Number.isFinite(initialView?.penSize) ? initialView.penSize : PEN_SIZES[1],
+  );
+  const [highlightSize, setHighlightSize] = useState(
+    Number.isFinite(initialView?.highlightSize)
+      ? initialView.highlightSize
+      : HIGHLIGHT_SIZES[1],
+  );
+  const [straightHighlight, setStraightHighlight] = useState(
+    Boolean(initialView?.straightHighlight),
+  );
 
-  const [pagesData, setPagesData] = useState({});
+  const [pagesData, setPagesData] = useState(cachedPdfInitial?.annotations || {});
   const [undoStack, setUndoStack] = useState([]);
   const [redoStack, setRedoStack] = useState([]);
   const [saveState, setSaveState] = useState("Salvo");
   const [targetBoard, setTargetBoard] = useState(boards[0]?.name || "");
 
   const scrollRef = useRef(null);
+  const scrollRafRef = useRef(null);
+  const restoredRef = useRef(false);
+  const pendingZoomRatioRef = useRef(null);
   const canvasesRef = useRef(new Map());
   const saveTimerRef = useRef(null);
   const latestPagesRef = useRef({});
   latestPagesRef.current = pagesData;
+  const viewSnapshotRef = useRef({
+    page: currentPage,
+    zoom,
+    tool,
+    penColor,
+    highlightColor,
+    penSize,
+    highlightSize,
+    straightHighlight,
+  });
+  viewSnapshotRef.current = {
+    page: currentPage,
+    zoom,
+    tool,
+    penColor,
+    highlightColor,
+    penSize,
+    highlightSize,
+    straightHighlight,
+  };
+
+  const saveCurrentView = useCallback(
+    (extra = {}) => {
+      if (!vaultName || !file) return;
+      const scroller = scrollRef.current;
+      const scrollPatch = {};
+      if (scroller && restoredRef.current) {
+        const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        scrollPatch.scrollTop = Math.round(scroller.scrollTop);
+        scrollPatch.scrollRatio = maxScroll > 0 ? scroller.scrollTop / maxScroll : 0;
+      }
+      patchViewState(vaultName, file, {
+        ...viewSnapshotRef.current,
+        ...scrollPatch,
+        ...extra,
+      });
+    },
+    [vaultName, file],
+  );
 
   const persistNow = useCallback(
     (dataToSave) => {
       clearTimeout(saveTimerRef.current);
+      updateCachedPdfAnnotations(vault, file, dataToSave);
       return window.solaris
         .saveAnnotations(vault, file, { pages: dataToSave })
         .then(() => setSaveState("Anotações salvas"))
@@ -409,72 +555,151 @@ export default function PdfAnnotator({
 
   const scheduleSave = useCallback(
     (nextPages) => {
+      updateCachedPdfAnnotations(vault, file, nextPages);
       setSaveState("Salvando anotações…");
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
         persistNow(nextPages);
       }, 320);
     },
-    [persistNow],
+    [vault, file, persistNow],
   );
 
-  // Load PDF bytes + saved annotations
+  // Load PDF bytes + saved annotations + exact page metrics (instant on LRU cache hit)
   useEffect(() => {
     let active = true;
-    let loadingTask = null;
-    let loadedDoc = null;
-    setLoading(true);
-    setError("");
-    setPdfDoc(null);
-    setUndoStack([]);
-    setRedoStack([]);
+    restoredRef.current = false;
+    savedViewRef.current = getViewState(vaultName, file);
     canvasesRef.current.clear();
 
-    (async () => {
-      const [bytes, saved] = await Promise.all([
-        window.solaris.readPdfBytes(vault, file),
-        window.solaris.readAnnotations(vault, file),
-      ]);
-      if (!active) return;
-      setPagesData(saved?.pages || {});
-      loadingTask = pdfjsLib.getDocument({ data: bytes });
-      loadedDoc = await loadingTask.promise;
-      if (!active) {
-        await Promise.resolve(loadingTask?.destroy?.()).catch(() => {});
-        return;
-      }
-      setPdfDoc(loadedDoc);
-      setNumPages(loadedDoc.numPages);
-      setCurrentPage(1);
+    const cached = getCachedPdf(vault, file);
+    if (cached) {
+      const savedPage = Math.max(
+        1,
+        Math.min(cached.doc.numPages, Number(savedViewRef.current?.page) || 1),
+      );
+      setPagesData(cached.annotations || {});
+      setPageMetrics(cached.metrics);
+      setPdfDoc(cached.doc);
+      setNumPages(cached.doc.numPages);
+      setCurrentPage(savedPage);
       setLoading(false);
-    })().catch((err) => {
-      if (active) {
-        setError(err?.message || "Não foi possível abrir o PDF.");
+    } else {
+      setLoading(true);
+      setError("");
+      setPdfDoc(null);
+      setPageMetrics([]);
+      setUndoStack([]);
+      setRedoStack([]);
+
+      (async () => {
+        const [bytes, saved] = await Promise.all([
+          window.solaris.readPdfBytes(vault, file),
+          window.solaris.readAnnotations(vault, file),
+        ]);
+        if (!active) return;
+        const annPages = saved?.pages || {};
+        setPagesData(annPages);
+        const loadingTask = pdfjsLib.getDocument({ data: bytes });
+        const loadedDoc = await loadingTask.promise;
+        if (!active) {
+          await Promise.resolve(loadingTask?.destroy?.()).catch(() => {});
+          return;
+        }
+        const metrics = await Promise.all(
+          Array.from({ length: loadedDoc.numPages }, (_, idx) =>
+            loadedDoc.getPage(idx + 1).then((p) => {
+              const vp = p.getViewport({ scale: 1 });
+              return { width: vp.width, height: vp.height };
+            }),
+          ),
+        );
+        if (!active) return;
+        setCachedPdf(vault, file, {
+          doc: loadedDoc,
+          loadingTask,
+          metrics,
+          annotations: annPages,
+        });
+        const savedPage = Math.max(
+          1,
+          Math.min(loadedDoc.numPages, Number(savedViewRef.current?.page) || 1),
+        );
+        setPageMetrics(metrics);
+        setPdfDoc(loadedDoc);
+        setNumPages(loadedDoc.numPages);
+        setCurrentPage(savedPage);
         setLoading(false);
-      }
-    });
+      })().catch((err) => {
+        if (active) {
+          setError(err?.message || "Não foi possível abrir o PDF.");
+          setLoading(false);
+        }
+      });
+    }
 
     return () => {
       active = false;
+      if (scrollRafRef.current) cancelAnimationFrame(scrollRafRef.current);
+      saveCurrentView();
+      flushViewState();
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
+        updateCachedPdfAnnotations(vault, file, latestPagesRef.current);
         window.solaris
           .saveAnnotations(vault, file, { pages: latestPagesRef.current })
           .catch(() => {});
       }
-      try {
-        Promise.resolve(loadedDoc?.destroy?.()).catch(() => {});
-      } catch {
-        // ignore pdfjs cleanup error
-      }
-      try {
-        Promise.resolve(loadingTask?.destroy?.()).catch(() => {});
-      } catch {
-        // ignore pdfjs cleanup error
-      }
+      // NOTE: Do NOT destroy pdfDoc here — it stays hot in pdfCache (LRU) for instant tab switches!
     };
-  }, [vault, file]);
+  }, [vault, vaultName, file]);
+
+  // Restore saved scroll position immediately once page shells have exact dimensions
+  useLayoutEffect(() => {
+    if (loading || !pdfDoc || !pageMetrics.length || restoredRef.current) return;
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const saved = savedViewRef.current;
+    if (saved) {
+      if (Number.isFinite(saved.scrollTop) && saved.scrollTop > 0) {
+        scroller.scrollTop = saved.scrollTop;
+      } else if (Number.isFinite(saved.scrollRatio) && saved.scrollRatio > 0) {
+        const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        scroller.scrollTop = Math.round(saved.scrollRatio * maxScroll);
+      } else if (saved.page > 1) {
+        const el = scroller.querySelector(`[data-page="${saved.page}"]`);
+        if (el) scroller.scrollTop = Math.max(0, el.offsetTop - 16);
+      }
+    }
+    restoredRef.current = true;
+  }, [loading, pdfDoc, pageMetrics]);
+
+  // Preserve reading position smoothly when user changes zoom
+  useLayoutEffect(() => {
+    if (pendingZoomRatioRef.current === null) return;
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const ratio = pendingZoomRatioRef.current;
+    pendingZoomRatioRef.current = null;
+    const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    scroller.scrollTop = Math.round(ratio * maxScroll);
+    saveCurrentView({ zoom });
+  }, [zoom, saveCurrentView]);
+
+  // Persist markup tool preferences whenever changed
+  useEffect(() => {
+    if (!restoredRef.current) return;
+    saveCurrentView();
+  }, [
+    tool,
+    penColor,
+    highlightColor,
+    penSize,
+    highlightSize,
+    straightHighlight,
+    saveCurrentView,
+  ]);
 
   const mutatePages = useCallback(
     (updater, recordUndo = true) => {
@@ -588,21 +813,48 @@ export default function PdfAnnotator({
   const jumpToPage = (p) => {
     const clamped = Math.max(1, Math.min(numPages, p));
     setCurrentPage(clamped);
-    const el = scrollRef.current?.querySelector(`[data-page="${clamped}"]`);
-    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const scroller = scrollRef.current;
+    const el = scroller?.querySelector(`[data-page="${clamped}"]`);
+    if (scroller && el) {
+      scroller.scrollTop = Math.max(0, el.offsetTop - 16);
+      saveCurrentView({ page: clamped });
+    }
+  };
+
+  const adjustZoom = (delta) => {
+    const scroller = scrollRef.current;
+    if (scroller) {
+      const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      pendingZoomRatioRef.current =
+        maxScroll > 0 ? scroller.scrollTop / maxScroll : 0;
+    }
+    setZoom((z) => {
+      const next = Math.max(0.6, Math.min(2, +(z + delta).toFixed(2)));
+      saveCurrentView({ zoom: next });
+      return next;
+    });
   };
 
   const handleScroll = () => {
     const scroller = scrollRef.current;
-    if (!scroller) return;
-    const shells = scroller.querySelectorAll(".pdf-page-shell");
-    const mid = scroller.scrollTop + scroller.clientHeight * 0.35;
-    for (const sh of shells) {
-      if (sh.offsetTop <= mid && sh.offsetTop + sh.offsetHeight >= mid) {
-        setCurrentPage(Number(sh.dataset.page));
-        break;
+    if (!scroller || !restoredRef.current) return;
+    if (scrollRafRef.current) return;
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const s = scrollRef.current;
+      if (!s) return;
+      const shells = s.querySelectorAll(".pdf-page-shell");
+      const mid = s.scrollTop + s.clientHeight * 0.35;
+      let detected = viewSnapshotRef.current.page;
+      for (const sh of shells) {
+        if (sh.offsetTop <= mid && sh.offsetTop + sh.offsetHeight >= mid) {
+          detected = Number(sh.dataset.page);
+          if (detected !== viewSnapshotRef.current.page) setCurrentPage(detected);
+          break;
+        }
       }
-    }
+      saveCurrentView({ page: detected });
+    });
   };
 
   const handleExportAnnotatedPdf = async () => {
@@ -846,7 +1098,7 @@ export default function PdfAnnotator({
               type="button"
               className="icon"
               aria-label="Diminuir zoom do PDF"
-              onClick={() => setZoom((z) => Math.max(0.6, +(z - 0.15).toFixed(2)))}
+              onClick={() => adjustZoom(-0.15)}
             >
               <ZoomOut size={14} />
             </button>
@@ -855,7 +1107,7 @@ export default function PdfAnnotator({
               type="button"
               className="icon"
               aria-label="Aumentar zoom do PDF"
-              onClick={() => setZoom((z) => Math.min(2, +(z + 0.15).toFixed(2)))}
+              onClick={() => adjustZoom(0.15)}
             >
               <ZoomIn size={14} />
             </button>
@@ -913,9 +1165,14 @@ export default function PdfAnnotator({
           Array.from({ length: numPages }, (_, idx) => idx + 1).map((p) => (
             <PdfPage
               key={p}
+              vault={vault}
+              file={file}
               pdfDoc={pdfDoc}
               pageNumber={p}
+              metric={pageMetrics[p - 1]}
               zoom={zoom}
+              initialNear={Math.abs(p - initialPage) <= 2}
+              scrollContainerRef={scrollRef}
               editMode={editMode}
               tool={tool}
               color={activeColor}

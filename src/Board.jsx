@@ -1,28 +1,56 @@
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
+  AlignStartHorizontal,
+  AlignStartVertical,
   Code2,
+  Columns3,
+  Copy,
   ExternalLink,
   FileCode2,
   FileText,
   GitFork,
   Grid2x2,
+  Hand,
   Image as ImageIcon,
   LayoutGrid,
   Link2,
+  Magnet,
+  Maximize,
   Maximize2,
   Minimize2,
+  MousePointer2,
   Palette,
   Pencil,
   PenTool,
+  Redo2,
   Trash2,
+  Undo2,
   ZoomIn,
   ZoomOut,
   FileSpreadsheet,
   X,
 } from "lucide-react";
-import { freePosition, hasOverlap, limitGesture, separateBoxes } from "./boardLayout.mjs";
+import {
+  alignNodes,
+  freePosition,
+  hasOverlap,
+  limitGesture,
+  moveGroup,
+  nodesInRect,
+  separateBoxes,
+} from "./boardLayout.mjs";
 import Preview, { Diagram, LocalImage } from "./Preview";
 import ExcalidrawPreview, { emptyExcalidrawScene } from "./ExcalidrawPreview";
+import { getViewState, patchViewState } from "./viewState";
 
 const Drawing = lazy(() => import("./Drawing"));
 
@@ -105,10 +133,11 @@ function isDarkHex(hex) {
   return 0.299 * r + 0.587 * g + 0.114 * b < 135;
 }
 
-export function buildBoardBgStyle(bg, fallbackPattern, systemDark) {
+export function buildBoardBgStyle(bg, fallbackPattern, systemDark, scale = 1) {
   const pattern = bg?.pattern || fallbackPattern || "dots";
   const color = bg?.color || "";
-  const spacing = Math.max(12, Math.min(48, Number(bg?.spacing) || 22));
+  const baseSpacing = Math.max(12, Math.min(48, Number(bg?.spacing) || 22));
+  const spacing = Math.max(8, +(baseSpacing * scale).toFixed(2));
   const opacity = Math.max(0.05, Math.min(0.35, Number(bg?.opacity) || 0.14));
 
   const darkSurface = color ? isDarkHex(color) : systemDark;
@@ -221,6 +250,7 @@ export default function Board({
   initial,
   file,
   vault,
+  vaultName,
   entries,
   dark,
   boardBg = "dots",
@@ -229,16 +259,296 @@ export default function Board({
   notify,
 }) {
   const parsedInitial = useMemo(() => parseBoard(initial), [initial]);
+  const savedBoardView = useRef(getViewState(vaultName, file));
   const [board, setBoard] = useState(parsedInitial);
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [editingId, setEditingId] = useState(null);
   const [expandedExcalidrawId, setExpandedExcalidrawId] = useState(null);
   const [connectMode, setConnectMode] = useState(false);
   const [connectFrom, setConnectFrom] = useState(null);
-  const [zoom, setZoom] = useState(1);
+  const [pointerTool, setPointerTool] = useState("select"); // "select" | "pan"
+  const [snapToGrid, setSnapToGrid] = useState(false);
+  const [marquee, setMarquee] = useState(null); // { x1, y1, x2, y2 }
+  const [undoStack, setUndoStack] = useState([]);
+  const [redoStack, setRedoStack] = useState([]);
+  const [zoom, setZoom] = useState(
+    Number.isFinite(savedBoardView.current?.zoom)
+      ? Math.max(0.25, Math.min(3, savedBoardView.current.zoom))
+      : 1,
+  );
+  const [panning, setPanning] = useState(false);
+  const [spaceDown, setSpaceDown] = useState(false);
   const [bgMenuOpen, setBgMenuOpen] = useState(false);
 
   const viewportRef = useRef(null);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const selectedIdsRef = useRef(selectedIds);
+  selectedIdsRef.current = selectedIds;
+  const snapRef = useRef(snapToGrid);
+  snapRef.current = snapToGrid;
+  const pendingZoomAnchorRef = useRef(null);
+  const panRef = useRef(null);
+  const marqueeRef = useRef(null);
+
+  const clampZoom = (z) => Math.max(0.25, Math.min(3, +z.toFixed(3)));
+
+  const zoomAt = useCallback((nextZoomRaw, clientX, clientY) => {
+    const vp = viewportRef.current;
+    const prevZoom = zoomRef.current;
+    const nextZoom = clampZoom(nextZoomRaw);
+    if (Math.abs(nextZoom - prevZoom) < 0.001) return;
+    if (vp) {
+      const rect = vp.getBoundingClientRect();
+      const offsetX =
+        typeof clientX === "number" ? clientX - rect.left : rect.width / 2;
+      const offsetY =
+        typeof clientY === "number" ? clientY - rect.top : rect.height / 2;
+      pendingZoomAnchorRef.current = {
+        worldX: (vp.scrollLeft + offsetX) / prevZoom,
+        worldY: (vp.scrollTop + offsetY) / prevZoom,
+        offsetX,
+        offsetY,
+        nextZoom,
+      };
+    }
+    setZoom(nextZoom);
+  }, []);
+
+  const stepZoom = useCallback(
+    (delta) => {
+      const target = Math.round((zoomRef.current + delta) * 10) / 10;
+      zoomAt(target);
+    },
+    [zoomAt],
+  );
+
+  const fitToView = useCallback(() => {
+    const vp = viewportRef.current;
+    const nodes = boardRef.current?.nodes || [];
+    if (!vp) return;
+    if (!nodes.length || boardRef.current?.layout === "grid") {
+      zoomAt(1);
+      return;
+    }
+    let minX = Infinity,
+      minY = Infinity,
+      maxX = -Infinity,
+      maxY = -Infinity;
+    for (const n of nodes) {
+      minX = Math.min(minX, n.x);
+      minY = Math.min(minY, n.y);
+      maxX = Math.max(maxX, n.x + n.width);
+      maxY = Math.max(maxY, n.y + n.height);
+    }
+    const pad = 48;
+    const contentW = Math.max(200, maxX - minX + pad * 2);
+    const contentH = Math.max(200, maxY - minY + pad * 2);
+    const fitZoom = clampZoom(
+      Math.min(vp.clientWidth / contentW, (vp.clientHeight - 64) / contentH, 1.25),
+    );
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
+    pendingZoomAnchorRef.current = {
+      worldX: centerX,
+      worldY: centerY,
+      offsetX: vp.clientWidth / 2,
+      offsetY: (vp.clientHeight - 40) / 2,
+      nextZoom: fitZoom,
+    };
+    setZoom(fitZoom);
+  }, [zoomAt]);
+
+  useLayoutEffect(() => {
+    const anchor = pendingZoomAnchorRef.current;
+    const vp = viewportRef.current;
+    if (!anchor || !vp) return;
+    pendingZoomAnchorRef.current = null;
+    vp.scrollLeft = Math.max(0, Math.round(anchor.worldX * zoom - anchor.offsetX));
+    vp.scrollTop = Math.max(0, Math.round(anchor.worldY * zoom - anchor.offsetY));
+    patchViewState(vaultName, file, {
+      zoom,
+      scrollLeft: vp.scrollLeft,
+      scrollTop: vp.scrollTop,
+    });
+  }, [zoom, vaultName, file]);
+
+  // Pinch-to-zoom (Mac trackpad ctrlKey wheel) + Cmd/Ctrl+Scroll zoom from ANYWHERE on the board
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const onWheel = (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      // Smooth exponential zoom anchored directly under the cursor
+      const factor = Math.exp(-e.deltaY * 0.008);
+      zoomAt(zoomRef.current * factor, e.clientX, e.clientY);
+    };
+    vp.addEventListener("wheel", onWheel, { passive: false });
+    return () => vp.removeEventListener("wheel", onWheel);
+  }, [zoomAt]);
+
+  // Keyboard shortcuts: zoom, undo/redo, select-all, duplicate, delete, arrow nudge, V/H tools, Space pan
+  useEffect(() => {
+    const isTyping = (target) =>
+      target &&
+      (target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT" ||
+        target.isContentEditable);
+
+    const onKeyDown = (e) => {
+      if (expandedExcalidrawId) return;
+      const typing = isTyping(e.target);
+
+      if (e.code === "Space" && !typing) {
+        setSpaceDown(true);
+      }
+
+      if (e.metaKey || e.ctrlKey) {
+        const k = e.key.toLowerCase();
+        if (e.key === "=" || e.key === "+") {
+          e.preventDefault();
+          stepZoom(0.15);
+          return;
+        }
+        if (e.key === "-") {
+          e.preventDefault();
+          stepZoom(-0.15);
+          return;
+        }
+        if (e.key === "0") {
+          e.preventDefault();
+          zoomAt(1);
+          return;
+        }
+        if (!typing && k === "a") {
+          e.preventDefault();
+          setSelectedIds(new Set((boardRef.current?.nodes || []).map((n) => n.id)));
+          return;
+        }
+        if (!typing && k === "d" && selectedIdsRef.current.size > 0) {
+          e.preventDefault();
+          duplicateSelectionRef.current?.();
+          return;
+        }
+        if (!typing && k === "z") {
+          e.preventDefault();
+          if (e.shiftKey) redoRef.current?.();
+          else undoRef.current?.();
+          return;
+        }
+      }
+
+      if (typing) return;
+
+      if (e.shiftKey && e.key === "!") {
+        e.preventDefault();
+        fitToView();
+      } else if (e.key === "Escape") {
+        setSelectedIds(new Set());
+        setConnectMode(false);
+        setConnectFrom(null);
+      } else if (e.key.toLowerCase() === "v" && !e.metaKey && !e.ctrlKey) {
+        setPointerTool("select");
+      } else if (e.key.toLowerCase() === "h" && !e.metaKey && !e.ctrlKey) {
+        setPointerTool("pan");
+      } else if (
+        (e.key === "Backspace" || e.key === "Delete") &&
+        selectedIdsRef.current.size > 0
+      ) {
+        e.preventDefault();
+        removeSelectionRef.current?.();
+      } else if (
+        ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) &&
+        selectedIdsRef.current.size > 0
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 40 : 10;
+        const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+        const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+        nudgeSelectionRef.current?.(dx, dy);
+      }
+    };
+    const onKeyUp = (e) => {
+      if (e.code === "Space") setSpaceDown(false);
+    };
+    const onBlur = () => setSpaceDown(false);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [expandedExcalidrawId, stepZoom, zoomAt, fitToView]);
+
+  // Pan & Marquee selection drag handlers
+  useEffect(() => {
+    const onMove = (e) => {
+      const vp = viewportRef.current;
+      if (!vp) return;
+      const p = panRef.current;
+      if (p) {
+        vp.scrollLeft = Math.max(0, p.scrollLeft - (e.clientX - p.startX));
+        vp.scrollTop = Math.max(0, p.scrollTop - (e.clientY - p.startY));
+        return;
+      }
+      const m = marqueeRef.current;
+      if (m) {
+        const rect = vp.getBoundingClientRect();
+        const wx = (vp.scrollLeft + (e.clientX - rect.left)) / zoomRef.current;
+        const wy = (vp.scrollTop + (e.clientY - rect.top)) / zoomRef.current;
+        const nextRect = { x1: m.x1, y1: m.y1, x2: wx, y2: wy };
+        m.moved = m.moved || Math.abs(wx - m.x1) > 4 || Math.abs(wy - m.y1) > 4;
+        setMarquee(nextRect);
+        const hits = nodesInRect(boardRef.current?.nodes || [], nextRect);
+        const nextSel = m.additive ? new Set([...m.baseSelection, ...hits]) : new Set(hits);
+        setSelectedIds(nextSel);
+      }
+    };
+    const onUp = () => {
+      if (panRef.current) {
+        panRef.current = null;
+        setPanning(false);
+      }
+      if (marqueeRef.current) {
+        const m = marqueeRef.current;
+        marqueeRef.current = null;
+        setMarquee(null);
+        if (!m.moved && !m.additive) {
+          setSelectedIds(new Set());
+        }
+      }
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, []);
+  useEffect(() => {
+    const vp = viewportRef.current;
+    const s = savedBoardView.current;
+    if (vp && s) {
+      if (Number.isFinite(s.scrollLeft)) vp.scrollLeft = s.scrollLeft;
+      if (Number.isFinite(s.scrollTop)) vp.scrollTop = s.scrollTop;
+    }
+    return () => {
+      if (viewportRef.current) {
+        patchViewState(vaultName, file, {
+          scrollLeft: Math.round(viewportRef.current.scrollLeft),
+          scrollTop: Math.round(viewportRef.current.scrollTop),
+        });
+      }
+    };
+  }, [vaultName, file]);
+
+  useEffect(() => {
+    patchViewState(vaultName, file, { zoom });
+  }, [vaultName, file, zoom]);
   const newBoxRef = useRef(null);
   const needsSeparation = useMemo(() => hasOverlap(board?.nodes || []), [board?.nodes]);
   const canvasWidth = () => (viewportRef.current?.clientWidth || 1100) / zoom;
@@ -248,11 +558,16 @@ export default function Board({
       block: "nearest", inline: "nearest",
     });
     newBoxRef.current = null;
-  }, [selectedId]);
+  }, [selectedIds]);
   const interactionRef = useRef(null);
   const bgMenuRef = useRef(null);
   const boardRef = useRef(board);
   boardRef.current = board;
+  const undoRef = useRef(null);
+  const redoRef = useRef(null);
+  const duplicateSelectionRef = useRef(null);
+  const removeSelectionRef = useRef(null);
+  const nudgeSelectionRef = useRef(null);
 
   useEffect(() => {
     if (!bgMenuOpen) return;
@@ -272,14 +587,38 @@ export default function Board({
     };
   }, [bgMenuOpen]);
 
-  const commit = (updater) => {
+  const commit = (updater, recordUndo = true) => {
     setBoard((prev) => {
       if (!prev) return prev;
+      if (recordUndo) {
+        setUndoStack((u) => [...u.slice(-39), prev]);
+        setRedoStack([]);
+      }
       const next = typeof updater === "function" ? updater(prev) : updater;
       change(JSON.stringify(next, null, 2));
       return next;
     });
   };
+
+  const handleUndo = () => {
+    if (!undoStack.length) return;
+    const prev = undoStack[undoStack.length - 1];
+    setUndoStack((u) => u.slice(0, -1));
+    setRedoStack((r) => [...r, boardRef.current]);
+    setBoard(prev);
+    change(JSON.stringify(prev, null, 2));
+  };
+
+  const handleRedo = () => {
+    if (!redoStack.length) return;
+    const next = redoStack[redoStack.length - 1];
+    setRedoStack((r) => r.slice(0, -1));
+    setUndoStack((u) => [...u, boardRef.current]);
+    setBoard(next);
+    change(JSON.stringify(next, null, 2));
+  };
+  undoRef.current = handleUndo;
+  redoRef.current = handleRedo;
 
   useEffect(() => {
     const onMove = (e) => {
@@ -287,6 +626,20 @@ export default function Board({
       if (!act) return;
       const dx = (e.clientX - act.startX) / act.zoom;
       const dy = (e.clientY - act.startY) / act.zoom;
+      act.moved = act.moved || Math.abs(dx) > 1 || Math.abs(dy) > 1;
+      const snap = snapRef.current ? 20 : 0;
+
+      if (act.kind === "group-drag") {
+        setBoard((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            nodes: moveGroup(act.origNodes, act.selectedSet, dx, dy, snap),
+          };
+        });
+        return;
+      }
+
       setBoard((prev) => {
         if (!prev) return prev;
         return {
@@ -294,12 +647,18 @@ export default function Board({
           nodes: prev.nodes.map((n) => {
             if (n.id !== act.id) return n;
             const resizing = act.kind === "resize";
+            let nextX = Math.max(12, Math.round(act.origX + dx));
+            let nextY = Math.max(12, Math.round(act.origY + dy));
+            if (snap && !resizing) {
+              nextX = Math.max(12, Math.round(nextX / snap) * snap);
+              nextY = Math.max(12, Math.round(nextY / snap) * snap);
+            }
             const wanted = resizing ? {
               width: Math.max(220, Math.round(act.origW + dx)),
               height: Math.max(150, Math.round(act.origH + dy)),
             } : {
-              x: Math.max(12, Math.round(act.origX + dx)),
-              y: Math.max(12, Math.round(act.origY + dy)),
+              x: nextX,
+              y: nextY,
             };
             return limitGesture(n, prev.nodes, wanted, resizing);
           }),
@@ -307,8 +666,13 @@ export default function Board({
       });
     };
     const onUp = () => {
-      if (!interactionRef.current) return;
+      const act = interactionRef.current;
+      if (!act) return;
       interactionRef.current = null;
+      if (act.moved && act.snapshot) {
+        setUndoStack((u) => [...u.slice(-39), act.snapshot]);
+        setRedoStack([]);
+      }
       if (boardRef.current) {
         change(JSON.stringify(boardRef.current, null, 2));
       }
@@ -336,7 +700,7 @@ export default function Board({
   const htmlEntries = entries.filter((e) => e.kind === "html");
   const drawingEntries = entries.filter((e) => e.kind === "drawing");
 
-  const addNode = (type) => {
+  const addNode = (type, atPoint = null) => {
     const count = board.nodes.length;
     const defaults = {
       excalidraw: {
@@ -389,12 +753,27 @@ export default function Board({
       count,
     );
     const width = canvasWidth();
-    commit((prev) => ({
-      ...prev,
-      nodes: [...prev.nodes, { ...node, ...freePosition(prev.nodes, node, width) }],
-    }));
-    newBoxRef.current = id;
-    setSelectedId(id);
+    commit((prev) => {
+      let placed;
+      if (atPoint) {
+        const candidate = {
+          ...node,
+          x: Math.max(12, Math.round(atPoint.x - node.width / 2)),
+          y: Math.max(12, Math.round(atPoint.y - 40)),
+        };
+        placed = hasOverlap([...prev.nodes, candidate])
+          ? { ...node, ...freePosition(prev.nodes, node, width) }
+          : candidate;
+      } else {
+        placed = { ...node, ...freePosition(prev.nodes, node, width) };
+      }
+      return {
+        ...prev,
+        nodes: [...prev.nodes, placed],
+      };
+    });
+    if (!atPoint) newBoxRef.current = id;
+    setSelectedIds(new Set([id]));
     if (type === "markdown" || type === "mermaid") setEditingId(id);
   };
 
@@ -402,48 +781,164 @@ export default function Board({
     commit((prev) => ({
       ...prev,
       nodes: prev.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)),
-    }));
+    }), false);
   };
 
-  const removeNode = (id) => {
+  const removeNodes = (idsSet) => {
+    if (!idsSet.size) return;
     commit((prev) => ({
       ...prev,
-      nodes: prev.nodes.filter((n) => n.id !== id),
-      edges: prev.edges.filter((e) => e.fromNode !== id && e.toNode !== id),
+      nodes: prev.nodes.filter((n) => !idsSet.has(n.id)),
+      edges: prev.edges.filter(
+        (e) => !idsSet.has(e.fromNode) && !idsSet.has(e.toNode),
+      ),
     }));
-    if (selectedId === id) setSelectedId(null);
-    if (editingId === id) setEditingId(null);
-    if (expandedExcalidrawId === id) setExpandedExcalidrawId(null);
+    setSelectedIds((prev) => new Set([...prev].filter((id) => !idsSet.has(id))));
+    if (idsSet.has(editingId)) setEditingId(null);
+    if (idsSet.has(expandedExcalidrawId)) setExpandedExcalidrawId(null);
   };
 
-  const handleNodeClick = (nodeId) => {
-    setSelectedId(nodeId);
-    if (!connectMode) return;
-    if (!connectFrom) {
-      setConnectFrom(nodeId);
+  const removeNode = (id) => removeNodes(new Set([id]));
+
+  const duplicateNodes = (idsSet) => {
+    if (!idsSet.size) return;
+    const width = canvasWidth();
+    const idMap = new Map();
+    const newIds = [];
+    commit((prev) => {
+      const existing = [...prev.nodes];
+      const added = [];
+      for (const node of prev.nodes) {
+        if (!idsSet.has(node.id)) continue;
+        const newId = "box-" + crypto.randomUUID().slice(0, 8);
+        idMap.set(node.id, newId);
+        newIds.push(newId);
+        const clone = {
+          ...node,
+          id: newId,
+          title: node.title + " (cópia)",
+          scene: node.scene ? structuredClone(node.scene) : null,
+        };
+        const pos = freePosition(existing, clone, width);
+        const placed = { ...clone, ...pos };
+        existing.push(placed);
+        added.push(placed);
+      }
+      const addedEdges = prev.edges
+        .filter((e) => idMap.has(e.fromNode) && idMap.has(e.toNode))
+        .map((e) => ({
+          ...e,
+          id: "edge-" + crypto.randomUUID().slice(0, 8),
+          fromNode: idMap.get(e.fromNode),
+          toNode: idMap.get(e.toNode),
+        }));
+      return {
+        ...prev,
+        nodes: [...prev.nodes, ...added],
+        edges: [...prev.edges, ...addedEdges],
+      };
+    });
+    if (newIds.length) setSelectedIds(new Set(newIds));
+  };
+
+  const alignSelection = (mode) => {
+    if (selectedIds.size < 2) return;
+    commit((prev) => ({
+      ...prev,
+      nodes: alignNodes(prev.nodes, selectedIds, mode),
+    }));
+  };
+
+  duplicateSelectionRef.current = () => duplicateNodes(selectedIdsRef.current);
+  removeSelectionRef.current = () => removeNodes(selectedIdsRef.current);
+  nudgeSelectionRef.current = (dx, dy) => {
+    const sel = selectedIdsRef.current;
+    if (!sel.size) return;
+    commit((prev) => ({
+      ...prev,
+      nodes: moveGroup(prev.nodes, sel, dx, dy),
+    }));
+  };
+
+  const handleNodeMouseDown = (e, nodeId) => {
+    if (connectMode) {
+      e.stopPropagation();
+      setSelectedIds(new Set([nodeId]));
+      if (!connectFrom) {
+        setConnectFrom(nodeId);
+        return;
+      }
+      if (connectFrom !== nodeId) {
+        const exists = board.edges.some(
+          (edge) => edge.fromNode === connectFrom && edge.toNode === nodeId,
+        );
+        if (!exists) {
+          commit((prev) => ({
+            ...prev,
+            edges: [
+              ...prev.edges,
+              {
+                id: "edge-" + crypto.randomUUID().slice(0, 8),
+                fromNode: connectFrom,
+                toNode: nodeId,
+                label: "",
+              },
+            ],
+          }));
+        }
+      }
+      setConnectFrom(null);
+      setConnectMode(false);
       return;
     }
-    if (connectFrom !== nodeId) {
-      const exists = board.edges.some(
-        (e) => e.fromNode === connectFrom && e.toNode === nodeId,
-      );
-      if (!exists) {
-        commit((prev) => ({
-          ...prev,
-          edges: [
-            ...prev.edges,
-            {
-              id: "edge-" + crypto.randomUUID().slice(0, 8),
-              fromNode: connectFrom,
-              toNode: nodeId,
-              label: "",
-            },
-          ],
-        }));
-      }
+
+    if (e.shiftKey) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        if (!next.delete(nodeId)) next.add(nodeId);
+        return next;
+      });
+      return;
     }
-    setConnectFrom(null);
-    setConnectMode(false);
+
+    if (!selectedIds.has(nodeId)) {
+      setSelectedIds(new Set([nodeId]));
+    }
+  };
+
+  const startBoxDrag = (e, node, forceGroup = false) => {
+    if (connectMode || pointerTool === "pan" || spaceDown) return;
+    if (e.button !== 0) return;
+    if (e.target.closest("button, input, select, textarea, .box-resize-handle")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const curSel = selectedIdsRef.current;
+    const isGroup = (forceGroup || curSel.size > 1) && curSel.has(node.id);
+    if (!isGroup) {
+      setSelectedIds(new Set([node.id]));
+      interactionRef.current = {
+        kind: "drag",
+        id: node.id,
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: node.x,
+        origY: node.y,
+        zoom: zoomRef.current,
+        snapshot: boardRef.current,
+        moved: false,
+      };
+    } else {
+      interactionRef.current = {
+        kind: "group-drag",
+        startX: e.clientX,
+        startY: e.clientY,
+        zoom: zoomRef.current,
+        origNodes: boardRef.current.nodes.map((n) => ({ ...n })),
+        selectedSet: new Set(curSel),
+        snapshot: boardRef.current,
+        moved: false,
+      };
+    }
   };
 
   const removeEdge = (edgeId) => {
@@ -488,6 +983,52 @@ export default function Board({
         </div>
 
         <div className="board-controls">
+          {board.layout === "canvas" && (
+            <div className="segment" role="group" aria-label="Ferramenta do cursor">
+              <button
+                type="button"
+                aria-pressed={pointerTool === "select"}
+                title="Selecionar área e mover boxes (V)"
+                onClick={() => setPointerTool("select")}
+              >
+                <MousePointer2 size={13} />
+                Selecionar
+              </button>
+              <button
+                type="button"
+                aria-pressed={pointerTool === "pan"}
+                title="Arrastar tela / Pan (H ou segure Espaço)"
+                onClick={() => setPointerTool("pan")}
+              >
+                <Hand size={13} />
+                Mão
+              </button>
+            </div>
+          )}
+
+          <div className="zoom-group">
+            <button
+              type="button"
+              className="icon"
+              title="Desfazer (⌘Z)"
+              aria-label="Desfazer no board"
+              disabled={!undoStack.length}
+              onClick={handleUndo}
+            >
+              <Undo2 size={14} />
+            </button>
+            <button
+              type="button"
+              className="icon"
+              title="Refazer (⌘⇧Z)"
+              aria-label="Refazer no board"
+              disabled={!redoStack.length}
+              onClick={handleRedo}
+            >
+              <Redo2 size={14} />
+            </button>
+          </div>
+
           <div className="bg-picker-wrap" ref={bgMenuRef}>
             <button
               type="button"
@@ -701,6 +1242,16 @@ export default function Board({
                     : "Clique no box de origem…"
                   : "Conectar boxes"}
               </button>
+              <button
+                type="button"
+                className={"chip-btn" + (snapToGrid ? " active" : "")}
+                aria-pressed={snapToGrid}
+                title="Alinhar automaticamente à grade (20px) ao mover boxes"
+                onClick={() => setSnapToGrid((v) => !v)}
+              >
+                <Magnet size={13} />
+                Grade
+              </button>
               {needsSeparation && (
                 <button type="button" className="chip-btn" onClick={() =>
                   commit((prev) => ({ ...prev, nodes: separateBoxes(prev.nodes, canvasWidth()) }))
@@ -708,36 +1259,112 @@ export default function Board({
                   Separar blocos
                 </button>
               )}
-              <div className="zoom-group">
-                <button
-                  type="button"
-                  className="icon"
-                  title="Diminuir zoom"
-                  aria-label="Diminuir zoom"
-                  onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(2)))}
-                >
-                  <ZoomOut size={14} />
-                </button>
-                <span>{Math.round(zoom * 100)}%</span>
-                <button
-                  type="button"
-                  className="icon"
-                  title="Aumentar zoom"
-                  aria-label="Aumentar zoom"
-                  onClick={() => setZoom((z) => Math.min(1.5, +(z + 0.1).toFixed(2)))}
-                >
-                  <ZoomIn size={14} />
-                </button>
-              </div>
             </>
           )}
+          <div className="zoom-group" title="Use pinça no trackpad ou ⌘ + Scroll em qualquer parte do board">
+            <button
+              type="button"
+              className="icon"
+              title="Diminuir zoom (⌘-)"
+              aria-label="Diminuir zoom"
+              onClick={() => stepZoom(-0.15)}
+            >
+              <ZoomOut size={14} />
+            </button>
+            <button
+              type="button"
+              className="zoom-readout-btn"
+              title="Redefinir zoom para 100% (⌘0)"
+              aria-label="Redefinir zoom"
+              onClick={() => zoomAt(1)}
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              className="icon"
+              title="Aumentar zoom (⌘+)"
+              aria-label="Aumentar zoom"
+              onClick={() => stepZoom(0.15)}
+            >
+              <ZoomIn size={14} />
+            </button>
+            <button
+              type="button"
+              className="icon"
+              title="Ajustar todos os boxes na tela (Shift+1)"
+              aria-label="Ajustar zoom à tela"
+              onClick={fitToView}
+            >
+              <Maximize size={13} />
+            </button>
+          </div>
         </div>
       </div>
 
       <div
         ref={viewportRef}
-        className="board-viewport"
-        style={buildBoardBgStyle(board.background, boardBg, dark)}
+        className={
+          "board-viewport" +
+          (spaceDown || pointerTool === "pan" ? " pan-ready" : "") +
+          (panning ? " panning" : "")
+        }
+        style={buildBoardBgStyle(
+          board.background,
+          boardBg,
+          dark,
+          board.layout === "canvas" ? zoom : 1,
+        )}
+        onDoubleClick={(e) => {
+          if (board.layout !== "canvas") return;
+          if (e.target.closest(".board-box, .board-empty, button, input, select, textarea"))
+            return;
+          const vp = viewportRef.current;
+          if (!vp) return;
+          const rect = vp.getBoundingClientRect();
+          const wx = (vp.scrollLeft + (e.clientX - rect.left)) / zoomRef.current;
+          const wy = (vp.scrollTop + (e.clientY - rect.top)) / zoomRef.current;
+          addNode("markdown", { x: wx, y: wy });
+        }}
+        onMouseDown={(e) => {
+          const vp = viewportRef.current;
+          if (!vp) return;
+          const isMiddle = e.button === 1;
+          const isEmptyCanvas =
+            e.button === 0 &&
+            !e.target.closest(".board-box, .board-empty, button, input, select, textarea");
+          if (isMiddle || ((spaceDown || pointerTool === "pan") && e.button === 0 && !e.target.closest("button, input, select, textarea"))) {
+            e.preventDefault();
+            panRef.current = {
+              startX: e.clientX,
+              startY: e.clientY,
+              scrollLeft: vp.scrollLeft,
+              scrollTop: vp.scrollTop,
+            };
+            setPanning(true);
+            return;
+          }
+          if (isEmptyCanvas && board.layout === "canvas") {
+            e.preventDefault();
+            const rect = vp.getBoundingClientRect();
+            const wx = (vp.scrollLeft + (e.clientX - rect.left)) / zoomRef.current;
+            const wy = (vp.scrollTop + (e.clientY - rect.top)) / zoomRef.current;
+            marqueeRef.current = {
+              x1: wx,
+              y1: wy,
+              moved: false,
+              additive: e.shiftKey,
+              baseSelection: new Set(selectedIdsRef.current),
+            };
+            setMarquee({ x1: wx, y1: wy, x2: wx, y2: wy });
+          }
+        }}
+        onScroll={(e) =>
+          patchViewState(vaultName, file, {
+            scrollLeft: Math.round(e.currentTarget.scrollLeft),
+            scrollTop: Math.round(e.currentTarget.scrollTop),
+          })
+        }
       >
         {board.nodes.length === 0 ? (
           <div className="board-empty">
@@ -767,7 +1394,18 @@ export default function Board({
             </div>
           </div>
         ) : board.layout === "grid" ? (
-          <div className="board-bento">
+          <div
+            className="board-bento"
+            style={
+              zoom !== 1
+                ? {
+                    transform: `scale(${zoom})`,
+                    transformOrigin: "0 0",
+                    width: `${(100 / zoom).toFixed(2)}%`,
+                  }
+                : undefined
+            }
+          >
             {board.nodes.map((node) => renderBox(node, true))}
           </div>
         ) : (
@@ -833,9 +1471,125 @@ export default function Board({
                 })}
               </svg>
               {board.nodes.map((node) => renderBox(node, false))}
+              {marquee && (
+                <div
+                  className="board-marquee"
+                  style={{
+                    left: Math.min(marquee.x1, marquee.x2),
+                    top: Math.min(marquee.y1, marquee.y2),
+                    width: Math.abs(marquee.x2 - marquee.x1),
+                    height: Math.abs(marquee.y2 - marquee.y1),
+                  }}
+                />
+              )}
             </div>
           </div>
         )}
+      </div>
+
+      {/* Contextual Floating Multi-Selection Bar */}
+      {selectedIds.size >= 2 && board.layout === "canvas" && (
+        <div
+          className="board-selection-bar"
+          role="toolbar"
+          aria-label="Ações para boxes selecionados"
+        >
+          <span className="sel-count">{selectedIds.size} selecionados</span>
+          <div className="markup-sep" />
+          <button
+            type="button"
+            className="sel-btn"
+            title="Alinhar à esquerda"
+            onClick={() => alignSelection("left")}
+          >
+            <AlignStartVertical size={13} /> Esquerda
+          </button>
+          <button
+            type="button"
+            className="sel-btn"
+            title="Alinhar ao topo"
+            onClick={() => alignSelection("top")}
+          >
+            <AlignStartHorizontal size={13} /> Topo
+          </button>
+          <button
+            type="button"
+            className="sel-btn"
+            title="Alinhar em linha horizontal"
+            onClick={() => alignSelection("row")}
+          >
+            <Columns3 size={13} /> Em linha
+          </button>
+          <button
+            type="button"
+            className="sel-btn"
+            title="Organizar em grade"
+            onClick={() => alignSelection("grid")}
+          >
+            <LayoutGrid size={13} /> Grade
+          </button>
+          <div className="markup-sep" />
+          <button
+            type="button"
+            className="sel-btn"
+            title="Duplicar seleção (⌘D)"
+            onClick={() => duplicateNodes(selectedIds)}
+          >
+            <Copy size={13} /> Duplicar
+          </button>
+          <button
+            type="button"
+            className="sel-btn danger"
+            title="Excluir selecionados (Delete)"
+            onClick={() => removeNodes(selectedIds)}
+          >
+            <Trash2 size={13} /> Excluir
+          </button>
+        </div>
+      )}
+
+      {/* Floating Bottom-Right Zoom HUD */}
+      <div
+        className="board-zoom-hud"
+        role="group"
+        aria-label="Controles flutuantes de zoom"
+        title="Pinça no trackpad ou ⌘ + Scroll em qualquer parte do board"
+      >
+        <button
+          type="button"
+          className="icon"
+          aria-label="Zoom menos"
+          title="Diminuir zoom (⌘-)"
+          onClick={() => stepZoom(-0.15)}
+        >
+          <ZoomOut size={14} />
+        </button>
+        <button
+          type="button"
+          className="zoom-readout-btn"
+          title="Voltar para 100% (⌘0)"
+          onClick={() => zoomAt(1)}
+        >
+          {Math.round(zoom * 100)}%
+        </button>
+        <button
+          type="button"
+          className="icon"
+          aria-label="Zoom mais"
+          title="Aumentar zoom (⌘+)"
+          onClick={() => stepZoom(0.15)}
+        >
+          <ZoomIn size={14} />
+        </button>
+        <button
+          type="button"
+          className="icon"
+          aria-label="Enquadrar tudo"
+          title="Ajustar todos os boxes na tela"
+          onClick={fitToView}
+        >
+          <Maximize size={13} />
+        </button>
       </div>
 
       {/* Floating Bottom Dock */}
@@ -903,9 +1657,11 @@ export default function Board({
   function renderBox(node, isGrid) {
     const meta = BOX_META[node.type] || BOX_META.markdown;
     const Icon = meta.Icon;
-    const isSelected = selectedId === node.id;
+    const isSelected = selectedIds.has(node.id);
+    const isMultiSelected = selectedIds.size > 1 && isSelected;
     const isEditing = editingId === node.id;
     const isConnectSource = connectFrom === node.id;
+    const easyGrabBody = !isGrid && (isMultiSelected || zoom < 0.75);
 
     return (
       <section
@@ -913,6 +1669,8 @@ export default function Board({
         className={
           "board-box" +
           (isSelected ? " selected" : "") +
+          (isMultiSelected ? " multi-selected" : "") +
+          (easyGrabBody ? " overview-grab" : "") +
           (isConnectSource ? " connect-source" : "")
         }
         style={
@@ -926,24 +1684,16 @@ export default function Board({
                 height: node.height,
               }
         }
-        onMouseDown={() => handleNodeClick(node.id)}
+        onMouseDown={(e) => {
+          handleNodeMouseDown(e, node.id);
+          if (easyGrabBody) startBoxDrag(e, node, isMultiSelected);
+        }}
       >
         <header
           className={"board-box-head" + (isGrid ? "" : " draggable")}
           onMouseDown={(e) => {
-            if (isGrid || connectMode) return;
-            if (e.target.closest("button, input, select")) return;
-            e.preventDefault();
-            setSelectedId(node.id);
-            interactionRef.current = {
-              kind: "drag",
-              id: node.id,
-              startX: e.clientX,
-              startY: e.clientY,
-              origX: node.x,
-              origY: node.y,
-              zoom,
-            };
+            if (isGrid) return;
+            if (!e.shiftKey) startBoxDrag(e, node);
           }}
         >
           <span className="box-dot" style={{ background: meta.color }} />
@@ -1000,6 +1750,18 @@ export default function Board({
                 <ExternalLink size={13} />
               </button>
             )}
+            <button
+              type="button"
+              className="icon"
+              title="Duplicar box (⌘D)"
+              aria-label="Duplicar box"
+              onClick={(e) => {
+                e.stopPropagation();
+                duplicateNodes(new Set([node.id]));
+              }}
+            >
+              <Copy size={13} />
+            </button>
             <button
               type="button"
               className="icon danger-icon"
@@ -1251,7 +2013,9 @@ export default function Board({
                 startY: e.clientY,
                 origW: node.width,
                 origH: node.height,
-                zoom,
+                zoom: zoomRef.current,
+                snapshot: boardRef.current,
+                moved: false,
               };
             }}
           />

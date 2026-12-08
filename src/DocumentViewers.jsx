@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Code2,
   Columns2,
@@ -7,6 +7,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { vaultFileUrl } from "./Board";
+import { getViewState, patchViewState } from "./viewState";
 
 export function PdfViewer({ vault, file, boards, onPinToBoard }) {
   const [targetBoard, setTargetBoard] = useState(boards[0]?.name || "");
@@ -59,10 +60,73 @@ export function PdfViewer({ vault, file, boards, onPinToBoard }) {
   );
 }
 
-export function HtmlViewer({ body, busy, edit, file, boards, onPinToBoard }) {
-  const [viewMode, setViewMode] = useState("preview");
-  const [allowScripts, setAllowScripts] = useState(false);
+export function HtmlViewer({
+  vaultName,
+  body,
+  busy,
+  edit,
+  file,
+  boards,
+  onPinToBoard,
+}) {
+  const saved = getViewState(vaultName, file);
+  const [viewMode, setViewMode] = useState(saved?.htmlViewMode || "preview");
+  const [allowScripts, setAllowScripts] = useState(Boolean(saved?.allowScripts));
   const [targetBoard, setTargetBoard] = useState(boards[0]?.name || "");
+  const codeRef = useRef(null);
+  const iframeRef = useRef(null);
+  const iframeCleanupRef = useRef(null);
+
+  useEffect(() => {
+    const s = getViewState(vaultName, file);
+    if (codeRef.current && Number.isFinite(s?.codeScrollTop)) {
+      codeRef.current.scrollTop = s.codeScrollTop;
+    }
+  }, [vaultName, file, viewMode]);
+
+  useEffect(() => {
+    patchViewState(vaultName, file, { htmlViewMode: viewMode, allowScripts });
+  }, [vaultName, file, viewMode, allowScripts]);
+
+  useEffect(() => {
+    return () => {
+      iframeCleanupRef.current?.();
+      const patch = {};
+      if (codeRef.current) patch.codeScrollTop = Math.round(codeRef.current.scrollTop);
+      if (!allowScripts) {
+        try {
+          const y = iframeRef.current?.contentWindow?.scrollY;
+          if (Number.isFinite(y)) patch.previewScrollTop = Math.round(y);
+        } catch {
+          // opaque sandbox
+        }
+      }
+      if (Object.keys(patch).length) patchViewState(vaultName, file, patch);
+    };
+  }, [vaultName, file, allowScripts]);
+
+  const handleIframeLoad = () => {
+    iframeCleanupRef.current?.();
+    iframeCleanupRef.current = null;
+    if (allowScripts) return;
+    try {
+      const win = iframeRef.current?.contentWindow;
+      if (!win) return;
+      const s = getViewState(vaultName, file);
+      if (Number.isFinite(s?.previewScrollTop) && s.previewScrollTop > 0) {
+        win.scrollTo(0, s.previewScrollTop);
+      }
+      const onScroll = () => {
+        patchViewState(vaultName, file, {
+          previewScrollTop: Math.round(win.scrollY),
+        });
+      };
+      win.addEventListener("scroll", onScroll, { passive: true });
+      iframeCleanupRef.current = () => win.removeEventListener("scroll", onScroll);
+    } catch {
+      // ignore sandbox access restrictions
+    }
+  };
 
   return (
     <div className="doc-viewer">
@@ -131,21 +195,29 @@ export function HtmlViewer({ body, busy, edit, file, boards, onPinToBoard }) {
       <div className={"html-workspace mode-" + viewMode}>
         {(viewMode === "code" || viewMode === "split") && (
           <textarea
+            ref={codeRef}
             className="html-code-editor"
             aria-label="Editor HTML"
             readOnly={busy}
             spellCheck={false}
             value={body}
+            onScroll={(e) =>
+              patchViewState(vaultName, file, {
+                codeScrollTop: Math.round(e.currentTarget.scrollTop),
+              })
+            }
             onChange={(e) => edit(e.target.value)}
           />
         )}
         {(viewMode === "preview" || viewMode === "split") && (
           <div className="html-preview-pane">
             <iframe
+              ref={iframeRef}
               title={file}
               className="html-iframe"
-              sandbox={allowScripts ? "allow-scripts" : ""}
+              sandbox={allowScripts ? "allow-scripts" : "allow-same-origin"}
               srcDoc={body}
+              onLoad={handleIframeLoad}
             />
           </div>
         )}

@@ -1,9 +1,19 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { memo, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import DOMPurify from "dompurify";
-import { ExternalLink, GitFork, LayoutGrid, PenTool } from "lucide-react";
+import { Check, Code2, Copy, ExternalLink, GitFork, LayoutGrid, PenTool } from "lucide-react";
 import ExcalidrawPreview from "./ExcalidrawPreview";
+import { mermaidSvgCache } from "./renderCache";
+
+function vaultImageUrl(vaultId, filePath) {
+  return (
+    "solaris://vault/" +
+    encodeURIComponent(vaultId) +
+    "/" +
+    filePath.split("/").map(encodeURIComponent).join("/")
+  );
+}
 
 function slugify(text) {
   return String(text || "")
@@ -43,6 +53,84 @@ export function extractTags(markdown) {
     tags.add("#" + match[1]);
   }
   return [...tags];
+}
+
+const SPACER_TOKEN = "\u2060";
+
+function preserveExtraBlankLines(raw) {
+  const lines = String(raw || "").split(/\r?\n/);
+  const out = [];
+  let fenceChar = null;
+  let fenceLen = 0;
+  let blankRun = 0;
+
+  const flushBlanks = (hasMoreContent) => {
+    if (blankRun === 0) return;
+    if (blankRun === 1) {
+      out.push("");
+    } else {
+      out.push("");
+      if (hasMoreContent) {
+        const extra = Math.min(blankRun - 1, 12);
+        for (let i = 0; i < extra; i++) {
+          out.push(SPACER_TOKEN);
+          out.push("");
+        }
+      }
+    }
+    blankRun = 0;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (!fenceChar && fenceMatch) {
+      flushBlanks(true);
+      fenceChar = fenceMatch[1][0];
+      fenceLen = fenceMatch[1].length;
+      out.push(line);
+      continue;
+    }
+    if (fenceChar) {
+      out.push(line);
+      const closeMatch = new RegExp(`^\\s*${fenceChar}{${fenceLen},}\\s*$`).exec(line);
+      if (closeMatch) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
+      continue;
+    }
+    if (line.trim() === "") {
+      if (out.length > 0) blankRun++;
+    } else {
+      flushBlanks(true);
+      out.push(line);
+    }
+  }
+  flushBlanks(false);
+  return out.join("\n");
+}
+
+function softLineBreaks() {
+  function walk(node) {
+    if (!node.children || node.type === "code" || node.type === "inlineCode")
+      return;
+    node.children = node.children.flatMap((child) => {
+      if (child.type !== "text") {
+        walk(child);
+        return [child];
+      }
+      if (!child.value.includes("\n")) return [child];
+      const segments = child.value.split("\n");
+      const out = [];
+      for (let i = 0; i < segments.length; i++) {
+        if (segments[i]) out.push({ type: "text", value: segments[i] });
+        if (i < segments.length - 1) out.push({ type: "break" });
+      }
+      return out;
+    });
+  }
+  return walk;
 }
 
 function wikiLinks() {
@@ -86,15 +174,21 @@ function wikiLinks() {
   return walk;
 }
 
-export function Diagram({ source, dark }) {
+export const Diagram = memo(function Diagram({ source, dark }) {
   const container = useRef(null);
   const [error, setError] = useState("");
   useEffect(() => {
     let active = true;
     const target = container.current;
     if (!target) return;
-    target.replaceChildren();
     setError("");
+    const cacheKey = `${dark ? "d" : "l"}:${source}`;
+    const cached = mermaidSvgCache.get(cacheKey);
+    if (cached) {
+      target.innerHTML = cached;
+      return;
+    }
+    target.replaceChildren();
     (async () => {
       const { default: mermaid } = await import("mermaid");
       if (!active) return;
@@ -109,11 +203,14 @@ export function Diagram({ source, dark }) {
         "m" + crypto.randomUUID().replaceAll("-", ""),
         source,
       );
-      if (active)
-        target.innerHTML = DOMPurify.sanitize(svg, {
+      if (active) {
+        const clean = DOMPurify.sanitize(svg, {
           ADD_TAGS: ["foreignObject"],
           USE_PROFILES: { svg: true, svgFilters: true, html: true },
         });
+        mermaidSvgCache.set(cacheKey, clean);
+        target.innerHTML = clean;
+      }
     })().catch((e) => {
       if (active) setError(e.message);
     });
@@ -130,30 +227,26 @@ export function Diagram({ source, dark }) {
       {error && <pre role="alert">{error}</pre>}
     </figure>
   );
-}
+});
 
-export function LocalImage({ vault, name, alt }) {
-  const [src, setSrc] = useState(null);
+export const LocalImage = memo(function LocalImage({ vault, name, alt }) {
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    let active = true;
-    setSrc(null);
-    if (name)
-      window.solaris
-        .image(vault, name)
-        .then((url) => {
-          if (active) setSrc(url);
-        })
-        .catch(() => {});
-    return () => {
-      active = false;
-    };
+    setFailed(false);
   }, [vault, name]);
-  return src ? (
-    <img src={src} alt={alt || name} />
-  ) : (
-    <span>{alt || name || "Imagem indisponível"}</span>
+  if (!name || failed) {
+    return <span>{alt || name || "Imagem indisponível"}</span>;
+  }
+  return (
+    <img
+      src={vaultImageUrl(vault, name)}
+      alt={alt || name}
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+    />
   );
-}
+});
 
 function BoardEmbedCard({ vault, name, navigate }) {
   const [info, setInfo] = useState(null);
@@ -252,6 +345,150 @@ function textFromChildren(children) {
     .join("");
 }
 
+const CODE_KEYWORDS = new Set([
+  "const", "let", "var", "function", "return", "if", "else", "for", "while",
+  "async", "await", "import", "from", "export", "default", "class", "new",
+  "try", "catch", "finally", "throw", "true", "false", "null", "undefined",
+  "def", "elif", "None", "True", "False", "lambda", "with", "as", "pass",
+  "SELECT", "FROM", "WHERE", "INSERT", "INTO", "UPDATE", "DELETE", "JOIN",
+  "GROUP", "ORDER", "BY", "LIMIT", "CREATE", "TABLE", "AND", "OR", "NOT",
+  "select", "from", "where", "insert", "into", "update", "delete", "join",
+  "sudo", "npm", "npx", "git", "curl", "docker", "cd", "ls", "cp", "rm", "open",
+  "echo", "export", "type", "interface", "enum", "struct", "fn", "pub", "match",
+]);
+
+function copyToClipboard(text) {
+  if (navigator.clipboard?.writeText) {
+    return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+  }
+  return Promise.resolve(fallbackCopy(text));
+}
+
+function fallbackCopy(text) {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand("copy");
+  } finally {
+    document.body.removeChild(ta);
+  }
+}
+
+function highlightCode(source, lang) {
+  if (!source || lang === "copy" || lang === "text" || lang === "txt" || lang === "plain") {
+    return source;
+  }
+  const tokenRe =
+    /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b\d+(?:\.\d+)?\b|--?[a-zA-Z][\w-]*|\b[A-Za-z_]\w*\b)/g;
+  const parts = [];
+  let last = 0;
+  let idx = 0;
+  for (const m of source.matchAll(tokenRe)) {
+    if (m.index > last) {
+      parts.push(source.slice(last, m.index));
+    }
+    const tok = m[0];
+    let cls = "";
+    if (tok.startsWith("//") || tok.startsWith("/*") || tok.startsWith("#")) {
+      cls = "tok-comment";
+    } else if (tok.startsWith('"') || tok.startsWith("'") || tok.startsWith("`")) {
+      cls = "tok-string";
+    } else if (/^\d/.test(tok)) {
+      cls = "tok-number";
+    } else if (tok.startsWith("-")) {
+      cls = "tok-flag";
+    } else if (CODE_KEYWORDS.has(tok)) {
+      cls = "tok-keyword";
+    }
+    parts.push(cls ? <span key={idx++} className={cls}>{tok}</span> : tok);
+    last = m.index + tok.length;
+  }
+  if (last < source.length) parts.push(source.slice(last));
+  return parts;
+}
+
+const CodeBox = memo(function CodeBox({ code, language }) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
+  const lang = (language || "").toLowerCase();
+  const isCopyCard = lang === "copy" || lang === "snippet";
+  const label = isCopyCard
+    ? "Pronto para copiar"
+    : lang
+      ? lang.toUpperCase()
+      : "Código";
+
+  const handleCopy = () => {
+    copyToClipboard(code).then(() => {
+      setCopied(true);
+      clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => setCopied(false), 1800);
+    });
+  };
+
+  return (
+    <div className={"code-box" + (isCopyCard ? " copy-card" : "")}>
+      <div className="code-box-head">
+        <span className="code-box-lang">
+          <Code2 size={13} />
+          {label}
+        </span>
+        <button
+          type="button"
+          className={"code-copy-btn" + (copied ? " copied" : "")}
+          aria-label="Copiar código"
+          title="Copiar conteúdo"
+          onClick={handleCopy}
+        >
+          {copied ? <Check size={13} /> : <Copy size={13} />}
+          <span>{copied ? "Copiado!" : "Copiar"}</span>
+        </button>
+      </div>
+      <pre className="code-box-pre">
+        <code>{highlightCode(code, lang)}</code>
+      </pre>
+    </div>
+  );
+});
+
+const InlineCopyCode = memo(function InlineCopyCode({ text }) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
+  const handleCopy = (e) => {
+    e.stopPropagation();
+    copyToClipboard(text).then(() => {
+      setCopied(true);
+      clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => setCopied(false), 1500);
+    });
+  };
+
+  return (
+    <span className={"inline-copy-code" + (copied ? " copied" : "")}>
+      <code>{text}</code>
+      <button
+        type="button"
+        className="inline-copy-btn"
+        aria-label={`Copiar ${text}`}
+        title={copied ? "Copiado!" : "Copiar trecho"}
+        onClick={handleCopy}
+      >
+        {copied ? <Check size={11} /> : <Copy size={11} />}
+      </button>
+    </span>
+  );
+});
+
 const CALLOUT_LABELS = {
   NOTE: "Nota",
   TIP: "Dica",
@@ -260,7 +497,7 @@ const CALLOUT_LABELS = {
   CAUTION: "Cuidado",
 };
 
-export default function Preview({
+const Preview = memo(function Preview({
   text,
   dark,
   file,
@@ -269,12 +506,39 @@ export default function Preview({
   navigate,
   notify,
   compact = false,
+  pageLayout = "centered",
+  textAlign = "left",
+  fontOverride = "",
 }) {
+  const preparedText = preserveExtraBlankLines(text);
+  const articleStyle = {};
+  if (textAlign && textAlign !== "left") articleStyle.textAlign = textAlign;
+  if (fontOverride) {
+    articleStyle.fontFamily =
+      fontOverride === "sans-serif"
+        ? "var(--ui)"
+        : fontOverride === "monospace"
+          ? "ui-monospace, Menlo, monospace"
+          : 'Georgia, "Times New Roman", serif';
+  }
   return (
-    <article className={"prose" + (compact ? " compact" : "")}>
+    <article
+      className={
+        "prose" +
+        (compact ? " compact" : " layout-" + (pageLayout || "centered"))
+      }
+      style={articleStyle}
+    >
       <Markdown
-        remarkPlugins={[remarkGfm, wikiLinks]}
+        remarkPlugins={[remarkGfm, wikiLinks, softLineBreaks]}
         components={{
+          p({ children }) {
+            const raw = textFromChildren(children);
+            if (raw === SPACER_TOKEN) {
+              return <div className="md-spacer" aria-hidden="true" />;
+            }
+            return <p>{children}</p>;
+          },
           h1({ children }) {
             return <h1 id={"h-" + slugify(textFromChildren(children))}>{children}</h1>;
           },
@@ -300,14 +564,20 @@ export default function Preview({
           },
           pre({ children }) {
             const child = React.Children.toArray(children)[0];
-            return child?.props?.className === "language-mermaid" ? (
-              <Diagram
-                source={String(child.props.children).trimEnd()}
-                dark={dark}
-              />
-            ) : (
-              <pre>{children}</pre>
-            );
+            const className = child?.props?.className || "";
+            const rawCode = String(child?.props?.children ?? "").replace(/\n$/, "");
+            if (className === "language-mermaid") {
+              return <Diagram source={rawCode} dark={dark} />;
+            }
+            const langMatch = /language-([^\s]+)/.exec(className);
+            return <CodeBox code={rawCode} language={langMatch?.[1] || ""} />;
+          },
+          code({ className, children }) {
+            if (className && className.startsWith("language-")) {
+              return <code className={className}>{children}</code>;
+            }
+            const raw = textFromChildren(children);
+            return <InlineCopyCode text={raw} />;
           },
           img({ src, alt }) {
             const resolved = resolveLink(src, file, entries);
@@ -367,8 +637,9 @@ export default function Preview({
           },
         }}
       >
-        {text}
+        {preparedText}
       </Markdown>
     </article>
   );
-}
+});
+export default Preview;

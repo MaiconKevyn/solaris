@@ -76,10 +76,34 @@ try {
   });
   await page.getByRole("button", { name: "Ler", exact: true }).click();
   await page.getByRole("heading", { name: "Texto salvo" }).waitFor();
+
+  // Markdown /code slash command -> paste box -> highlighted CodeBox with Copy button + inline ``code`` + line breaks + full width
+  await page.getByRole("button", { name: "Dividido", exact: true }).click();
+  await editor.click();
+  await editor.press("Meta+ArrowDown");
+  await editor.type("\n\nLinha um\nLinha dois\n\n\n``atalho rapido``\n\n/code");
+  await page.locator(".slash-menu").waitFor();
+  await editor.press("Enter");
+  await page
+    .getByRole("textbox", { name: "Conteúdo do bloco de código" })
+    .fill('echo "Solaris Ready"');
+  await page.getByRole("button", { name: "Inserir bloco", exact: true }).click();
+  await page.locator(".code-box").waitFor();
+  await page.locator(".inline-copy-code").first().waitFor();
+  await page.locator(".prose br").first().waitFor({ state: "attached" });
+  await page.locator(".prose .md-spacer").first().waitFor();
+  await page.getByRole("button", { name: "Formato da página", exact: true }).click();
+  await page.getByRole("button", { name: "Tela cheia", exact: true }).click();
+  await page.locator(".prose.layout-full").waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Copiar código", exact: true }).click();
+  await page.getByText("Copiado!", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Ler", exact: true }).click();
+
   await eventually(async () =>
     assert.match(
       await readFile(path.join(vault, "Teste local.md"), "utf8"),
-      /Olá, Solaris/,
+      /echo "Solaris Ready"/,
     ),
   );
   await writeFile(path.join(vault, "Teste local.md"), "Alteração externa");
@@ -163,7 +187,69 @@ try {
   await page.getByRole("button", { name: "Listrado", exact: true }).click();
   await page.getByRole("button", { name: "Azul Blueprint", exact: true }).click();
   await page.keyboard.press("Escape");
+
+  // Zoom from anywhere on the board (pinch/ctrl+wheel over a box + reset + HUD in Grade Bento)
+  await boxes.nth(0).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(
+      new WheelEvent("wheel", {
+        deltaY: -45,
+        ctrlKey: true,
+        clientX: r.left + r.width / 2,
+        clientY: r.top + r.height / 2,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await eventually(async () => {
+    const txt = await page.getByRole("button", { name: "Redefinir zoom", exact: true }).textContent();
+    const pct = parseInt(txt || "0", 10);
+    assert.ok(pct > 110, `Expected board zoom > 110%, got ${txt}`);
+  });
+  await page.getByRole("button", { name: "Redefinir zoom", exact: true }).click();
+  await eventually(async () => {
+    assert.equal(
+      await page.getByRole("button", { name: "Redefinir zoom", exact: true }).textContent(),
+      "100%",
+    );
+  });
+
+  // Marquee area selection + group drag + duplicate + undo on board
+  const vpBox = await page.locator(".board-viewport").boundingBox();
+  const b0Before = await boxes.nth(0).boundingBox();
+  const b1Before = await boxes.nth(1).boundingBox();
+  await page.mouse.move(vpBox.x + 8, vpBox.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(
+    Math.min(vpBox.x + vpBox.width - 10, b1Before.x + b1Before.width + 10),
+    Math.min(vpBox.y + vpBox.height - 10, Math.max(b0Before.y + b0Before.height, b1Before.y + b1Before.height) + 10),
+    { steps: 8 },
+  );
+  await page.mouse.up();
+  await page.locator(".board-selection-bar").getByText("2 selecionados").waitFor();
+  // Drag the group together by grabbing the body of the first selected box
+  await page.mouse.move(b0Before.x + b0Before.width / 2, b0Before.y + 80);
+  await page.mouse.down();
+  await page.mouse.move(b0Before.x + b0Before.width / 2 + 40, b0Before.y + 115, { steps: 6 });
+  await page.mouse.up();
+  await eventually(async () => {
+    const b0After = await boxes.nth(0).boundingBox();
+    const b1After = await boxes.nth(1).boundingBox();
+    assert.ok(b0After.x > b0Before.x + 20, `Expected box 0 moved right`);
+    assert.ok(b1After.x > b1Before.x + 20, `Expected box 1 moved right with group`);
+    assert.ok(b0After.y > b0Before.y + 15, `Expected box 0 moved down`);
+    assert.ok(b1After.y > b1Before.y + 15, `Expected box 1 moved down with group`);
+  });
+  // Duplicate selection -> 4 boxes, then Undo -> back to 2 boxes
+  await page.locator(".board-selection-bar").getByRole("button", { name: "Duplicar" }).click();
+  await eventually(async () => assert.equal(await boxes.count(), 4));
+  await page.getByRole("button", { name: "Desfazer no board", exact: true }).click();
+  await eventually(async () => assert.equal(await boxes.count(), 2));
+  await page.keyboard.press("Escape");
+
   await page.getByRole("button", { name: "Grade Bento", exact: true }).click();
+  await page.locator(".board-zoom-hud").waitFor();
   const boardFile = path.join(vault, "Quadro.sboard");
   await eventually(async () => {
     const parsed = JSON.parse(await readFile(boardFile, "utf8"));
@@ -217,6 +303,28 @@ try {
   await page.getByRole("button", { name: "Apenas leitura", exact: true }).click();
   assert.equal(await page.locator(".pdf-markup-bar").count(), 0);
   assert.equal(await pdfSvg.locator("path").count(), 2);
+
+  // PDF reading state persistence across tab switches: zoom + scroll + edit mode
+  await page.getByRole("button", { name: "Editar PDF", exact: true }).click();
+  await page.getByRole("button", { name: "Aumentar zoom do PDF", exact: true }).click();
+  await page.getByRole("button", { name: "Aumentar zoom do PDF", exact: true }).click();
+  await page.getByText("130%", { exact: true }).waitFor();
+  await page.locator(".pdf-canvas-viewer").evaluate((el) => {
+    el.scrollTop = 240;
+    el.dispatchEvent(new Event("scroll"));
+  });
+  await page.getByRole("tab", { name: "Primeiros passos", exact: true }).click();
+  await page.getByRole("tab", { name: "Primeiros passos.pdf", exact: true }).click();
+  await page.locator("canvas.pdf-page-canvas").first().waitFor();
+  await page.getByText("130%", { exact: true }).waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "Editar PDF", exact: true }).getAttribute("aria-pressed"),
+    "true",
+  );
+  await eventually(async () => {
+    const top = await page.locator(".pdf-canvas-viewer").evaluate((el) => el.scrollTop);
+    assert.ok(top >= 180, `Expected restored PDF scrollTop >= 180, got ${top}`);
+  });
 
   // HTML creation & preview
   await page.getByRole("button", { name: "Novo HTML", exact: true }).click();
@@ -313,6 +421,18 @@ try {
     .getByText("Última edição antes de fechar", { exact: true })
     .waitFor();
   assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+  // Verify PDF zoom, scroll, and edit mode survive full app restart
+  await page.getByRole("button", { name: "Primeiros passos.pdf", exact: true }).click();
+  await page.locator("canvas.pdf-page-canvas").first().waitFor();
+  await page.getByText("130%", { exact: true }).waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "Editar PDF", exact: true }).getAttribute("aria-pressed"),
+    "true",
+  );
+  await eventually(async () => {
+    const top = await page.locator(".pdf-canvas-viewer").evaluate((el) => el.scrollTop);
+    assert.ok(top >= 180, `Expected PDF scrollTop >= 180 after restart, got ${top}`);
+  });
   const existing = path.join(profile, "Cofre existente");
   await mkdir(path.join(existing, ".obsidian"), { recursive: true });
   await writeFile(path.join(existing, ".obsidian", "app.json"), "{}");

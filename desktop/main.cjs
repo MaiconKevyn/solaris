@@ -301,14 +301,14 @@ else
             const mime =
               MIME_TYPES[path.extname(file).toLowerCase()] ||
               "application/octet-stream";
-            const data = await fs.readFile(file);
-            return new Response(data, {
-              status: 200,
-              headers: {
-                "Content-Type": mime,
-                "Cache-Control": "no-store",
-                "X-Content-Type-Options": "nosniff",
-              },
+            const upstream = await net.fetch(pathToFileURL(file).href);
+            const headers = new Headers(upstream.headers);
+            headers.set("Content-Type", mime);
+            headers.set("Cache-Control", "private, max-age=60");
+            headers.set("X-Content-Type-Options", "nosniff");
+            return new Response(upstream.body, {
+              status: upstream.status,
+              headers,
             });
           } catch {
             return new Response(null, { status: 404 });

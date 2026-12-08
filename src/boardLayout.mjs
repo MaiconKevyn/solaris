@@ -76,3 +76,108 @@ export function limitGesture(node, others, wanted, resizing) {
   }
   return { ...node, x, y, width, height };
 }
+
+export function nodesInRect(nodes, rect) {
+  const rx = Math.min(rect.x1, rect.x2);
+  const ry = Math.min(rect.y1, rect.y2);
+  const rw = Math.abs(rect.x2 - rect.x1);
+  const rh = Math.abs(rect.y2 - rect.y1);
+  return nodes
+    .filter((n) =>
+      intervalsOverlap(n.x, n.width, rx, rw) &&
+      intervalsOverlap(n.y, n.height, ry, rh),
+    )
+    .map((n) => n.id);
+}
+
+// Move a selected group as a rigid body while respecting board margins and unselected obstacles.
+export function moveGroup(origNodes, selectedSet, rawDx, rawDy, snap = 0) {
+  const moving = origNodes.filter((n) => selectedSet.has(n.id));
+  if (!moving.length) return origNodes;
+  const fixed = origNodes.filter((n) => !selectedSet.has(n.id));
+
+  const minX = Math.min(...moving.map((n) => n.x));
+  const minY = Math.min(...moving.map((n) => n.y));
+  let dx = Math.round(rawDx);
+  let dy = Math.round(rawDy);
+
+  if (snap > 0) {
+    dx = Math.round((minX + dx) / snap) * snap - minX;
+    dy = Math.round((minY + dy) / snap) * snap - minY;
+  }
+
+  dx = Math.max(12 - minX, dx);
+  dy = Math.max(12 - minY, dy);
+
+  for (const node of moving) {
+    for (const other of fixed) {
+      if (!intervalsOverlap(node.y, node.height, other.y, other.height)) continue;
+      if (dx > 0 && node.x + node.width <= other.x) {
+        dx = Math.min(dx, other.x - (node.x + node.width));
+      } else if (dx < 0 && other.x + other.width <= node.x) {
+        dx = Math.max(dx, other.x + other.width - node.x);
+      }
+    }
+  }
+
+  for (const node of moving) {
+    const nx = node.x + dx;
+    for (const other of fixed) {
+      if (!intervalsOverlap(nx, node.width, other.x, other.width)) continue;
+      if (dy > 0 && node.y + node.height <= other.y) {
+        dy = Math.min(dy, other.y - (node.y + node.height));
+      } else if (dy < 0 && other.y + other.height <= node.y) {
+        dy = Math.max(dy, other.y + other.height - node.y);
+      }
+    }
+  }
+
+  return origNodes.map((n) =>
+    selectedSet.has(n.id) ? { ...n, x: n.x + dx, y: n.y + dy } : n,
+  );
+}
+
+// Arrange selected nodes cleanly: "left" | "top" | "row" | "grid".
+export function alignNodes(nodes, selectedSet, mode) {
+  const picked = nodes.filter((n) => selectedSet.has(n.id));
+  if (picked.length < 2) return nodes;
+  const minX = Math.min(...picked.map((n) => n.x));
+  const minY = Math.min(...picked.map((n) => n.y));
+  const updated = new Map();
+
+  if (mode === "left") {
+    const byY = [...picked].sort((a, b) => a.y - b.y || a.x - b.x);
+    let cursorY = minY;
+    for (const n of byY) {
+      const y = Math.max(n.y, cursorY);
+      updated.set(n.id, { ...n, x: minX, y });
+      cursorY = y + n.height + gap;
+    }
+  } else if (mode === "top" || mode === "row") {
+    const byX = [...picked].sort((a, b) => a.x - b.x || a.y - b.y);
+    let cursorX = minX;
+    for (const n of byX) {
+      const x = mode === "row" ? cursorX : Math.max(n.x, cursorX);
+      updated.set(n.id, { ...n, x, y: minY });
+      cursorX = x + n.width + gap;
+    }
+  } else if (mode === "grid") {
+    const byPos = [...picked].sort((a, b) => a.y - b.y || a.x - b.x);
+    const cols = Math.max(2, Math.ceil(Math.sqrt(byPos.length)));
+    let curX = minX;
+    let curY = minY;
+    let rowMaxH = 0;
+    byPos.forEach((n, idx) => {
+      if (idx > 0 && idx % cols === 0) {
+        curX = minX;
+        curY += rowMaxH + gap;
+        rowMaxH = 0;
+      }
+      updated.set(n.id, { ...n, x: curX, y: curY });
+      curX += n.width + gap;
+      rowMaxH = Math.max(rowMaxH, n.height);
+    });
+  }
+
+  return nodes.map((n) => updated.get(n.id) || n);
+}

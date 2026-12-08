@@ -1,6 +1,17 @@
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  lazy,
+  Suspense,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createRoot } from "react-dom/client";
 import {
+  AlignCenter,
+  AlignJustify,
+  AlignLeft,
   ArrowLeft,
   ArrowRight,
   BookOpen,
@@ -25,6 +36,8 @@ import {
   Link2,
   ListTree,
   Lock,
+  Maximize2,
+  Minimize2,
   MoreHorizontal,
   PanelLeft,
   Paperclip,
@@ -34,6 +47,7 @@ import {
   RotateCw,
   Search,
   Settings2,
+  SlidersHorizontal,
   Star,
   Sun,
   Trash2,
@@ -49,6 +63,15 @@ import ContextMenu from "./ContextMenu";
 import CommandPalette from "./CommandPalette";
 import { buildExportHtml } from "./exporter";
 import { documentSession } from "./document";
+import {
+  deleteViewState,
+  flushViewState,
+  getViewState,
+  patchViewState,
+  renameViewState,
+} from "./viewState";
+import { invalidatePdfCache } from "./pdfCache";
+import { docReadCache } from "./renderCache";
 import "./style.css";
 
 window.EXCALIDRAW_ASSET_PATH = "solaris://app/";
@@ -196,7 +219,11 @@ function App() {
     [openTabs, setOpenTabs] = useState([]),
     [body, setBody] = useState(""),
     [mode, setMode] = useState("read"),
-    [pdfEditMode, setPdfEditMode] = useState(false);
+    [pdfEditMode, setPdfEditMode] = useState(false),
+    [mdLayout, setMdLayout] = useState("centered"),
+    [mdAlign, setMdAlign] = useState("left"),
+    [mdFont, setMdFont] = useState(""),
+    [formatMenuOpen, setFormatMenuOpen] = useState(false);
   const [history, setHistory] = useState([]),
     [historyIndex, setHistoryIndex] = useState(-1);
   const [bookmarks, setBookmarks] = useState([]);
@@ -218,7 +245,12 @@ function App() {
     [name, setName] = useState(""),
     [folder, setFolder] = useState(""),
     [manageTarget, setManageTarget] = useState(null),
-    [exportFormat, setExportFormat] = useState("pdf");
+    [exportFormat, setExportFormat] = useState("pdf"),
+    [codeLang, setCodeLang] = useState("sh"),
+    [codeDraft, setCodeDraft] = useState(""),
+    [codeRange, setCodeRange] = useState(null),
+    [slashMenu, setSlashMenu] = useState(null),
+    [slashIndex, setSlashIndex] = useState(0);
   const [formError, setFormError] = useState(""),
     [busy, setBusy] = useState(false);
   const [prefs, setPrefs] = useState(initialPrefs),
@@ -234,6 +266,7 @@ function App() {
     editorRef = useRef(null),
     titleRef = useRef(null),
     proseWrapRef = useRef(null),
+    formatMenuRef = useRef(null),
     session = useRef(null);
 
   if (!session.current)
@@ -280,11 +313,47 @@ function App() {
   }
 
   function load(next, editMode = false, recordHistory = true) {
+    // Save active Markdown scroll position right before leaving current file
+    if (scope.current?.name && file?.name) {
+      const patch = {};
+      if (proseWrapRef.current) {
+        patch.previewScrollTop = Math.round(proseWrapRef.current.scrollTop);
+      }
+      if (editorRef.current) {
+        patch.editorScrollTop = Math.round(editorRef.current.scrollTop);
+        patch.cursorPos = editorRef.current.selectionStart ?? 0;
+      }
+      if (Object.keys(patch).length) {
+        patchViewState(scope.current.name, file.name, patch);
+      }
+    }
+    // Cache flushed current doc in RAM for 0ms return on tab switch
+    const prevDoc = draft.current();
+    if (scope.current?.id && prevDoc?.name && prevDoc.content !== null) {
+      docReadCache.set(`${scope.current.id}::${prevDoc.name}`, {
+        doc: { ...prevDoc },
+        ts: Date.now(),
+      });
+    }
     draft.open(next);
     setFile(next && { ...next, viewId: crypto.randomUUID() });
     setBody(next?.content ?? "");
-    setMode(editMode ? "edit" : "read");
-    setPdfEditMode(false);
+    const savedView =
+      scope.current?.name && next?.name
+        ? getViewState(scope.current.name, next.name)
+        : null;
+    if (editMode) {
+      setMode("edit");
+    } else if (savedView?.mdMode === "split") {
+      setMode("split");
+    } else {
+      setMode("read");
+    }
+    setPdfEditMode(Boolean(savedView?.pdfEditMode));
+    setMdLayout(savedView?.mdLayout || "centered");
+    setMdAlign(savedView?.mdAlign || "left");
+    setMdFont(savedView?.mdFont || "");
+    setFormatMenuOpen(false);
     setStatus("Salvo no Mac");
     if (next?.name) {
       setSelectedFolder(null);
@@ -304,8 +373,15 @@ function App() {
   }
 
   async function openFile(fileName, editMode = false, recordHistory = true) {
-    const next = await api.read(scope.current.id, fileName);
-    load(next, editMode, recordHistory);
+    const cacheKey = `${scope.current.id}::${fileName}`;
+    const cached = docReadCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 8000) {
+      load(cached.doc, editMode, recordHistory);
+    } else {
+      const next = await api.read(scope.current.id, fileName);
+      docReadCache.set(cacheKey, { doc: next, ts: Date.now() });
+      load(next, editMode, recordHistory);
+    }
     collapse(
       (old) => new Set([...old].filter((dir) => !fileName.startsWith(dir + "/"))),
     );
@@ -320,6 +396,8 @@ function App() {
   }
 
   async function openVault(next) {
+    invalidatePdfCache();
+    docReadCache.clear();
     scope.current = next;
     setVault(next);
     setEntries([]);
@@ -346,6 +424,15 @@ function App() {
 
   useEffect(() => {
     run(async () => openVault(await api.current()));
+    // Warm up PDF.js chunk in idle time so the very first PDF opens instantaneously
+    const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 600));
+    const handle = idle(() => {
+      import("./PdfAnnotator").catch(() => {});
+    });
+    return () => {
+      if (window.cancelIdleCallback) window.cancelIdleCallback(handle);
+      else clearTimeout(handle);
+    };
   }, []);
 
   useEffect(() => {
@@ -360,6 +447,58 @@ function App() {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     document.documentElement.dataset.preset = prefs.preset || "paper";
   }, [prefs, dark]);
+
+  useEffect(() => {
+    if (!formatMenuOpen) return;
+    const onDown = (e) => {
+      if (formatMenuRef.current && !formatMenuRef.current.contains(e.target)) {
+        setFormatMenuOpen(false);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") setFormatMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onDown, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [formatMenuOpen]);
+
+  function updateMdFormat(patch) {
+    if (patch.mdLayout !== undefined) setMdLayout(patch.mdLayout);
+    if (patch.mdAlign !== undefined) setMdAlign(patch.mdAlign);
+    if (patch.mdFont !== undefined) setMdFont(patch.mdFont);
+    if (vault?.name && file?.name) {
+      patchViewState(vault.name, file.name, patch);
+    }
+  }
+
+  // Restore saved Markdown scroll & cursor position when opening or switching mode
+  useEffect(() => {
+    if (!vault?.name || !file?.name || inferKind(entries, file.name) !== "note")
+      return;
+    const saved = getViewState(vault.name, file.name);
+    if (!saved) return;
+    const raf = requestAnimationFrame(() => {
+      if (proseWrapRef.current && Number.isFinite(saved.previewScrollTop)) {
+        proseWrapRef.current.scrollTop = saved.previewScrollTop;
+      }
+      if (editorRef.current && Number.isFinite(saved.editorScrollTop)) {
+        editorRef.current.scrollTop = saved.editorScrollTop;
+      }
+      if (
+        editorRef.current &&
+        mode === "edit" &&
+        Number.isFinite(saved.cursorPos)
+      ) {
+        const pos = Math.min(saved.cursorPos, editorRef.current.value.length);
+        editorRef.current.setSelectionRange(pos, pos);
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [vault?.name, file?.viewId, mode]);
 
   // Refresh real backlinks whenever active file or inspector changes
   useEffect(() => {
@@ -495,6 +634,11 @@ function App() {
       if (vault) saveBookmarks(vault.name, next);
       return next;
     });
+    if (vault) {
+      renameViewState(vault.name, oldPath, targetPath);
+      invalidatePdfCache(vault.id, oldPath);
+      docReadCache.clearPrefix(`${vault.id}::`);
+    }
     const active = draft.current();
     if (active && remap(active.name) !== active.name) {
       const nextName = remap(active.name);
@@ -544,6 +688,11 @@ function App() {
         if (vault) saveBookmarks(vault.name, next);
         return next;
       });
+      if (vault) {
+        deleteViewState(vault.name, targetName);
+        invalidatePdfCache(vault.id, targetName);
+        docReadCache.clearPrefix(`${vault.id}::`);
+      }
       if (file?.name === targetName || file?.name?.startsWith(prefix)) {
         if (remainingTabs.length) {
           await openFile(remainingTabs[remainingTabs.length - 1], false, false);
@@ -664,6 +813,7 @@ function App() {
         JSON.stringify(parsed, null, 2),
         doc.revision,
       );
+      docReadCache.delete(`${vault.id}::${boardPath}`);
       await openFile(boardPath);
       notify(`"${nodeSpec.title}" fixado no quadro ${boardPath}.`);
     });
@@ -698,17 +848,30 @@ function App() {
 
   function refresh() {
     run(async () => {
+      docReadCache.clearPrefix(`${vault.id}::`);
       const [files] = await Promise.all([
         api.list(vault.id),
         loadSnippets(vault.id),
       ]);
-      setEntries(files);
+      setEntries((prev) => {
+        if (
+          prev.length === files.length &&
+          prev.every((p, i) => p.name === files[i].name && p.kind === files[i].kind)
+        ) {
+          return prev;
+        }
+        return files;
+      });
       setOpenTabs((tabs) =>
         tabs.filter((t) => files.some((entry) => entry.name === t)),
       );
       const active = draft.current();
       if (active && files.some((entry) => entry.name === active.name)) {
         const next = await api.read(vault.id, active.name);
+        docReadCache.set(`${vault.id}::${active.name}`, {
+          doc: next,
+          ts: Date.now(),
+        });
         if (next.revision !== active.revision)
           load(next, mode === "edit", false);
       } else if (active) {
@@ -932,28 +1095,81 @@ function App() {
     if (!lock.current) {
       draft.change(text);
       setBody(text);
+      if (scope.current?.id && file?.name) {
+        docReadCache.delete(`${scope.current.id}::${file.name}`);
+      }
     }
   }
 
-  function insertMarkdownSnippet(snippet) {
+  function insertMarkdownSnippet(snippet, range = null) {
     const el = editorRef.current;
-    if (!el) {
+    if (!el && !range) {
       edit(body + "\n" + snippet);
       return;
     }
-    const start = el.selectionStart ?? body.length;
-    const end = el.selectionEnd ?? body.length;
+    const start = range ? range.start : (el?.selectionStart ?? body.length);
+    const end = range ? range.end : (el?.selectionEnd ?? body.length);
     const next = body.slice(0, start) + snippet + body.slice(end);
     edit(next);
+    setSlashMenu(null);
     requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(start + snippet.length, start + snippet.length);
+      if (!editorRef.current) return;
+      editorRef.current.focus();
+      const caret = start + snippet.length;
+      editorRef.current.setSelectionRange(caret, caret);
     });
+  }
+
+  function openCodeBoxModal(defaultLang = "sh", range = null) {
+    const el = editorRef.current;
+    const targetRange = range || {
+      start: el?.selectionStart ?? body.length,
+      end: el?.selectionEnd ?? body.length,
+    };
+    const selectedText =
+      !range && targetRange.end > targetRange.start
+        ? body.slice(targetRange.start, targetRange.end)
+        : "";
+    setCodeLang(defaultLang);
+    setCodeDraft(selectedText);
+    setCodeRange(targetRange);
+    setSlashMenu(null);
+    setModal("codebox");
+  }
+
+  function submitCodeBox(e) {
+    if (e) e.preventDefault();
+    const cleaned = codeDraft.replace(/\n$/, "");
+    const fence = cleaned.includes("```") ? "````" : "```";
+    const langTag = codeLang === "plain" ? "" : codeLang;
+    const prefix =
+      codeRange && codeRange.start > 0 && body[codeRange.start - 1] !== "\n"
+        ? "\n"
+        : "";
+    const block = `${prefix}${fence}${langTag}\n${cleaned}\n${fence}\n`;
+    insertMarkdownSnippet(block, codeRange);
+    setModal("");
+    setCodeDraft("");
+    setCodeRange(null);
+  }
+
+  function detectSlashTrigger(value, caret) {
+    const before = value.slice(0, caret);
+    const match = /(?:^|\s)\/([a-zA-Z]*)$/.exec(before);
+    if (!match) {
+      setSlashMenu(null);
+      return;
+    }
+    const queryText = match[1];
+    const start = caret - queryText.length - 1;
+    setSlashMenu({ start, end: caret, query: queryText });
+    setSlashIndex(0);
   }
 
   const commands = useRef(null);
   commands.current = (cmd) => {
     if (cmd === "close") {
+      flushViewState();
       run(() => api.closeReady());
       return;
     }
@@ -981,16 +1197,27 @@ function App() {
   };
   useEffect(() => api.onCommand((cmd) => commands.current(cmd)), []);
   useEffect(() => {
-    const refreshOnFocus = () => commands.current("refresh");
+    let lastFocusRefresh = 0;
+    const refreshOnFocus = () => {
+      const now = Date.now();
+      if (now - lastFocusRefresh < 3000) return;
+      lastFocusRefresh = now;
+      commands.current("refresh");
+    };
     window.addEventListener("focus", refreshOnFocus);
     return () => window.removeEventListener("focus", refreshOnFocus);
   }, []);
 
   const kind = inferKind(entries, file?.name);
-  const visible = entries.filter((e) =>
-    query.trim() && searchMode === "name"
-      ? e.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
-      : ![...collapsed].some((dir) => e.name.startsWith(dir + "/")),
+  const deferredBody = useDeferredValue(body);
+  const visible = useMemo(
+    () =>
+      entries.filter((e) =>
+        query.trim() && searchMode === "name"
+          ? e.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+          : ![...collapsed].some((dir) => e.name.startsWith(dir + "/")),
+      ),
+    [entries, query, searchMode, collapsed],
   );
   const validBookmarks = useMemo(
     () => bookmarks.filter((b) => entries.some((e) => e.name === b)),
@@ -1004,13 +1231,109 @@ function App() {
     () => entries.find((e) => e.kind === "drawing")?.name || "Mapa.excalidraw",
     [entries],
   );
+  const slashCommands = useMemo(
+    () => [
+      {
+        id: "code",
+        cmd: "/code",
+        label: "Bloco de código (com botão copiar)",
+        keywords: "codigo snippet bash js python sql",
+        run: (range) => openCodeBoxModal("sh", range),
+      },
+      {
+        id: "copy",
+        cmd: "/copy",
+        label: "Box pronta para copiar (destacada)",
+        keywords: "copiar texto prompt template box",
+        run: (range) => openCodeBoxModal("copy", range),
+      },
+      {
+        id: "inline",
+        cmd: "/inline",
+        label: "Trecho copiável (``texto aqui``)",
+        keywords: "crase backtick inline copiar",
+        run: (range) => insertMarkdownSnippet("``texto aqui``", range),
+      },
+      {
+        id: "callout",
+        cmd: "/callout",
+        label: "Callout de destaque",
+        keywords: "dica nota aviso tip",
+        run: (range) =>
+          insertMarkdownSnippet("> [!TIP]\n> Escreva sua dica aqui.\n", range),
+      },
+      {
+        id: "checklist",
+        cmd: "/checklist",
+        label: "Lista de tarefas",
+        keywords: "todo checkbox tarefa",
+        run: (range) => insertMarkdownSnippet("- [ ] Tarefa\n", range),
+      },
+      {
+        id: "mermaid",
+        cmd: "/mermaid",
+        label: "Diagrama Mermaid",
+        keywords: "fluxo diagrama grafico",
+        run: (range) =>
+          insertMarkdownSnippet(
+            "```mermaid\nflowchart LR\n  A[Ideia] --> B[Nota]\n```\n",
+            range,
+          ),
+      },
+      {
+        id: "tabela",
+        cmd: "/tabela",
+        label: "Tabela Markdown",
+        keywords: "table colunas linhas",
+        run: (range) =>
+          insertMarkdownSnippet(
+            "| Coluna 1 | Coluna 2 |\n| --- | --- |\n| Valor 1 | Valor 2 |\n",
+            range,
+          ),
+      },
+      {
+        id: "excalidraw",
+        cmd: "/excalidraw",
+        label: "Incorporar desenho Excalidraw",
+        keywords: "desenho embed diagrama",
+        run: (range) => insertMarkdownSnippet(`![[${firstDrawing}]]\n`, range),
+      },
+      {
+        id: "largura",
+        cmd: "/largura",
+        label:
+          mdLayout === "full"
+            ? "Centralizar largura da página"
+            : "Expandir página para largura total",
+        keywords: "full width centralizado espaco pagina layout",
+        run: (range) => {
+          insertMarkdownSnippet("", range);
+          updateMdFormat({
+            mdLayout: mdLayout === "full" ? "centered" : "full",
+          });
+        },
+      },
+    ],
+    [body, firstDrawing, mdLayout],
+  );
+  const filteredSlashCommands = useMemo(() => {
+    if (!slashMenu) return [];
+    const q = slashMenu.query.toLocaleLowerCase();
+    return slashCommands.filter(
+      (item) =>
+        !q ||
+        item.id.includes(q) ||
+        item.label.toLocaleLowerCase().includes(q) ||
+        item.keywords.includes(q),
+    );
+  }, [slashMenu, slashCommands]);
   const outline = useMemo(
-    () => (kind === "note" ? extractOutline(body) : []),
-    [kind, body],
+    () => (kind === "note" ? extractOutline(deferredBody) : []),
+    [kind, deferredBody],
   );
   const tags = useMemo(
-    () => (kind === "note" ? extractTags(body) : []),
-    [kind, body],
+    () => (kind === "note" ? extractTags(deferredBody) : []),
+    [kind, deferredBody],
   );
   const activeSnippetsCss = useMemo(
     () =>
@@ -1020,7 +1343,10 @@ function App() {
         .join("\n"),
     [snippets, prefs.enabledSnippets],
   );
-  const wordCount = body.trim() ? body.trim().split(/\s+/).length : 0;
+  const wordCount = useMemo(
+    () => (deferredBody.trim() ? deferredBody.trim().split(/\s+/).length : 0),
+    [deferredBody],
+  );
   const canExport =
     file && ["note", "board", "drawing", "html"].includes(kind);
 
@@ -1101,6 +1427,20 @@ function App() {
               label: "Modo Edição (Markdown)",
               icon: Pencil,
               run: () => setMode("edit"),
+            },
+            {
+              id: "layout-full",
+              label: "Formato da página: Largura total (100%)",
+              keywords: "full width expandir espaco",
+              icon: Maximize2,
+              run: () => updateMdFormat({ mdLayout: "full" }),
+            },
+            {
+              id: "layout-centered",
+              label: "Formato da página: Centralizado",
+              keywords: "centralizado coluna leitura",
+              icon: Minimize2,
+              run: () => updateMdFormat({ mdLayout: "centered" }),
             },
           ]
         : []),
@@ -1614,7 +1954,14 @@ function App() {
                       aria-label="Apenas leitura"
                       title="Apenas leitura"
                       aria-pressed={!pdfEditMode}
-                      onClick={() => setPdfEditMode(false)}
+                      onClick={() => {
+                        setPdfEditMode(false);
+                        if (vault?.name && file?.name) {
+                          patchViewState(vault.name, file.name, {
+                            pdfEditMode: false,
+                          });
+                        }
+                      }}
                     >
                       <Lock size={14} />
                     </button>
@@ -1624,29 +1971,156 @@ function App() {
                       aria-label="Editar PDF"
                       title="Editar anotações do PDF"
                       aria-pressed={pdfEditMode}
-                      onClick={() => setPdfEditMode(true)}
+                      onClick={() => {
+                        setPdfEditMode(true);
+                        if (vault?.name && file?.name) {
+                          patchViewState(vault.name, file.name, {
+                            pdfEditMode: true,
+                          });
+                        }
+                      }}
                     >
                       <Pencil size={14} />
                     </button>
                   </div>
                 )}
                 {kind === "note" && (
-                  <div className="segment">
-                    {[
-                      ["read", BookOpen, "Ler"],
-                      ["split", Columns2, "Dividido"],
-                      ["edit", Pencil, "Editar"],
-                    ].map(([key, Icon, label]) => (
+                  <>
+                    <div className="format-picker-wrap" ref={formatMenuRef}>
                       <button
-                        key={key}
-                        aria-pressed={mode === key}
-                        onClick={() => setMode(key)}
+                        type="button"
+                        className={
+                          "chip-btn" + (formatMenuOpen ? " active" : "")
+                        }
+                        aria-label="Formato da página"
+                        aria-expanded={formatMenuOpen}
+                        title="Opções de largura, alinhamento e fonte desta nota"
+                        onClick={() => setFormatMenuOpen((v) => !v)}
                       >
-                        <Icon size={14} />
-                        {label}
+                        <SlidersHorizontal size={14} />
+                        <span>Formato</span>
                       </button>
-                    ))}
-                  </div>
+
+                      {formatMenuOpen && (
+                        <div
+                          className="format-popover"
+                          role="dialog"
+                          aria-label="Opções de formatação da página"
+                        >
+                          <div className="bg-popover-section">
+                            <div className="bg-popover-title">
+                              Largura da página
+                            </div>
+                            <div className="format-option-row">
+                              {[
+                                ["centered", Minimize2, "Centralizado"],
+                                ["wide", Columns2, "Largo"],
+                                ["full", Maximize2, "Tela cheia"],
+                              ].map(([id, Icon, label]) => (
+                                <button
+                                  key={id}
+                                  type="button"
+                                  className={
+                                    "format-option-btn" +
+                                    (mdLayout === id ? " active" : "")
+                                  }
+                                  aria-pressed={mdLayout === id}
+                                  onClick={() =>
+                                    updateMdFormat({ mdLayout: id })
+                                  }
+                                >
+                                  <Icon size={13} />
+                                  <span>{label}</span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="bg-popover-section">
+                            <div className="bg-popover-title">
+                              Alinhamento do texto
+                            </div>
+                            <div className="format-option-row">
+                              {[
+                                ["left", AlignLeft, "Esquerda"],
+                                ["center", AlignCenter, "Centro"],
+                                ["justify", AlignJustify, "Justificado"],
+                              ].map(([id, Icon, label]) => (
+                                <button
+                                  key={id}
+                                  type="button"
+                                  className={
+                                    "format-option-btn" +
+                                    (mdAlign === id ? " active" : "")
+                                  }
+                                  aria-pressed={mdAlign === id}
+                                  onClick={() =>
+                                    updateMdFormat({ mdAlign: id })
+                                  }
+                                >
+                                  <Icon size={13} />
+                                  <span>{label}</span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="bg-popover-section">
+                            <div className="bg-popover-title">
+                              Tipografia desta nota
+                            </div>
+                            <div className="format-option-row four">
+                              {[
+                                ["", "Padrão"],
+                                ["serif", "Serif"],
+                                ["sans-serif", "Sans"],
+                                ["monospace", "Mono"],
+                              ].map(([id, label]) => (
+                                <button
+                                  key={id || "default"}
+                                  type="button"
+                                  className={
+                                    "format-option-btn" +
+                                    (mdFont === id ? " active" : "")
+                                  }
+                                  aria-pressed={mdFont === id}
+                                  onClick={() =>
+                                    updateMdFormat({ mdFont: id })
+                                  }
+                                >
+                                  <span>{label}</span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="segment">
+                      {[
+                        ["read", BookOpen, "Ler"],
+                        ["split", Columns2, "Dividido"],
+                        ["edit", Pencil, "Editar"],
+                      ].map(([key, Icon, label]) => (
+                        <button
+                          key={key}
+                          aria-pressed={mode === key}
+                          onClick={() => {
+                            setMode(key);
+                            if (vault?.name && file?.name) {
+                              patchViewState(vault.name, file.name, {
+                                mdMode: key,
+                              });
+                            }
+                          }}
+                        >
+                          <Icon size={14} />
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
                 )}
                 <IconButton
                   label={
@@ -1692,6 +2166,20 @@ function App() {
                     {(mode === "edit" || mode === "split") && (
                       <div className="editor-pane">
                         <div className="md-quickbar" aria-label="Inserção rápida">
+                          <button
+                            type="button"
+                            onClick={() => openCodeBoxModal("sh")}
+                            title="Abrir caixa para colar código copiável (ou digite /code)"
+                          >
+                            + Código (/code)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openCodeBoxModal("copy")}
+                            title="Inserir box destacada pronta para copiar (ou digite /copy)"
+                          >
+                            + Copiável
+                          </button>
                           <button
                             type="button"
                             onClick={() => insertMarkdownSnippet("\n## Seção\n")}
@@ -1741,15 +2229,88 @@ function App() {
                             + Excalidraw
                           </button>
                         </div>
+                        {slashMenu && filteredSlashCommands.length > 0 && (
+                          <div
+                            className="slash-menu"
+                            role="listbox"
+                            aria-label="Comandos rápidos"
+                          >
+                            {filteredSlashCommands.map((item, idx) => (
+                              <button
+                                key={item.id}
+                                type="button"
+                                role="option"
+                                aria-selected={idx === slashIndex}
+                                className={
+                                  "slash-item" +
+                                  (idx === slashIndex ? " active" : "")
+                                }
+                                onMouseEnter={() => setSlashIndex(idx)}
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  item.run({
+                                    start: slashMenu.start,
+                                    end: slashMenu.end,
+                                  });
+                                }}
+                              >
+                                <span className="slash-cmd">{item.cmd}</span>
+                                <span className="slash-desc">{item.label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
                         <textarea
                           ref={editorRef}
-                          className="editor"
+                          className={"editor layout-" + mdLayout}
                           aria-label="Editor Markdown"
                           readOnly={busy}
                           autoFocus={mode === "edit"}
                           spellCheck={false}
                           value={body}
-                          onChange={(e) => edit(e.target.value)}
+                          onScroll={(e) => {
+                            if (vault?.name && file?.name) {
+                              patchViewState(vault.name, file.name, {
+                                editorScrollTop: Math.round(
+                                  e.currentTarget.scrollTop,
+                                ),
+                              });
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (!slashMenu || !filteredSlashCommands.length)
+                              return;
+                            if (e.key === "ArrowDown") {
+                              e.preventDefault();
+                              setSlashIndex(
+                                (i) => (i + 1) % filteredSlashCommands.length,
+                              );
+                            } else if (e.key === "ArrowUp") {
+                              e.preventDefault();
+                              setSlashIndex(
+                                (i) =>
+                                  (i - 1 + filteredSlashCommands.length) %
+                                  filteredSlashCommands.length,
+                              );
+                            } else if (e.key === "Enter" || e.key === "Tab") {
+                              e.preventDefault();
+                              filteredSlashCommands[slashIndex]?.run({
+                                start: slashMenu.start,
+                                end: slashMenu.end,
+                              });
+                            } else if (e.key === "Escape") {
+                              e.preventDefault();
+                              setSlashMenu(null);
+                            }
+                          }}
+                          onBlur={() => setSlashMenu(null)}
+                          onChange={(e) => {
+                            edit(e.target.value);
+                            detectSlashTrigger(
+                              e.target.value,
+                              e.target.selectionStart ?? e.target.value.length,
+                            );
+                          }}
                         />
                       </div>
                     )}
@@ -1758,15 +2319,27 @@ function App() {
                         className="paper"
                         key={file.name + "-" + mode}
                         ref={proseWrapRef}
+                        onScroll={(e) => {
+                          if (vault?.name && file?.name) {
+                            patchViewState(vault.name, file.name, {
+                              previewScrollTop: Math.round(
+                                e.currentTarget.scrollTop,
+                              ),
+                            });
+                          }
+                        }}
                       >
                         <Preview
-                          text={body}
+                          text={deferredBody}
                           file={file.name}
                           vault={vault.id}
                           entries={entries}
                           dark={dark}
                           navigate={navigate}
                           notify={notify}
+                          pageLayout={mdLayout}
+                          textAlign={mdAlign}
+                          fontOverride={mdFont}
                         />
                       </div>
                     )}
@@ -1779,6 +2352,7 @@ function App() {
                     initial={file.content}
                     file={file.name}
                     vault={vault.id}
+                    vaultName={vault.name}
                     entries={entries}
                     dark={dark}
                     boardBg={prefs.boardBg || "dots"}
@@ -1806,6 +2380,7 @@ function App() {
                     <PdfAnnotator
                       key={file.viewId}
                       vault={vault.id}
+                      vaultName={vault.name}
                       file={file.name}
                       editMode={pdfEditMode}
                       boards={boardsList}
@@ -1833,6 +2408,8 @@ function App() {
 
                 {kind === "html" && (
                   <HtmlViewer
+                    key={file.viewId}
+                    vaultName={vault.name}
                     body={body}
                     busy={busy}
                     edit={edit}
@@ -2092,6 +2669,62 @@ function App() {
               {busy
                 ? "Exportando…"
                 : `Salvar ${exportFormat.toUpperCase()} no cofre`}
+            </button>
+          </form>
+        </Modal>
+      )}
+
+      {modal === "codebox" && (
+        <Modal
+          heading={
+            codeLang === "copy"
+              ? "Box pronta para copiar"
+              : "Inserir bloco de código"
+          }
+          close={() => setModal("")}
+          wide
+        >
+          <form onSubmit={submitCodeBox} className="fields">
+            <label>
+              Formato / Linguagem
+              <select
+                aria-label="Linguagem do bloco"
+                value={codeLang}
+                onChange={(e) => setCodeLang(e.target.value)}
+              >
+                <option value="sh">Terminal / Bash (sh)</option>
+                <option value="copy">Pronto para copiar (box destacada)</option>
+                <option value="js">JavaScript (js)</option>
+                <option value="ts">TypeScript (ts)</option>
+                <option value="python">Python (python)</option>
+                <option value="sql">SQL (sql)</option>
+                <option value="json">JSON (json)</option>
+                <option value="html">HTML (html)</option>
+                <option value="css">CSS (css)</option>
+                <option value="yaml">YAML (yaml)</option>
+                <option value="plain">Texto simples</option>
+              </select>
+            </label>
+            <label className="stack">
+              Conteúdo (cole aqui — ⌘Enter para inserir)
+              <textarea
+                autoFocus
+                rows="8"
+                spellCheck={false}
+                aria-label="Conteúdo do bloco de código"
+                placeholder="Cole o código, comando ou texto pronto para copiar…"
+                value={codeDraft}
+                onChange={(e) => setCodeDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                    e.preventDefault();
+                    submitCodeBox();
+                  }
+                }}
+              />
+            </label>
+            <button type="submit" className="primary">
+              Inserir bloco
             </button>
           </form>
         </Modal>

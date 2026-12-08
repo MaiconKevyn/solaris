@@ -44,3 +44,32 @@ test("separar uma pilha antiga mantém os blocos livres e seus conteúdos", asyn
   assert.equal(result[2], nodes[2]);
   assert.deepEqual(result.map(n => [n.text, n.id]), nodes.map(n => [n.text, n.id]));
 });
+
+test("seleção em área, movimento de grupo e alinhamento", async () => {
+  const { nodesInRect, moveGroup, alignNodes, hasOverlap } = await layout;
+  const nodes = [
+    { id: "a", x: 40, y: 40, width: 200, height: 140 },
+    { id: "b", x: 300, y: 80, width: 200, height: 140 },
+    { id: "c", x: 700, y: 40, width: 200, height: 140 },
+  ];
+  const hit = nodesInRect(nodes, { x1: 20, y1: 20, x2: 400, y2: 200 });
+  assert.deepEqual(hit, ["a", "b"]);
+
+  // Move group (a, b) together rightwards: stops cleanly before obstacle c (x=700)
+  const moved = moveGroup(nodes, new Set(["a", "b"]), 300, 50);
+  assert.equal(moved[1].x + moved[1].width, 700); // stopped at c.x
+  assert.equal(moved[0].x, 40 + 200); // same rigid dx=200
+  assert.equal(moved[0].y, 90);
+  assert.equal(moved[1].y, 130);
+  assert.equal(moved[2].x, 700); // unselected untouched
+
+  // Move ALL boxes together freely without colliding with themselves
+  const movedAll = moveGroup(nodes, new Set(["a", "b", "c"]), 120, 60);
+  assert.deepEqual(movedAll.map((n) => n.x), [160, 420, 820]);
+  assert.deepEqual(movedAll.map((n) => n.y), [100, 140, 100]);
+
+  // Align in tidy row & grid
+  const rowed = alignNodes(nodes, new Set(["a", "b", "c"]), "row");
+  assert.ok(!hasOverlap(rowed));
+  assert.deepEqual(rowed.map((n) => n.y), [40, 40, 40]);
+});
