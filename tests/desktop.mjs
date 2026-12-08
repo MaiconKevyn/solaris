@@ -769,6 +769,28 @@ try {
   await assert.rejects(stat(path.join(importFolder, "Rodada 01/outro.txt")), { code: "ENOENT" });
   await dropSession.detach();
 
+  // Both context menus send the absolute path to the native clipboard.
+  await app.evaluate(({ clipboard }) => {
+    globalThis.restoreClipboard = clipboard.writeText;
+    clipboard.writeText = text => { globalThis.copiedPath = text; };
+  });
+  try {
+    for (const relative of ["benchmarks/Rodada 01", "benchmarks/relatório.html"]) {
+      await page.locator("nav").getByTitle(relative, { exact: true }).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Copiar caminho completo" }).click();
+      await eventually(async () => {
+        const copied = await app.evaluate(() => globalThis.copiedPath);
+        assert.equal(copied, path.join(vault, relative));
+      });
+    }
+  } finally {
+    await app.evaluate(({ clipboard }) => {
+      clipboard.writeText = globalThis.restoreClipboard;
+      delete globalThis.restoreClipboard;
+      delete globalThis.copiedPath;
+    });
+  }
+
   // Right-click file -> Duplicate
   await page.getByRole("button", { name: "FluxoScion", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Duplicar" }).click();

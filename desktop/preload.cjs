@@ -22,6 +22,7 @@ for (const action of [
   "readAnnotations",
   "saveAnnotations",
   "importFiles",
+  "copyPath",
   "reveal",
   "image",
   "external",

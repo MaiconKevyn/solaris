@@ -1,6 +1,7 @@
 const {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   Menu,
@@ -176,6 +177,9 @@ function registerIPC() {
   });
   handle("readAnnotations", (name) => vault.readAnnotations(name));
   handle("saveAnnotations", (name, data) => vault.saveAnnotations(name, data));
+  handle("copyPath", async (name) => {
+    clipboard.writeText(await vault.resolve(name));
+  });
   handle("reveal", async (name) => {
     if (name) shell.showItemInFolder(await vault.resolve(name));
     else {

@@ -962,6 +962,15 @@ function App() {
       return;
     }
 
+    const copyPathItem = {
+      label: "Copiar caminho completo",
+      icon: Copy,
+      onClick: () => run(async () => {
+        await api.copyPath(vault.id, entry.name);
+        notify("Caminho completo copiado.");
+      }),
+    };
+
     if (entry.kind === "folder") {
       const isCollapsed = collapsed.has(entry.name);
       setCtxMenu({
@@ -1015,11 +1024,7 @@ function App() {
             icon: FolderInput,
             onClick: () => openManageModal(entry),
           },
-          {
-            label: "Copiar caminho",
-            icon: Copy,
-            onClick: () => copyText(entry.name, "Caminho copiado: " + entry.name),
-          },
+          copyPathItem,
           {
             label: "Mostrar no Finder",
             icon: FolderOpen,
@@ -1089,6 +1094,7 @@ function App() {
           icon: FolderInput,
           onClick: () => openManageModal(entry),
         },
+        copyPathItem,
         {
           label: "Copiar wikilink",
           hint: `[[${wikiName}]]`,
