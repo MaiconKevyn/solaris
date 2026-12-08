@@ -50,6 +50,7 @@ import {
   separateBoxes,
 } from "./boardLayout.mjs";
 import { detectPastedBoardContent } from "./boardPaste.mjs";
+import BoxTitleSettings, { normalizeTitleStyle, titleFontFamily } from "./BoxTitleSettings";
 import Preview, { Diagram, LocalImage } from "./Preview";
 import ExcalidrawPreview, { emptyExcalidrawScene } from "./ExcalidrawPreview";
 import { getViewState, patchViewState } from "./viewState";
@@ -89,10 +90,14 @@ function normalizeNode(raw, index) {
     else type = "markdown";
   }
   if (!BOX_META[type]) type = "markdown";
+  const customTitle = raw.customTitle === true;
+  const fallbackTitle = raw.file ? raw.file.split("/").pop() : BOX_META[type].label;
   return {
     id: raw.id || "node-" + index + "-" + Math.random().toString(36).slice(2, 7),
     type,
-    title: raw.title || (raw.file ? raw.file.split("/").pop() : BOX_META[type].label),
+    titleStyle: normalizeTitleStyle(raw.titleStyle),
+    customTitle,
+    title: typeof raw.title === "string" && (raw.title || customTitle) ? raw.title : fallbackTitle,
     x: Number.isFinite(raw.x) ? raw.x : 40 + (index % 3) * 340,
     y: Number.isFinite(raw.y) ? raw.y : 40 + Math.floor(index / 3) * 280,
     width: Number.isFinite(raw.width) ? raw.width : type === "excalidraw" ? 420 : 320,
@@ -171,7 +176,7 @@ function BoxColorPicker({ color, dark, onChange }) {
         aria-label="Cor de fundo do box" title="Cor de fundo do box">
         <Palette size={14} />
       </button>
-      <div id={id} ref={popover} popover="auto" className="box-color-popover"
+      <div id={id} ref={popover} popover="auto" className="box-popover"
         role="group" aria-label="Escolher cor do box" onMouseDown={(e) => e.stopPropagation()}>
         <ColorSwatches value={color} dark={dark} onChange={(value) => {
           if (value !== color) onChange(value);
@@ -1752,6 +1757,13 @@ export default function Board({
   function renderBox(node, isGrid) {
     const meta = BOX_META[node.type] || BOX_META.markdown;
     const Icon = meta.Icon;
+    const { titleStyle } = node;
+    const rename = title => updateNode(node.id, { title, customTitle: true });
+    const linkFile = (file, fallback = node.title) => {
+      const patch = { file };
+      if (!node.customTitle) patch.title = file ? file.split("/").pop() : fallback;
+      updateNode(node.id, patch);
+    };
     const isSelected = selectedIds.has(node.id);
     const isMultiSelected = selectedIds.size > 1 && isSelected;
     const isEditing = editingId === node.id;
@@ -1783,6 +1795,7 @@ export default function Board({
       >
         <header
           className={"board-box-head" + (isGrid ? "" : " draggable")}
+          data-full-title={titleStyle.align !== "left" || titleStyle.size > 16 || undefined}
           onMouseDown={(e) => {
             if (isGrid) return;
             if (!e.shiftKey) startBoxDrag(e, node);
@@ -1794,11 +1807,14 @@ export default function Board({
             className="box-title-input"
             aria-label="Título do box"
             value={node.title}
-            onChange={(e) => updateNode(node.id, { title: e.target.value })}
+            style={{ fontFamily: titleFontFamily(titleStyle.font), fontSize: titleStyle.size, textAlign: titleStyle.align }}
+            onChange={e => rename(e.target.value)}
           />
           <div className="box-head-actions">
             <BoxColorPicker color={node.backgroundColor} dark={dark}
               onChange={(color) => updateNode(node.id, { backgroundColor: color }, true)} />
+            <BoxTitleSettings title={node.title} style={titleStyle} rename={rename}
+              changeStyle={style => updateNode(node.id, { titleStyle: style }, true)} />
             {node.type === "excalidraw" && (
               <button
                 type="button"
@@ -1878,13 +1894,7 @@ export default function Board({
                 <select
                   aria-label="Fonte do Excalidraw"
                   value={node.file}
-                  onChange={(e) => {
-                    const chosen = e.target.value;
-                    updateNode(node.id, {
-                      file: chosen,
-                      title: chosen ? chosen.split("/").pop() : node.title,
-                    });
-                  }}
+                  onChange={e => linkFile(e.target.value)}
                 >
                   <option value="">Cena embutida neste quadro</option>
                   {drawingEntries.map((d) => (
@@ -1945,14 +1955,7 @@ export default function Board({
                 <select
                   aria-label="Selecionar imagem do cofre"
                   value={node.file}
-                  onChange={(e) =>
-                    updateNode(node.id, {
-                      file: e.target.value,
-                      title: e.target.value
-                        ? e.target.value.split("/").pop()
-                        : "Imagem",
-                    })
-                  }
+                  onChange={e => linkFile(e.target.value, "Imagem")}
                 >
                   <option value="">Selecione uma imagem do cofre…</option>
                   {imageEntries.map((img) => (
@@ -1980,14 +1983,7 @@ export default function Board({
                 <select
                   aria-label="Selecionar PDF do cofre"
                   value={node.file}
-                  onChange={(e) =>
-                    updateNode(node.id, {
-                      file: e.target.value,
-                      title: e.target.value
-                        ? e.target.value.split("/").pop()
-                        : "Documento PDF",
-                    })
-                  }
+                  onChange={e => linkFile(e.target.value, "Documento PDF")}
                 >
                   <option value="">Selecione um PDF do cofre…</option>
                   {pdfEntries.map((p) => (
@@ -2017,14 +2013,7 @@ export default function Board({
                 <select
                   aria-label="Fonte HTML do box"
                   value={node.file}
-                  onChange={(e) =>
-                    updateNode(node.id, {
-                      file: e.target.value,
-                      title: e.target.value
-                        ? e.target.value.split("/").pop()
-                        : node.title,
-                    })
-                  }
+                  onChange={e => linkFile(e.target.value)}
                 >
                   <option value="">HTML embutido neste box</option>
                   {htmlEntries.map((h) => (

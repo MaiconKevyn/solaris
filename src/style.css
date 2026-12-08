@@ -957,6 +957,7 @@ footer span,
 }
 
 .board-box {
+  container-type: inline-size;
   scroll-margin: 12px 12px 76px;
   background: var(--card);
   border: 1px solid var(--line);
@@ -976,13 +977,22 @@ footer span,
   outline-offset: 2px;
 }
 .board-box-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: var(--title-layout, "marker type title actions");
   align-items: center;
-  gap: 7px;
-  padding: 6px 8px 6px 11px;
+  gap: 3px 7px;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--side) 70%, var(--card));
   user-select: none;
+}
+/* Give the title the full box width when aligning it or when the toolbar would crowd it. */
+.board-box-head[data-full-title] {
+  --title-layout: "marker type . actions" "title title title title";
+}
+@container (max-width: 300px) {
+  .board-box-head { --title-layout: "marker type . actions" "title title title title"; }
 }
 .board-box-head.draggable {
   cursor: grab;
@@ -997,7 +1007,8 @@ footer span,
   flex-shrink: 0;
 }
 .box-title-input {
-  flex: 1;
+  grid-area: title;
+  width: 100%;
   min-width: 0;
   border: 0;
   background: transparent;
@@ -1010,6 +1021,7 @@ footer span,
   background: var(--field);
 }
 .box-head-actions {
+  grid-area: actions;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -1128,7 +1140,7 @@ footer span,
   border: 0;
   background: #ffffff;
 }
-.box-color-popover {
+.box-popover {
   position: fixed;
   position-area: bottom span-left;
   position-try-fallbacks: flip-block, flip-inline;
@@ -1143,6 +1155,21 @@ footer span,
   border-radius: 9px;
   box-shadow: 0 4px 16px #0002;
 }
+.box-title-popover { width: 224px; cursor: default; font-size: 12px; }
+.box-title-popover label { display: grid; gap: 4px; color: var(--muted); }
+.box-title-popover :is(input, select) {
+  min-width: 0;
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--field);
+  color: var(--fg);
+}
+.box-title-options { display: grid; grid-template-columns: 1fr 74px; gap: 8px; margin: 8px 0; }
+.box-title-alignment { display: flex; align-items: center; gap: 2px; }
+.box-title-alignment button[aria-pressed="true"] { background: var(--hover); color: var(--fg); }
+.box-title-reset { margin-left: auto; font-size: 11px; padding: 4px; }
 .board-box[data-colored] {
   --card: var(--box-bg);
   --side: color-mix(in srgb, var(--box-bg) 94%, var(--fg));

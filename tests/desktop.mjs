@@ -502,6 +502,59 @@ try {
   await page.locator(".board-box").nth(1).waitFor();
   assert.equal(await page.getByRole("button", { name: "Separar blocos", exact: true }).count(), 0);
 
+  // The same title controls work on all box types, including boards predating title styles.
+  const types = ["excalidraw", "image", "pdf", "html", "markdown", "mermaid"];
+  const titlesPath = path.join(vault, "Títulos.sboard");
+  await writeFile(titlesPath, JSON.stringify({ layout: "grid", nodes: types.map(type => ({
+    type, id: type, title: type, text: type === "mermaid" ? "graph LR\nA --> B" : "",
+  })) }));
+  await page.getByRole("button", { name: "Atualizar cofre", exact: true }).click();
+  await page.getByRole("button", { name: "Títulos", exact: true }).click();
+  for (const [index, type] of types.entries()) {
+    const box = boxes.nth(index);
+    const title = box.getByRole("textbox", { name: "Título do box", exact: true });
+    const menu = box.getByRole("group", { name: "Formatação do título" });
+    assert.equal(await title.evaluate(el => getComputedStyle(el).fontSize), "12.5px");
+    await box.getByRole("button", { name: "Formatar título do box" }).click();
+    await menu.getByLabel("Título", { exact: true }).fill("Título " + type);
+    await menu.getByLabel("Fonte do título", { exact: true }).selectOption("georgia");
+    await menu.getByLabel("Tamanho do título", { exact: true }).selectOption("24");
+    await menu.getByRole("button", { name: "Centralizar" }).click();
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "hidden" });
+    assert.equal(await title.inputValue(), "Título " + type);
+    const css = await title.evaluate(el => [getComputedStyle(el).fontSize, getComputedStyle(el).fontFamily, getComputedStyle(el).textAlign]);
+    assert.deepEqual(css, ["24px", "Georgia, serif", "center"]);
+    const inputRect = await title.boundingBox();
+    const boxRect = await box.boundingBox();
+    assert.ok(Math.abs((inputRect.x + inputRect.width / 2) - (boxRect.x + boxRect.width / 2)) < 1);
+  }
+  await boxes.first().getByLabel("Fonte do Excalidraw").selectOption("Mapa.excalidraw");
+  await page.getByRole("tab", { name: "Antigo", exact: true }).click();
+  await page.getByRole("tab", { name: "Títulos", exact: true }).click();
+  await eventually(async () => {
+    const { nodes } = JSON.parse(await readFile(titlesPath, "utf8"));
+    assert.deepEqual(nodes.map(n => n.title), types.map(type => "Título " + type));
+    for (const node of nodes) assert.deepEqual(node.titleStyle, { font: "georgia", size: 24, align: "center" });
+  });
+  await page.getByRole("button", { name: "Canvas Livre", exact: true }).click();
+  const styleMenu = boxes.first().getByRole("group", { name: "Formatação do título" });
+  await boxes.first().getByRole("button", { name: "Formatar título do box" }).click();
+  await styleMenu.getByRole("button", { name: "Alinhar à direita" }).click();
+  assert.equal(await boxes.first().locator(".box-title-input").evaluate(el => getComputedStyle(el).textAlign), "right");
+  await styleMenu.getByRole("button", { name: "Restaurar padrão" }).click();
+  await page.keyboard.press("Escape");
+  assert.equal(await boxes.first().locator(".box-title-input").evaluate(el => getComputedStyle(el).fontSize), "12.5px");
+  assert.equal(await boxes.nth(1).locator(".box-title-input").evaluate(el => getComputedStyle(el).fontSize), "24px");
+
+  await page.getByRole("button", { name: "Exportar", exact: true }).click();
+  await page.getByLabel("Formato de exportação").selectOption("html");
+  await page.getByRole("button", { name: "Salvar HTML no cofre" }).click();
+  await eventually(async () => {
+    const html = await readFile(path.join(vault, "Títulos.html"), "utf8");
+    assert.match(html, /font-family:Georgia, serif;font-size:24px;text-align:center">Título image</);
+  });
+
   // Obsidian-style folder right-click context menu: create folder "scion" at root and create drawing inside it
   await page.getByRole("button", { name: "Primeiros passos", exact: true }).click();
   await page.getByRole("button", { name: "Nova pasta", exact: true }).click();

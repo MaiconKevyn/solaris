@@ -1,4 +1,5 @@
 import DOMPurify from "dompurify";
+import { titleFontFamily } from "./BoxTitleSettings";
 import { parseBoard } from "./Board";
 
 function escapeHtml(text) {
@@ -110,6 +111,9 @@ function wrapDocument(title, bodyHtml, prefs) {
     .export-board-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 20px; }
     .export-box { border: 1px solid #deded4; border-radius: 12px; background: #ffffff; overflow: hidden; break-inside: avoid; }
     .export-box-head { padding: 10px 14px; background: #f3f2ec; border-bottom: 1px solid #deded4; font-family: -apple-system, sans-serif; font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; }
+    .export-box-head.full-title { display: grid; }
+    .export-box-head.full-title .export-box-title { grid-row: 2; overflow-wrap: anywhere; }
+    .export-box-head.full-title .export-box-type { justify-self: end; }
     .export-box-body { padding: 14px; font-size: 14px; }
     .export-meta { font-family: -apple-system, sans-serif; font-size: 12px; color: #62645c; margin-bottom: 24px; }
     .callout { border-left: 4px solid var(--accent); background: #f5f4ee; padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 12px 0; }
@@ -219,11 +223,13 @@ export async function buildExportHtml({
       } else if (node.type === "mermaid") {
         inner = `<pre><code>${escapeHtml(node.text)}</code></pre>`;
       }
+      const { font, size, align } = node.titleStyle;
+      const fullTitle = align !== "left" || size > 16;
       cards.push(`
         <section class="export-box">
-          <div class="export-box-head">
-            <span>${escapeHtml(node.title)}</span>
-            <span style="opacity:0.65;text-transform:uppercase;font-size:11px;">${escapeHtml(node.type)}</span>
+          <div class="export-box-head${fullTitle ? " full-title" : ""}">
+            <span class="export-box-title" style="font-family:${titleFontFamily(font)};font-size:${size}px;text-align:${align}">${escapeHtml(node.title)}</span>
+            <span class="export-box-type" style="opacity:0.65;text-transform:uppercase;font-size:11px;">${escapeHtml(node.type)}</span>
           </div>
           <div class="export-box-body">${inner}</div>
         </section>
