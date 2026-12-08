@@ -117,7 +117,7 @@ try {
   await page.getByRole("button", { name: "Dispensar aviso" }).click();
 
   // Appearance Studio + Theme + Snippets (Phase 3)
-  await page.getByRole("button", { name: "Aparência", exact: true }).click();
+  await page.getByRole("button", { name: "Configurações", exact: true }).click();
   await page.getByLabel("Tema", { exact: true }).selectOption("dark");
   await page.getByRole("tab", { name: /CSS Snippets/ }).click();
   await page.getByRole("textbox", { name: "Nome do snippet CSS" }).fill("custom");
@@ -164,6 +164,7 @@ try {
   await page.getByRole("button", { name: /\+ Box Excalidraw/ }).click();
   await page.locator(".board-dock").getByRole("button", { name: "Markdown", exact: true }).click();
   const boxes = page.locator(".board-box");
+  await boxes.nth(1).scrollIntoViewIfNeeded();
   const firstBox = await boxes.nth(0).boundingBox();
   const secondBox = await boxes.nth(1).boundingBox();
   assert.ok(secondBox.x >= firstBox.x + firstBox.width + 19);
@@ -175,8 +176,10 @@ try {
   await page.mouse.down();
   await page.mouse.move(dragX - 100, dragY, { steps: 6 });
   await page.mouse.up();
-  const stopped = await boxes.nth(1).boundingBox();
-  assert.equal(stopped.x, firstBox.x + firstBox.width);
+  await eventually(async () => {
+    const stopped = await boxes.nth(1).boundingBox();
+    assert.equal(stopped.x, firstBox.x + firstBox.width);
+  });
   const handle = await boxes.nth(0).locator('.box-resize-handle[data-direction="se"]').boundingBox();
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
   await page.mouse.down();
@@ -196,12 +199,13 @@ try {
     await page.mouse.down();
     await page.mouse.move(x + dx, y + dy, { steps: 4 });
     await page.mouse.up();
-    assert.deepEqual(await boxes.first().boundingBox(), {
+    const expected = {
       x: resized.x + Math.max(0, dx),
       y: resized.y + Math.max(0, dy),
       width: resized.width - Math.abs(dx),
       height: resized.height - Math.abs(dy),
-    }, direction);
+    };
+    await eventually(async () => assert.deepEqual(await boxes.first().boundingBox(), expected, direction));
     await page.getByRole("button", { name: "Desfazer no board", exact: true }).click();
     assert.deepEqual(await boxes.first().boundingBox(), resized);
   }
@@ -423,9 +427,11 @@ try {
   await page.mouse.down();
   await page.mouse.move(startX - 36, startY, { steps: 5 });
   await page.mouse.up();
-  const previewAfter = await preview.boundingBox();
-  assert.ok(Math.abs(previewBefore.width - previewAfter.width - 36) < 1);
-  assert.equal(previewBefore.height, previewAfter.height);
+  await eventually(async () => {
+    const previewAfter = await preview.boundingBox();
+    assert.ok(Math.abs(previewBefore.width - previewAfter.width - 36) < 1);
+    assert.equal(previewBefore.height, previewAfter.height);
+  });
   assert.equal(await overlay.count(), 0);
   await page.getByRole("button", { name: "Desfazer no board", exact: true }).click();
   await page.getByRole("button", { name: "Redefinir zoom", exact: true }).click();
@@ -839,6 +845,46 @@ try {
     const top = await page.locator(".pdf-canvas-viewer").evaluate((el) => el.scrollTop);
     assert.ok(top >= 180, `Expected PDF scrollTop >= 180 after restart, got ${top}`);
   });
+
+  // Change the application language with a document open, then check other views and relaunch.
+  await page.getByRole("button", { name: "Configurações", exact: true }).click();
+  await page.getByRole("tab", { name: "Idioma", exact: true }).click();
+  await page.getByLabel("Idioma do aplicativo").selectOption("en-US");
+  await page.getByLabel("App language").waitFor();
+  assert.equal(await page.locator("html").getAttribute("lang"), "en-US");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("toolbar", { name: "PDF annotation tools" }).waitFor();
+  await page.getByRole("button", { name: "Highlighter", exact: true }).waitFor();
+  const nativeMenuLabels = () => app.evaluate(({ Menu }) =>
+    Menu.getApplicationMenu().items.map(item => item.label));
+  assert.ok((await nativeMenuLabels()).includes("File"));
+  assert.ok((await nativeMenuLabels()).includes("View"));
+  await page.locator("nav").getByTitle("Quadro.sboard", { exact: true }).click();
+  await page.getByRole("toolbar", { name: "Add a box to the board" }).waitFor();
+  await page.getByRole("button", { name: "New note", exact: true }).waitFor();
+  await page.locator("nav").getByTitle("Mapa.excalidraw", { exact: true }).click();
+  await page.getByTestId("toolbar-rectangle").waitFor({ state: "attached" });
+  assert.equal(await page.getByTestId("toolbar-rectangle").getAttribute("aria-label"), "Rectangle");
+  await page.locator("nav").getByTitle("Exportados/Resumo.html", { exact: true }).click();
+  await page.getByRole("button", { name: "Preview", exact: true }).waitFor();
+  await page.locator("nav").getByTitle("Teste local.md", { exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Copy full path" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("nav").getByTitle("Teste local.md", { exact: true }).click();
+  await page.getByText("Última edição antes de fechar", { exact: true }).waitFor();
+  await app.close();
+  page = await launch();
+  await page.getByRole("button", { name: "New note", exact: true }).waitFor();
+  assert.ok((await nativeMenuLabels()).includes("File"));
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Language", exact: true }).click();
+  assert.equal(await page.getByLabel("App language").inputValue(), "en-US");
+  await page.getByLabel("App language").selectOption("pt-BR");
+  await page.getByLabel("Idioma do aplicativo").waitFor();
+  await page.getByRole("button", { name: "Fechar", exact: true }).click();
+  assert.equal(await page.locator("html").getAttribute("lang"), "pt-BR");
+  assert.ok((await nativeMenuLabels()).includes("Arquivo"));
+
   const existing = path.join(profile, "Cofre existente");
   await mkdir(path.join(existing, ".obsidian"), { recursive: true });
   await writeFile(path.join(existing, ".obsidian", "app.json"), "{}");

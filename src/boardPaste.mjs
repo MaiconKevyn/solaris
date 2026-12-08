@@ -1,3 +1,4 @@
+import { t } from "../desktop/i18n.mjs";
 const MERMAID_HEAD_RE =
   /^(?:flowchart(?:-v2|-elk)?|graph|sequenceDiagram|classDiagram(?:-v2)?|stateDiagram(?:-v2)?|erDiagram|gantt|pie|journey|gitGraph|mindmap|timeline|quadrantChart|requirementDiagram|C4Context|C4Container|C4Component|C4Dynamic|C4Deployment|sankey-beta|xychart-beta|block-beta|packet-beta|kanban|architecture-beta|radar-beta|zenuml)\b/i;
 
@@ -41,7 +42,7 @@ function mermaidTitle(source) {
   if (titleMatch) return titleMatch[1].trim().slice(0, 48);
   const firstCode = stripMermaidHeaderNoise(source.split(/\r?\n/));
   const head = firstCode.split(/[\s-]/)[0]?.toLowerCase() || "";
-  return MERMAID_LABELS[head] || "Diagrama";
+  return t(MERMAID_LABELS[head] || "Diagrama");
 }
 
 function unwrapMarkdownEscapes(source) {
@@ -79,7 +80,7 @@ export function detectPastedBoardContent(rawText) {
       if (parsed?.type === "excalidraw" && Array.isArray(parsed.elements)) {
         return {
           type: "excalidraw",
-          title: "Desenho colado",
+          title: t("Desenho colado"),
           scene: parsed,
           width: 440,
           height: 320,
@@ -94,7 +95,7 @@ export function detectPastedBoardContent(rawText) {
   if (/^(?:<!doctype\s+html|<html\b)/i.test(trimmed)) {
     return {
       type: "html",
-      title: "Bloco HTML",
+      title: t("Bloco HTML"),
       text: trimmed,
       width: 420,
       height: 300,
@@ -109,7 +110,7 @@ export function detectPastedBoardContent(rawText) {
     .trim();
   return {
     type: "markdown",
-    title: firstLine ? firstLine.slice(0, 36) : "Nota colada",
+    title: firstLine ? firstLine.slice(0, 36) : t("Nota colada"),
     text: trimmed,
     width: 340,
     height: 250,

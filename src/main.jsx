@@ -1,3 +1,5 @@
+import { setLanguage, t } from "../desktop/i18n.mjs";
+import { useLanguage } from "./useLanguage";
 import React, {
   lazy,
   Suspense,
@@ -154,8 +156,8 @@ function FileTitle({ path, disabled, rename, inputRef }) {
     <input
       ref={inputRef}
       className="file-title"
-      aria-label="Título do arquivo"
-      title={path + " — clique para renomear"}
+      aria-label={t("Título do arquivo")}
+      title={path + t(" — clique para renomear")}
       value={value}
       readOnly={disabled}
       onFocus={(event) => event.target.select()}
@@ -202,7 +204,7 @@ function Modal({ heading, close, wide = false, children }) {
     <dialog ref={ref} className={wide ? "wide" : ""} onCancel={close}>
       <header>
         <h2>{heading}</h2>
-        <IconButton label="Fechar" onClick={close}>
+        <IconButton label={t("Fechar")} onClick={close}>
           <X />
         </IconButton>
       </header>
@@ -212,6 +214,7 @@ function Modal({ heading, close, wide = false, children }) {
 }
 
 function App() {
+  const language = useLanguage();
   const [vault, setVault] = useState(null),
     [entries, setEntries] = useState([]),
     [snippets, setSnippets] = useState([]);
@@ -284,7 +287,7 @@ function App() {
           return { ...old, name: newName };
         });
         notify(
-          "O arquivo mudou no disco. Suas alterações foram salvas em " +
+          t("O arquivo mudou no disco. Suas alterações foram salvas em ") +
             newName +
             ".",
         );
@@ -396,6 +399,8 @@ function App() {
   }
 
   async function openVault(next) {
+    setLanguage(next.language);
+    document.documentElement.lang = next.language;
     invalidatePdfCache();
     docReadCache.clear();
     scope.current = next;
@@ -577,10 +582,10 @@ function App() {
     run(async () => {
       const base = name.trim();
       if (!base || /[/\\]/.test(base) || base.startsWith("."))
-        throw new Error("Informe um nome de pasta válido.");
+        throw new Error(t("Informe um nome de pasta válido."));
       const path = folder ? folder + "/" + base : base;
       if (entries.some((entry) => entry.name === path))
-        throw new Error("Esse nome já existe nesta pasta.");
+        throw new Error(t("Esse nome já existe nesta pasta."));
       await api.create(vault.id, path, "folder");
       setEntries(await api.list(vault.id));
       search("");
@@ -595,9 +600,9 @@ function App() {
     if (base === fileStem(file.name)) return;
     run(async () => {
       if (!base || /[/\\]/.test(base) || base.startsWith("."))
-        throw new Error("Informe um nome de arquivo válido.");
+        throw new Error(t("Informe um nome de arquivo válido."));
       if (draft.current()?.name !== file.name)
-        throw new Error("O arquivo aberto mudou. Confira o título antes de renomear.");
+        throw new Error(t("O arquivo aberto mudou. Confira o título antes de renomear."));
       const renamed = extension && base.toLowerCase().endsWith(extension.toLowerCase())
         ? base.slice(0, -extension.length) + extension
         : base + extension;
@@ -646,7 +651,7 @@ function App() {
       setFile((old) => ({ ...old, name: nextName }));
       collapse((old) => new Set([...old].filter((dir) => !nextName.startsWith(dir + "/"))));
     }
-    notify("Movido/renomeado para " + targetPath + ".");
+    notify(t("Movido/renomeado para ") + targetPath + ".");
   }
 
   function submitRenameOrMove(e) {
@@ -655,7 +660,7 @@ function App() {
     run(async () => {
       const base = name.trim();
       if (!base || /[/\\]/.test(base) || base.startsWith("."))
-        throw new Error("Informe um nome válido.");
+        throw new Error(t("Informe um nome válido."));
       const targetPath = folder ? folder + "/" + base : base;
       await applyRenameOrMove(manageTarget.name, targetPath);
       setModal("");
@@ -701,7 +706,7 @@ function App() {
         }
       }
       setModal("");
-      notify("Movido para a Lixeira: " + targetName);
+      notify(t("Movido para a Lixeira: ") + targetName);
     });
   }
 
@@ -710,7 +715,7 @@ function App() {
       const res = await api.duplicate(vault.id, targetName);
       setEntries(await api.list(vault.id));
       await openFile(res.name);
-      notify("Duplicado como " + res.name + ".");
+      notify(t("Duplicado como ") + res.name + ".");
     });
   }
 
@@ -724,8 +729,8 @@ function App() {
       saveBookmarks(vault.name, next);
       notify(
         exists
-          ? "Removido dos favoritos: " + leaf(targetName)
-          : "Adicionado aos favoritos: " + leaf(targetName),
+          ? t("Removido dos favoritos: ") + leaf(targetName)
+          : t("Adicionado aos favoritos: ") + leaf(targetName),
       );
       return next;
     });
@@ -735,7 +740,7 @@ function App() {
     navigator.clipboard
       ?.writeText(text)
       .then(() => notify(message))
-      .catch(() => notify("Não foi possível copiar para a área de transferência."));
+      .catch(() => notify(t("Não foi possível copiar para a área de transferência.")));
   }
 
   function toggleAllFolders() {
@@ -763,7 +768,7 @@ function App() {
     run(async () => {
       let base = name.trim();
       if (!base || /[/\\]/.test(base) || base.startsWith("."))
-        throw new Error("Informe um nome válido para exportação.");
+        throw new Error(t("Informe um nome válido para exportação."));
       const ext = exportFormat === "pdf" ? ".pdf" : ".html";
       if (!base.toLowerCase().endsWith(ext)) base += ext;
       const cleanFolder = folder.trim().replace(/^\/+|\/+$/g, "");
@@ -785,7 +790,7 @@ function App() {
       setEntries(await api.list(vault.id));
       setModal("");
       await openFile(result.name);
-      notify("Exportado com sucesso em " + result.name);
+      notify(t("Exportado com sucesso em ") + result.name);
     });
   }
 
@@ -793,7 +798,7 @@ function App() {
     run(async () => {
       const doc = await api.read(vault.id, boardPath);
       const parsed = parseBoard(doc.content);
-      if (!parsed) throw new Error("Não foi possível ler o quadro de destino.");
+      if (!parsed) throw new Error(t("Não foi possível ler o quadro de destino."));
       const size = { width: 380, height: 320 };
       parsed.nodes.push({
         id: "box-" + crypto.randomUUID().slice(0, 8),
@@ -815,7 +820,7 @@ function App() {
       );
       docReadCache.delete(`${vault.id}::${boardPath}`);
       await openFile(boardPath);
-      notify(`"${nodeSpec.title}" fixado no quadro ${boardPath}.`);
+      notify(t("\"{0}\" fixado no quadro {1}.", nodeSpec.title, boardPath));
     });
   }
 
@@ -876,7 +881,7 @@ function App() {
           load(next, mode === "edit", false);
       } else if (active) {
         load(null, false, false);
-        notify("O arquivo foi movido ou excluído no Finder.");
+        notify(t("O arquivo foi movido ou excluído no Finder."));
       }
     });
   }
@@ -892,8 +897,8 @@ function App() {
       if (droppedFiles && droppedFiles.length > errors.length) {
         collapse(old => new Set([...old].filter(dir => dir !== dest && !dest.startsWith(dir + "/"))));
         const count = droppedFiles.length - errors.length;
-        const copied = count === 1 ? "1 item copiado" : count + " itens copiados";
-        notify([copied + " para " + (dest || "a raiz do cofre") + ".", ...errors].join(" · "));
+        const copied = count === 1 ? t("1 item copiado") : count + t(" itens copiados");
+        notify([copied + t(" para ") + (dest || t("a raiz do cofre")) + ".", ...errors].join(" · "));
       } else if (errors.length) {
         notify(errors.join(" · "));
       }
@@ -925,6 +930,17 @@ function App() {
     }
   }
 
+  function changeLanguage(next) {
+    run(async () => {
+      await api.setLanguage(next);
+      setLanguage(next);
+      document.documentElement.lang = next;
+      setCtxMenu(null);
+      notify("");
+      setFormError("");
+    });
+  }
+
   function openEntryContextMenu(e, entry) {
     e.preventDefault();
     e.stopPropagation();
@@ -936,21 +952,21 @@ function App() {
         x,
         y,
         items: [
-          { type: "header", label: "Criar na raiz do cofre" },
-          { label: "Nova nota (.md)", icon: FileText, onClick: () => newItem("note", "") },
-          { label: "Novo quadro (.sboard)", icon: LayoutGrid, onClick: () => newItem("board", "") },
-          { label: "Novo desenho (.excalidraw)", icon: PenTool, onClick: () => newItem("drawing", "") },
-          { label: "Novo HTML (.html)", icon: FileCode2, onClick: () => newItem("html", "") },
-          { label: "Nova pasta", icon: FolderPlus, onClick: () => newItem("folder", "") },
-          { label: "Importar arquivos…", icon: Upload, onClick: () => importFiles("") },
+          { type: "header", label: t("Criar na raiz do cofre") },
+          { label: t("Nova nota (.md)"), icon: FileText, onClick: () => newItem("note", "") },
+          { label: t("Novo quadro (.sboard)"), icon: LayoutGrid, onClick: () => newItem("board", "") },
+          { label: t("Novo desenho (.excalidraw)"), icon: PenTool, onClick: () => newItem("drawing", "") },
+          { label: t("Novo HTML (.html)"), icon: FileCode2, onClick: () => newItem("html", "") },
+          { label: t("Nova pasta"), icon: FolderPlus, onClick: () => newItem("folder", "") },
+          { label: t("Importar arquivos…"), icon: Upload, onClick: () => importFiles("") },
           { type: "separator" },
           {
-            label: "Expandir todas as pastas",
+            label: t("Expandir todas as pastas"),
             icon: ChevronsUpDown,
             onClick: () => collapse(new Set()),
           },
           {
-            label: "Recolher todas as pastas",
+            label: t("Recolher todas as pastas"),
             icon: ChevronsDownUp,
             onClick: () =>
               collapse(
@@ -963,11 +979,11 @@ function App() {
     }
 
     const copyPathItem = {
-      label: "Copiar caminho completo",
+      label: t("Copiar caminho completo"),
       icon: Copy,
       onClick: () => run(async () => {
         await api.copyPath(vault.id, entry.name);
-        notify("Caminho completo copiado.");
+        notify(t("Caminho completo copiado."));
       }),
     };
 
@@ -977,40 +993,40 @@ function App() {
         x,
         y,
         items: [
-          { type: "header", label: "Criar em " + leaf(entry.name) },
+          { type: "header", label: t("Criar em ") + leaf(entry.name) },
           {
-            label: "Nova nota (.md)",
+            label: t("Nova nota (.md)"),
             icon: FileText,
             onClick: () => newItem("note", entry.name),
           },
           {
-            label: "Novo quadro (.sboard)",
+            label: t("Novo quadro (.sboard)"),
             icon: LayoutGrid,
             onClick: () => newItem("board", entry.name),
           },
           {
-            label: "Novo desenho (.excalidraw)",
+            label: t("Novo desenho (.excalidraw)"),
             icon: PenTool,
             onClick: () => newItem("drawing", entry.name),
           },
           {
-            label: "Novo HTML (.html)",
+            label: t("Novo HTML (.html)"),
             icon: FileCode2,
             onClick: () => newItem("html", entry.name),
           },
           {
-            label: "Nova subpasta",
+            label: t("Nova subpasta"),
             icon: FolderPlus,
             onClick: () => newItem("folder", entry.name),
           },
           {
-            label: "Importar arquivos aqui…",
+            label: t("Importar arquivos aqui…"),
             icon: Upload,
             onClick: () => importFiles(entry.name),
           },
           { type: "separator" },
           {
-            label: isCollapsed ? "Expandir pasta" : "Recolher pasta",
+            label: isCollapsed ? t("Expandir pasta") : t("Recolher pasta"),
             icon: isCollapsed ? ChevronDown : ChevronRight,
             onClick: () =>
               collapse((old) => {
@@ -1020,19 +1036,19 @@ function App() {
               }),
           },
           {
-            label: "Renomear / Mover…",
+            label: t("Renomear / Mover…"),
             icon: FolderInput,
             onClick: () => openManageModal(entry),
           },
           copyPathItem,
           {
-            label: "Mostrar no Finder",
+            label: t("Mostrar no Finder"),
             icon: FolderOpen,
             onClick: () => run(() => api.reveal(vault.id, entry.name)),
           },
           { type: "separator" },
           {
-            label: "Mover para Lixeira",
+            label: t("Mover para Lixeira"),
             icon: Trash2,
             danger: true,
             onClick: () => trashItem(entry.name),
@@ -1052,59 +1068,59 @@ function App() {
       y,
       items: [
         {
-          label: "Abrir",
+          label: t("Abrir"),
           icon: BookOpen,
           onClick: () => navigate(entry.name),
         },
         {
-          label: isFav ? "Remover dos favoritos" : "Adicionar aos favoritos",
+          label: isFav ? t("Remover dos favoritos") : t("Adicionar aos favoritos"),
           icon: Star,
           onClick: () => toggleBookmark(entry.name),
         },
         { type: "separator" },
-        { type: "header", label: dir ? "Criar em " + leaf(dir) : "Criar nesta pasta" },
+        { type: "header", label: dir ? t("Criar em ") + leaf(dir) : t("Criar nesta pasta") },
         {
-          label: "Nova nota (.md)",
+          label: t("Nova nota (.md)"),
           icon: FilePlus2,
           onClick: () => newItem("note", dir),
         },
         {
-          label: "Novo quadro (.sboard)",
+          label: t("Novo quadro (.sboard)"),
           icon: LayoutGrid,
           onClick: () => newItem("board", dir),
         },
         {
-          label: "Novo desenho (.excalidraw)",
+          label: t("Novo desenho (.excalidraw)"),
           icon: PenTool,
           onClick: () => newItem("drawing", dir),
         },
         {
-          label: "Novo HTML (.html)",
+          label: t("Novo HTML (.html)"),
           icon: FileCode2,
           onClick: () => newItem("html", dir),
         },
         { type: "separator" },
         {
-          label: "Duplicar",
+          label: t("Duplicar"),
           icon: Copy,
           onClick: () => duplicateItem(entry.name),
         },
         {
-          label: "Renomear / Mover…",
+          label: t("Renomear / Mover…"),
           icon: FolderInput,
           onClick: () => openManageModal(entry),
         },
         copyPathItem,
         {
-          label: "Copiar wikilink",
+          label: t("Copiar wikilink"),
           hint: `[[${wikiName}]]`,
           icon: Link2,
-          onClick: () => copyText(`[[${wikiName}]]`, `Copiado: [[${wikiName}]]`),
+          onClick: () => copyText(`[[${wikiName}]]`, t("Copiado: [[{0}]]", wikiName)),
         },
         ...(exportable
           ? [
               {
-                label: "Exportar PDF / HTML…",
+                label: t("Exportar PDF / HTML…"),
                 icon: Download,
                 onClick: () => {
                   run(async () => {
@@ -1116,13 +1132,13 @@ function App() {
             ]
           : []),
         {
-          label: "Mostrar no Finder",
+          label: t("Mostrar no Finder"),
           icon: FolderOpen,
           onClick: () => run(() => api.reveal(vault.id, entry.name)),
         },
         { type: "separator" },
         {
-          label: "Mover para Lixeira",
+          label: t("Mover para Lixeira"),
           icon: Trash2,
           danger: true,
           onClick: () => trashItem(entry.name),
@@ -1276,75 +1292,75 @@ function App() {
       {
         id: "code",
         cmd: "/code",
-        label: "Bloco de código (com botão copiar)",
+        label: t("Bloco de código (com botão copiar)"),
         keywords: "codigo snippet bash js python sql",
         run: (range) => openCodeBoxModal("sh", range),
       },
       {
         id: "copy",
         cmd: "/copy",
-        label: "Box pronta para copiar (destacada)",
+        label: t("Box pronta para copiar (destacada)"),
         keywords: "copiar texto prompt template box",
         run: (range) => openCodeBoxModal("copy", range),
       },
       {
         id: "inline",
         cmd: "/inline",
-        label: "Trecho copiável (``texto aqui``)",
+        label: t("Trecho copiável (``texto aqui``)"),
         keywords: "crase backtick inline copiar",
-        run: (range) => insertMarkdownSnippet("``texto aqui``", range),
+        run: (range) => insertMarkdownSnippet(t("``texto aqui``"), range),
       },
       {
         id: "callout",
         cmd: "/callout",
-        label: "Callout de destaque",
+        label: t("Callout de destaque"),
         keywords: "dica nota aviso tip",
         run: (range) =>
-          insertMarkdownSnippet("> [!TIP]\n> Escreva sua dica aqui.\n", range),
+          insertMarkdownSnippet(t("> [!TIP]\n> Escreva sua dica aqui.\n"), range),
       },
       {
         id: "checklist",
         cmd: "/checklist",
-        label: "Lista de tarefas",
+        label: t("Lista de tarefas"),
         keywords: "todo checkbox tarefa",
-        run: (range) => insertMarkdownSnippet("- [ ] Tarefa\n", range),
+        run: (range) => insertMarkdownSnippet(t("- [ ] Tarefa\n"), range),
       },
       {
         id: "mermaid",
         cmd: "/mermaid",
-        label: "Diagrama Mermaid",
+        label: t("Diagrama Mermaid"),
         keywords: "fluxo diagrama grafico",
         run: (range) =>
           insertMarkdownSnippet(
-            "```mermaid\nflowchart LR\n  A[Ideia] --> B[Nota]\n```\n",
+            t("```mermaid\nflowchart LR\n  A[Ideia] --> B[Nota]\n```\n"),
             range,
           ),
       },
       {
         id: "tabela",
-        cmd: "/tabela",
-        label: "Tabela Markdown",
+        cmd: t("/tabela"),
+        label: t("Tabela Markdown"),
         keywords: "table colunas linhas",
         run: (range) =>
           insertMarkdownSnippet(
-            "| Coluna 1 | Coluna 2 |\n| --- | --- |\n| Valor 1 | Valor 2 |\n",
+            t("| Coluna 1 | Coluna 2 |\n| --- | --- |\n| Valor 1 | Valor 2 |\n"),
             range,
           ),
       },
       {
         id: "excalidraw",
         cmd: "/excalidraw",
-        label: "Incorporar desenho Excalidraw",
+        label: t("Incorporar desenho Excalidraw"),
         keywords: "desenho embed diagrama",
         run: (range) => insertMarkdownSnippet(`![[${firstDrawing}]]\n`, range),
       },
       {
         id: "largura",
-        cmd: "/largura",
+        cmd: t("/largura"),
         label:
           mdLayout === "full"
-            ? "Centralizar largura da página"
-            : "Expandir página para largura total",
+            ? t("Centralizar largura da página")
+            : t("Expandir página para largura total"),
         keywords: "full width centralizado espaco pagina layout",
         run: (range) => {
           insertMarkdownSnippet("", range);
@@ -1354,7 +1370,7 @@ function App() {
         },
       },
     ],
-    [body, firstDrawing, mdLayout],
+    [body, firstDrawing, mdLayout, language],
   );
   const filteredSlashCommands = useMemo(() => {
     if (!slashMenu) return [];
@@ -1394,7 +1410,7 @@ function App() {
     () => [
       {
         id: "new-note",
-        label: "Nova nota Markdown (.md)",
+        label: t("Nova nota Markdown (.md)"),
         keywords: "criar arquivo markdown",
         hint: "⌘N",
         icon: FileText,
@@ -1402,7 +1418,7 @@ function App() {
       },
       {
         id: "new-board",
-        label: "Novo quadro modular (.sboard)",
+        label: t("Novo quadro modular (.sboard)"),
         keywords: "canvas board boxes excalidraw",
         hint: "⌘⇧N",
         icon: LayoutGrid,
@@ -1410,28 +1426,28 @@ function App() {
       },
       {
         id: "new-drawing",
-        label: "Novo desenho Excalidraw (.excalidraw)",
+        label: t("Novo desenho Excalidraw (.excalidraw)"),
         keywords: "diagrama desenho",
         icon: PenTool,
         run: () => newItem("drawing"),
       },
       {
         id: "new-html",
-        label: "Novo documento HTML (.html)",
+        label: t("Novo documento HTML (.html)"),
         keywords: "pagina web codigo",
         icon: FileCode2,
         run: () => newItem("html"),
       },
       {
         id: "new-folder",
-        label: "Nova pasta",
+        label: t("Nova pasta"),
         keywords: "diretorio folder",
         icon: FolderPlus,
         run: () => newItem("folder"),
       },
       {
         id: "import-files",
-        label: "Importar arquivos (PDF, HTML, Imagens…)",
+        label: t("Importar arquivos (PDF, HTML, Imagens…)"),
         keywords: "anexo upload",
         icon: Upload,
         run: () => importFiles(),
@@ -1440,7 +1456,7 @@ function App() {
         ? [
             {
               id: "export-doc",
-              label: "Exportar arquivo atual para PDF / HTML",
+              label: t("Exportar arquivo atual para PDF / HTML"),
               keywords: "salvar pdf html imprimir",
               hint: "⌘⇧E",
               icon: Download,
@@ -1452,32 +1468,32 @@ function App() {
         ? [
             {
               id: "mode-read",
-              label: "Modo Leitura (Markdown)",
+              label: t("Modo Leitura (Markdown)"),
               icon: BookOpen,
               run: () => setMode("read"),
             },
             {
               id: "mode-split",
-              label: "Modo Dividido / Split View (Markdown)",
+              label: t("Modo Dividido / Split View (Markdown)"),
               icon: Columns2,
               run: () => setMode("split"),
             },
             {
               id: "mode-edit",
-              label: "Modo Edição (Markdown)",
+              label: t("Modo Edição (Markdown)"),
               icon: Pencil,
               run: () => setMode("edit"),
             },
             {
               id: "layout-full",
-              label: "Formato da página: Largura total (100%)",
+              label: t("Formato da página: Largura total (100%)"),
               keywords: "full width expandir espaco",
               icon: Maximize2,
               run: () => updateMdFormat({ mdLayout: "full" }),
             },
             {
               id: "layout-centered",
-              label: "Formato da página: Centralizado",
+              label: t("Formato da página: Centralizado"),
               keywords: "centralizado coluna leitura",
               icon: Minimize2,
               run: () => updateMdFormat({ mdLayout: "centered" }),
@@ -1486,46 +1502,46 @@ function App() {
         : []),
       {
         id: "toggle-inspector",
-        label: "Alternar painel Índice & Backlinks",
+        label: t("Alternar painel Índice & Backlinks"),
         keywords: "outline links",
         icon: ListTree,
         run: () => setShowInspector((v) => !v),
       },
       {
         id: "toggle-sidebar",
-        label: "Alternar barra lateral",
+        label: t("Alternar barra lateral"),
         icon: PanelLeft,
         run: () => showSidebar((v) => !v),
       },
       {
         id: "toggle-theme",
-        label: dark ? "Mudar para tema Claro" : "Mudar para tema Escuro",
+        label: dark ? t("Mudar para tema Claro") : t("Mudar para tema Escuro"),
         keywords: "aparencia dark light",
         icon: Sun,
         run: () => setPrefs((p) => ({ ...p, theme: dark ? "light" : "dark" })),
       },
       {
         id: "open-settings",
-        label: "Abrir Estúdio de Aparência e CSS Snippets",
+        label: t("Abrir Estúdio de Aparência e CSS Snippets"),
         hint: "⌘,",
         icon: Settings2,
         run: () => setModal("settings"),
       },
       {
         id: "toggle-folders",
-        label: "Expandir / Recolher todas as pastas",
+        label: t("Expandir / Recolher todas as pastas"),
         icon: ChevronsDownUp,
         run: toggleAllFolders,
       },
       {
         id: "switch-vault",
-        label: "Trocar / Abrir outro cofre…",
+        label: t("Trocar / Abrir outro cofre…"),
         hint: "⌘O",
         icon: BookOpen,
         run: choose,
       },
     ],
-    [canExport, kind, file, dark, entries, collapsed],
+    [canExport, kind, file, dark, entries, collapsed, language],
   );
 
   const paletteFiles = useMemo(
@@ -1533,9 +1549,9 @@ function App() {
       entries.map((e) => ({
         ...e,
         icon: fileIcons[e.kind] || Paperclip,
-        kindLabel: types[e.kind] || "Arquivo",
+        kindLabel: t(types[e.kind] || "Arquivo"),
       })),
-    [entries],
+    [entries, language],
   );
 
   const isBookmarked = file?.name ? bookmarks.includes(file.name) : false;
@@ -1562,7 +1578,7 @@ function App() {
         <div className="chrome-left">Solaris</div>
         <div className="titlebar-right">
           <IconButton
-            label="Alternar barra lateral"
+            label={t("Alternar barra lateral")}
             onClick={() => showSidebar(!sidebar)}
           >
             <PanelLeft />
@@ -1570,14 +1586,14 @@ function App() {
 
           <div className="history-nav">
             <IconButton
-              label="Voltar no histórico"
+              label={t("Voltar no histórico")}
               disabled={historyIndex <= 0}
               onClick={() => goHistory(-1)}
             >
               <ArrowLeft />
             </IconButton>
             <IconButton
-              label="Avançar no histórico"
+              label={t("Avançar no histórico")}
               disabled={historyIndex >= history.length - 1}
               onClick={() => goHistory(1)}
             >
@@ -1586,7 +1602,7 @@ function App() {
           </div>
 
           {openTabs.length > 0 ? (
-            <div className="tab-strip" role="tablist" aria-label="Abas abertas">
+            <div className="tab-strip" role="tablist" aria-label={t("Abas abertas")}>
               {openTabs.map((tabName) => {
                 const tabKind = inferKind(entries, tabName);
                 const TabIcon = fileIcons[tabKind] || FileText;
@@ -1614,7 +1630,7 @@ function App() {
                     <button
                       type="button"
                       className="tab-close"
-                      aria-label={"Fechar aba " + leaf(tabName)}
+                      aria-label={t("Fechar aba ") + leaf(tabName)}
                       onClick={() => closeTab(tabName)}
                     >
                       <X size={11} />
@@ -1636,7 +1652,7 @@ function App() {
           )}
 
           <IconButton
-            label="Paleta de comandos (⌘P)"
+            label={t("Paleta de comandos (⌘P)")}
             onClick={() => setPaletteOpen(true)}
           >
             <Command />
@@ -1654,7 +1670,7 @@ function App() {
           </div>
           <button className="vault" onClick={choose} disabled={busy || !vault}>
             <BookOpen />
-            <span>{vault?.name || "Abrindo cofre"}</span>
+            <span>{vault?.name || t("Abrindo cofre")}</span>
             <ChevronsUpDown />
           </button>
           <div className="search-wrap">
@@ -1662,11 +1678,11 @@ function App() {
               <Search size={15} />
               <input
                 ref={input}
-                aria-label="Buscar arquivos"
+                aria-label={t("Buscar arquivos")}
                 placeholder={
                   searchMode === "content"
-                    ? "Buscar no texto das notas…"
-                    : "Buscar arquivos"
+                    ? t("Buscar no texto das notas…")
+                    : t("Buscar arquivos")
                 }
                 value={query}
                 onChange={(e) => search(e.target.value)}
@@ -1679,14 +1695,14 @@ function App() {
                 className={searchMode === "name" ? "active" : ""}
                 onClick={() => setSearchMode("name")}
               >
-                Nome
+                {t("Nome")}
               </button>
               <button
                 type="button"
                 className={searchMode === "content" ? "active" : ""}
                 onClick={() => setSearchMode("content")}
               >
-                Conteúdo
+                {t("Conteúdo")}
               </button>
             </div>
           </div>
@@ -1698,24 +1714,24 @@ function App() {
               onClick={() => newItem("note")}
             >
               <Plus />
-              Nova nota
+              {t("Nova nota")}
             </button>
             <button
               type="button"
               className="board-quick-btn"
               disabled={busy || !vault}
-              title="Novo quadro modular (.sboard)"
+              title={t("Novo quadro modular (.sboard)")}
               onClick={() => newItem("board")}
             >
               <LayoutGrid size={15} />
-              Quadro
+              {t("Quadro")}
             </button>
           </div>
 
           {validBookmarks.length > 0 && !query.trim() && (
             <div className="bookmarks-block">
               <div className="tree-head compact-head">
-                <strong>Favoritos</strong>
+                <strong>{t("Favoritos")}</strong>
               </div>
               {validBookmarks.map((bm) => {
                 const bmKind = inferKind(entries, bm);
@@ -1744,43 +1760,43 @@ function App() {
           )}
 
           <div className="tree-head">
-            <strong>Arquivos</strong>
+            <strong>{t("Arquivos")}</strong>
             <div>
-              <IconButton label="Novo quadro" onClick={() => newItem("board")}>
+              <IconButton label={t("Novo quadro")} onClick={() => newItem("board")}>
                 <LayoutGrid />
               </IconButton>
               <IconButton
-                label="Novo desenho"
+                label={t("Novo desenho")}
                 onClick={() => newItem("drawing")}
               >
                 <PenTool />
               </IconButton>
-              <IconButton label="Novo HTML" onClick={() => newItem("html")}>
+              <IconButton label={t("Novo HTML")} onClick={() => newItem("html")}>
                 <FileCode2 />
               </IconButton>
-              <IconButton label="Nova pasta" onClick={() => newItem("folder")}>
+              <IconButton label={t("Nova pasta")} onClick={() => newItem("folder")}>
                 <FolderPlus />
               </IconButton>
               <IconButton
-                label="Importar arquivos"
+                label={t("Importar arquivos")}
                 onClick={() => importFiles()}
               >
                 <Upload />
               </IconButton>
               <IconButton
-                label="Expandir ou recolher pastas"
+                label={t("Expandir ou recolher pastas")}
                 onClick={toggleAllFolders}
               >
                 <ChevronsDownUp />
               </IconButton>
-              <IconButton label="Atualizar cofre" onClick={refresh}>
+              <IconButton label={t("Atualizar cofre")} onClick={refresh}>
                 <RotateCw />
               </IconButton>
             </div>
           </div>
 
           <nav
-            aria-label="Arquivos do cofre"
+            aria-label={t("Arquivos do cofre")}
             className={dragOverTarget === "" ? "drag-over-root" : ""}
             onContextMenu={(e) => {
               if (e.target === e.currentTarget) openEntryContextMenu(e, null);
@@ -1812,7 +1828,7 @@ function App() {
                   );
                 })}
                 {!contentMatches.length && (
-                  <p className="hint">Nenhum trecho encontrado no cofre.</p>
+                  <p className="hint">{t("Nenhum trecho encontrado no cofre.")}</p>
                 )}
               </div>
             ) : (
@@ -1889,8 +1905,8 @@ function App() {
                       <button
                         type="button"
                         className="entry-more"
-                        title={"Ações de " + leaf(entry.name)}
-                        aria-label={"Ações de " + entry.name}
+                        title={t("Ações de ") + leaf(entry.name)}
+                        aria-label={t("Ações de ") + entry.name}
                         onClick={(e) => openEntryContextMenu(e, entry)}
                       >
                         <MoreHorizontal size={14} />
@@ -1900,7 +1916,7 @@ function App() {
                 })}
                 {!visible.length && (
                   <p className="hint">
-                    {query ? "Nenhum arquivo encontrado." : "Cofre vazio."}
+                    {query ? t("Nenhum arquivo encontrado.") : t("Cofre vazio.")}
                   </p>
                 )}
               </>
@@ -1909,10 +1925,10 @@ function App() {
           <div className="aside-foot">
             <button onClick={() => setModal("settings")}>
               <Settings2 size={17} />
-              Aparência
+              {t("Configurações")}
             </button>
             <IconButton
-              label="Abrir cofre no Finder"
+              label={t("Abrir cofre no Finder")}
               onClick={() => run(() => api.reveal(vault.id))}
             >
               <FolderOpen />
@@ -1925,7 +1941,7 @@ function App() {
         {notice && (
           <div className="notice" role="alert">
             <span>{notice}</span>
-            <IconButton label="Dispensar aviso" onClick={() => notify("")}>
+            <IconButton label={t("Dispensar aviso")} onClick={() => notify("")}>
               <X />
             </IconButton>
           </div>
@@ -1935,7 +1951,7 @@ function App() {
             <div className="toolbar">
               <div className="type">
                 {React.createElement(fileIcons[kind] || Paperclip, { size: 15 })}
-                <span>{types[kind] || "Anexo"}</span>
+                <span>{t(types[kind] || "Anexo")}</span>
                 <FileTitle
                   key={file.name}
                   path={file.name}
@@ -1949,13 +1965,13 @@ function App() {
                   <div
                     className="pdf-mode-pill"
                     role="group"
-                    aria-label="Modo do PDF"
+                    aria-label={t("Modo do PDF")}
                   >
                     <button
                       type="button"
                       className={!pdfEditMode ? "active" : ""}
-                      aria-label="Apenas leitura"
-                      title="Apenas leitura"
+                      aria-label={t("Apenas leitura")}
+                      title={t("Apenas leitura")}
                       aria-pressed={!pdfEditMode}
                       onClick={() => {
                         setPdfEditMode(false);
@@ -1970,9 +1986,9 @@ function App() {
                     </button>
                     <button
                       type="button"
-                      className={pdfEditMode ? "active" : ""}
-                      aria-label="Editar PDF"
-                      title="Editar anotações do PDF"
+                      className={"pdf-edit-toggle" + (pdfEditMode ? " active" : "")}
+                      aria-label={t("Editar PDF")}
+                      title={t("Editar anotações do PDF")}
                       aria-pressed={pdfEditMode}
                       onClick={() => {
                         setPdfEditMode(true);
@@ -1995,30 +2011,30 @@ function App() {
                         className={
                           "chip-btn" + (formatMenuOpen ? " active" : "")
                         }
-                        aria-label="Formato da página"
+                        aria-label={t("Formato da página")}
                         aria-expanded={formatMenuOpen}
-                        title="Opções de largura, alinhamento e fonte desta nota"
+                        title={t("Opções de largura, alinhamento e fonte desta nota")}
                         onClick={() => setFormatMenuOpen((v) => !v)}
                       >
                         <SlidersHorizontal size={14} />
-                        <span>Formato</span>
+                        <span>{t("Formato")}</span>
                       </button>
 
                       {formatMenuOpen && (
                         <div
                           className="format-popover"
                           role="dialog"
-                          aria-label="Opções de formatação da página"
+                          aria-label={t("Opções de formatação da página")}
                         >
                           <div className="bg-popover-section">
                             <div className="bg-popover-title">
-                              Largura da página
+                              {t("Largura da página")}
                             </div>
                             <div className="format-option-row">
                               {[
-                                ["centered", Minimize2, "Centralizado"],
-                                ["wide", Columns2, "Largo"],
-                                ["full", Maximize2, "Tela cheia"],
+                                ["centered", Minimize2, t("Centralizado")],
+                                ["wide", Columns2, t("Largo")],
+                                ["full", Maximize2, t("Tela cheia")],
                               ].map(([id, Icon, label]) => (
                                 <button
                                   key={id}
@@ -2041,13 +2057,13 @@ function App() {
 
                           <div className="bg-popover-section">
                             <div className="bg-popover-title">
-                              Alinhamento do texto
+                              {t("Alinhamento do texto")}
                             </div>
                             <div className="format-option-row">
                               {[
-                                ["left", AlignLeft, "Esquerda"],
-                                ["center", AlignCenter, "Centro"],
-                                ["justify", AlignJustify, "Justificado"],
+                                ["left", AlignLeft, t("Esquerda")],
+                                ["center", AlignCenter, t("Centro")],
+                                ["justify", AlignJustify, t("Justificado")],
                               ].map(([id, Icon, label]) => (
                                 <button
                                   key={id}
@@ -2070,11 +2086,11 @@ function App() {
 
                           <div className="bg-popover-section">
                             <div className="bg-popover-title">
-                              Tipografia desta nota
+                              {t("Tipografia desta nota")}
                             </div>
                             <div className="format-option-row four">
                               {[
-                                ["", "Padrão"],
+                                ["", t("Padrão")],
                                 ["serif", "Serif"],
                                 ["sans-serif", "Sans"],
                                 ["monospace", "Mono"],
@@ -2102,9 +2118,9 @@ function App() {
 
                     <div className="segment">
                       {[
-                        ["read", BookOpen, "Ler"],
-                        ["split", Columns2, "Dividido"],
-                        ["edit", Pencil, "Editar"],
+                        ["read", BookOpen, t("Ler")],
+                        ["split", Columns2, t("Dividido")],
+                        ["edit", Pencil, t("Editar")],
                       ].map(([key, Icon, label]) => (
                         <button
                           key={key}
@@ -2128,8 +2144,8 @@ function App() {
                 <IconButton
                   label={
                     isBookmarked
-                      ? "Remover dos favoritos"
-                      : "Adicionar aos favoritos"
+                      ? t("Remover dos favoritos")
+                      : t("Adicionar aos favoritos")
                   }
                   aria-pressed={isBookmarked}
                   onClick={() => toggleBookmark(file.name)}
@@ -2137,7 +2153,7 @@ function App() {
                   <Star className={isBookmarked ? "star-filled" : ""} />
                 </IconButton>
                 <IconButton
-                  label="Alternar índice e backlinks"
+                  label={t("Alternar índice e backlinks")}
                   aria-pressed={showInspector}
                   onClick={() => setShowInspector((v) => !v)}
                 >
@@ -2150,11 +2166,11 @@ function App() {
                     onClick={() => openExportModal(file)}
                   >
                     <Download size={14} />
-                    Exportar
+                    {t("Exportar")}
                   </button>
                 )}
                 <IconButton
-                  label="Mostrar arquivo no Finder"
+                  label={t("Mostrar arquivo no Finder")}
                   onClick={() => run(() => api.reveal(vault.id, file.name))}
                 >
                   <FolderOpen />
@@ -2168,24 +2184,24 @@ function App() {
                   <div className={"note-split mode-" + mode}>
                     {(mode === "edit" || mode === "split") && (
                       <div className="editor-pane">
-                        <div className="md-quickbar" aria-label="Inserção rápida">
+                        <div className="md-quickbar" aria-label={t("Inserção rápida")}>
                           <button
                             type="button"
                             onClick={() => openCodeBoxModal("sh")}
-                            title="Abrir caixa para colar código copiável (ou digite /code)"
+                            title={t("Abrir caixa para colar código copiável (ou digite /code)")}
                           >
-                            + Código (/code)
+                            {t("+ Código (/code)")}
                           </button>
                           <button
                             type="button"
                             onClick={() => openCodeBoxModal("copy")}
-                            title="Inserir box destacada pronta para copiar (ou digite /copy)"
+                            title={t("Inserir box destacada pronta para copiar (ou digite /copy)")}
                           >
-                            + Copiável
+                            {t("+ Copiável")}
                           </button>
                           <button
                             type="button"
-                            onClick={() => insertMarkdownSnippet("\n## Seção\n")}
+                            onClick={() => insertMarkdownSnippet(t("\n## Seção\n"))}
                           >
                             H2
                           </button>
@@ -2193,7 +2209,7 @@ function App() {
                             type="button"
                             onClick={() => insertMarkdownSnippet("**negrito**")}
                           >
-                            Negrito
+                            {t("Negrito")}
                           </button>
                           <button
                             type="button"
@@ -2217,7 +2233,7 @@ function App() {
                             type="button"
                             onClick={() =>
                               insertMarkdownSnippet(
-                                "\n```mermaid\nflowchart LR\n  A[Ideia] --> B[Nota]\n```\n",
+                                "\n" + t("```mermaid\nflowchart LR\n  A[Ideia] --> B[Nota]\n```\n"),
                               )
                             }
                           >
@@ -2236,7 +2252,7 @@ function App() {
                           <div
                             className="slash-menu"
                             role="listbox"
-                            aria-label="Comandos rápidos"
+                            aria-label={t("Comandos rápidos")}
                           >
                             {filteredSlashCommands.map((item, idx) => (
                               <button
@@ -2266,7 +2282,7 @@ function App() {
                         <textarea
                           ref={editorRef}
                           className={"editor layout-" + mdLayout}
-                          aria-label="Editor Markdown"
+                          aria-label={t("Editor Markdown")}
                           readOnly={busy}
                           autoFocus={mode === "edit"}
                           spellCheck={false}
@@ -2367,7 +2383,7 @@ function App() {
 
                 {kind === "drawing" && (
                   <div className="canvas">
-                    <Suspense fallback={<p className="hint">Abrindo desenho…</p>}>
+                    <Suspense fallback={<p className="hint">{t("Abrindo desenho…")}</p>}>
                       <Drawing
                         key={file.viewId}
                         initial={file.content}
@@ -2379,7 +2395,7 @@ function App() {
                 )}
 
                 {kind === "pdf" && (
-                  <Suspense fallback={<p className="hint">Abrindo PDF…</p>}>
+                  <Suspense fallback={<p className="hint">{t("Abrindo PDF…")}</p>}>
                     <PdfAnnotator
                       key={file.viewId}
                       vault={vault.id}
@@ -2394,15 +2410,15 @@ function App() {
                           const dir = parent(file.name);
                           const stem = leaf(file.name).replace(/\.pdf$/i, "");
                           const target = dir
-                            ? `${dir}/${stem} (anotado).pdf`
-                            : `${stem} (anotado).pdf`;
+                            ? dir + "/" + stem + t(" (anotado).pdf")
+                            : stem + t(" (anotado).pdf");
                           const res = await api.exportPdf(
                             vault.id,
                             target,
                             htmlDoc,
                           );
                           setEntries(await api.list(vault.id));
-                          notify("Cópia anotada salva em " + res.name);
+                          notify(t("Cópia anotada salva em ") + res.name);
                         });
                       }}
                     />
@@ -2434,18 +2450,18 @@ function App() {
                     <button
                       onClick={() => run(() => api.reveal(vault.id, file.name))}
                     >
-                      Mostrar no Finder
+                      {t("Mostrar no Finder")}
                     </button>
                   </div>
                 )}
               </div>
 
               {showInspector && (
-                <aside className="inspector" aria-label="Índice e Backlinks">
+                <aside className="inspector" aria-label={t("Índice e Backlinks")}>
                   {kind === "note" && (
                     <>
                       <div className="inspector-section">
-                        <h3>Índice</h3>
+                        <h3>{t("Índice")}</h3>
                         {outline.length ? (
                           <ul className="outline-list">
                             {outline.map((h, i) => (
@@ -2468,7 +2484,7 @@ function App() {
                           </ul>
                         ) : (
                           <p className="hint">
-                            Adicione títulos (#, ##) para gerar índice.
+                            {t("Adicione títulos (#, ##) para gerar índice.")}
                           </p>
                         )}
                       </div>
@@ -2483,7 +2499,7 @@ function App() {
                             ))}
                           </div>
                         ) : (
-                          <p className="hint">Use #tags no texto.</p>
+                          <p className="hint">{t("Use #tags no texto.")}</p>
                         )}
                       </div>
                     </>
@@ -2512,7 +2528,7 @@ function App() {
                       </div>
                     ) : (
                       <p className="hint">
-                        Nenhuma nota ou quadro aponta para este arquivo ainda.
+                        {t("Nenhuma nota ou quadro aponta para este arquivo ainda.")}
                       </p>
                     )}
                   </div>
@@ -2523,11 +2539,11 @@ function App() {
             <footer>
               <span>
                 <Check size={14} />
-                {status}
+                {t(status)}
               </span>
               <span>
                 {kind === "note"
-                  ? wordCount + (wordCount === 1 ? " palavra" : " palavras")
+                  ? wordCount + (wordCount === 1 ? t(" palavra") : t(" palavras"))
                   : types[kind]}
               </span>
             </footer>
@@ -2535,21 +2551,21 @@ function App() {
         ) : (
           <div className="empty">
             <Sun size={32} />
-            <h1>{busy ? "Abrindo caderno…" : "Seu caderno"}</h1>
+            <h1>{busy ? t("Abrindo caderno…") : t("Seu caderno")}</h1>
             <div className="empty-actions">
               <button
                 className="primary"
                 disabled={busy || !vault}
                 onClick={() => newItem("note")}
               >
-                Criar primeira nota
+                {t("Criar primeira nota")}
               </button>
               <button
                 className="secondary-btn"
                 disabled={busy || !vault}
                 onClick={() => newItem("board")}
               >
-                <LayoutGrid size={15} /> Criar quadro modular
+                <LayoutGrid size={15} />{" "}{t("Criar quadro modular")}
               </button>
             </div>
           </div>
@@ -2576,6 +2592,8 @@ function App() {
 
       {modal === "settings" && (
         <AppearanceStudio
+          language={language}
+          changeLanguage={changeLanguage}
           prefs={prefs}
           update={setPrefs}
           snippets={snippets}
@@ -2593,10 +2611,10 @@ function App() {
       )}
 
       {modal === "folder" && (
-        <Modal heading="Nova pasta" close={() => setModal("")}>
+        <Modal heading={t("Nova pasta")} close={() => setModal("")}>
           <form onSubmit={createFolder} className="fields">
             <label className="stack">
-              Nome
+              {t("Nome")}
               <input
                 autoFocus
                 value={name}
@@ -2605,7 +2623,7 @@ function App() {
               />
             </label>
             <label className="stack">
-              Pasta
+              {t("Pasta")}
               <select
                 value={folder}
                 onChange={(e) => setFolder(e.target.value)}
@@ -2620,30 +2638,30 @@ function App() {
             </label>
             {formError && <p role="alert">{formError}</p>}
             <button disabled={busy} className="primary">
-              Criar
+              {t("Criar")}
             </button>
           </form>
         </Modal>
       )}
 
       {modal === "export" && file && (
-        <Modal heading="Exportar para o cofre" close={() => setModal("")}>
+        <Modal heading={t("Exportar para o cofre")} close={() => setModal("")}>
           <form onSubmit={submitExport} className="fields">
             <label>
-              Formato
+              {t("Formato")}
               <select
-                aria-label="Formato de exportação"
+                aria-label={t("Formato de exportação")}
                 value={exportFormat}
                 onChange={(e) => setExportFormat(e.target.value)}
               >
                 <option value="pdf">PDF (.pdf)</option>
                 {kind !== "html" && (
-                  <option value="html">HTML autônomo (.html)</option>
+                  <option value="html">{t("HTML autônomo (.html)")}</option>
                 )}
               </select>
             </label>
             <label className="stack">
-              Nome do arquivo
+              {t("Nome do arquivo")}
               <input
                 autoFocus
                 value={name}
@@ -2652,10 +2670,10 @@ function App() {
               />
             </label>
             <label className="stack">
-              Pasta de destino no cofre
+              {t("Pasta de destino no cofre")}
               <input
                 list="vault-folders"
-                placeholder="Raiz do cofre ou ex: Exportados"
+                placeholder={t("Raiz do cofre ou ex: Exportados")}
                 value={folder}
                 onChange={(e) => setFolder(e.target.value)}
               />
@@ -2672,8 +2690,8 @@ function App() {
             {formError && <p role="alert">{formError}</p>}
             <button disabled={busy} className="primary">
               {busy
-                ? "Exportando…"
-                : `Salvar ${exportFormat.toUpperCase()} no cofre`}
+                ? t("Exportando…")
+                : t("Salvar {0} no cofre", exportFormat.toUpperCase())}
             </button>
           </form>
         </Modal>
@@ -2683,22 +2701,22 @@ function App() {
         <Modal
           heading={
             codeLang === "copy"
-              ? "Box pronta para copiar"
-              : "Inserir bloco de código"
+              ? t("Box pronta para copiar")
+              : t("Inserir bloco de código")
           }
           close={() => setModal("")}
           wide
         >
           <form onSubmit={submitCodeBox} className="fields">
             <label>
-              Formato / Linguagem
+              {t("Formato / Linguagem")}
               <select
-                aria-label="Linguagem do bloco"
+                aria-label={t("Linguagem do bloco")}
                 value={codeLang}
                 onChange={(e) => setCodeLang(e.target.value)}
               >
                 <option value="sh">Terminal / Bash (sh)</option>
-                <option value="copy">Pronto para copiar (box destacada)</option>
+                <option value="copy">{t("Pronto para copiar (box destacada)")}</option>
                 <option value="js">JavaScript (js)</option>
                 <option value="ts">TypeScript (ts)</option>
                 <option value="python">Python (python)</option>
@@ -2707,17 +2725,17 @@ function App() {
                 <option value="html">HTML (html)</option>
                 <option value="css">CSS (css)</option>
                 <option value="yaml">YAML (yaml)</option>
-                <option value="plain">Texto simples</option>
+                <option value="plain">{t("Texto simples")}</option>
               </select>
             </label>
             <label className="stack">
-              Conteúdo (cole aqui — ⌘Enter para inserir)
+              {t("Conteúdo (cole aqui — ⌘Enter para inserir)")}
               <textarea
                 autoFocus
                 rows="8"
                 spellCheck={false}
-                aria-label="Conteúdo do bloco de código"
-                placeholder="Cole o código, comando ou texto pronto para copiar…"
+                aria-label={t("Conteúdo do bloco de código")}
+                placeholder={t("Cole o código, comando ou texto pronto para copiar…")}
                 value={codeDraft}
                 onChange={(e) => setCodeDraft(e.target.value)}
                 onKeyDown={(e) => {
@@ -2729,7 +2747,7 @@ function App() {
               />
             </label>
             <button type="submit" className="primary">
-              Inserir bloco
+              {t("Inserir bloco")}
             </button>
           </form>
         </Modal>
@@ -2737,12 +2755,12 @@ function App() {
 
       {modal === "manage" && manageTarget && (
         <Modal
-          heading={"Gerenciar " + leaf(manageTarget.name)}
+          heading={t("Gerenciar ") + leaf(manageTarget.name)}
           close={() => setModal("")}
         >
           <form onSubmit={submitRenameOrMove} className="fields">
             <label className="stack">
-              Novo nome
+              {t("Novo nome")}
               <input
                 autoFocus
                 value={name}
@@ -2751,7 +2769,7 @@ function App() {
               />
             </label>
             <label className="stack">
-              Pasta
+              {t("Pasta")}
               <select
                 value={folder}
                 onChange={(e) => setFolder(e.target.value)}
@@ -2772,7 +2790,7 @@ function App() {
             {formError && <p role="alert">{formError}</p>}
             <div className="manage-actions">
               <button disabled={busy} className="primary">
-                Renomear / Mover
+                {t("Renomear / Mover")}
               </button>
               <button
                 type="button"
@@ -2780,7 +2798,7 @@ function App() {
                 disabled={busy}
                 onClick={() => trashItem(manageTarget.name)}
               >
-                <Trash2 size={14} /> Mover para Lixeira
+                <Trash2 size={14} />{" "}{t("Mover para Lixeira")}
               </button>
             </div>
           </form>

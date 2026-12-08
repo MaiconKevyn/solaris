@@ -1,3 +1,4 @@
+import { t } from "../desktop/i18n.mjs";
 // Keep the write queue independent of React render timing. Navigation awaits flush().
 export function documentSession(save, report, onConflict) {
   let doc = null;
@@ -35,7 +36,7 @@ export function documentSession(save, report, onConflict) {
       clearTimeout(timer);
       timer = setTimeout(
         () =>
-          flush().catch((error) => report("Falha ao salvar: " + error.message)),
+          flush().catch((error) => report(t("Falha ao salvar: ") + error.message)),
         450,
       );
     },

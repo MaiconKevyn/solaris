@@ -1,3 +1,4 @@
+import { t } from "../desktop/i18n.mjs";
 import React, { useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
 
@@ -24,6 +25,8 @@ export const defaultAppearance = {
 };
 
 export default function AppearanceStudio({
+  language,
+  changeLanguage,
   prefs,
   update,
   snippets,
@@ -87,7 +90,7 @@ export default function AppearanceStudio({
   };
 
   return (
-    <Modal heading="Aparência" close={close} wide>
+    <Modal heading={t("Configurações")} close={close} wide>
       <div className="studio-tabs" role="tablist">
         <button
           type="button"
@@ -95,7 +98,7 @@ export default function AppearanceStudio({
           aria-selected={tab === "visual"}
           onClick={() => setTab("visual")}
         >
-          Visual &amp; Presets
+          {t("Visual & Presets")}
         </button>
         <button
           type="button"
@@ -103,7 +106,7 @@ export default function AppearanceStudio({
           aria-selected={tab === "board"}
           onClick={() => setTab("board")}
         >
-          Quadros &amp; Tipografia
+          {t("Quadros & Tipografia")}
         </button>
         <button
           type="button"
@@ -113,7 +116,27 @@ export default function AppearanceStudio({
         >
           CSS Snippets ({snippets.length})
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "language"}
+          onClick={() => setTab("language")}
+        >
+          {t("Idioma")}
+        </button>
       </div>
+
+      {tab === "language" && (
+        <div className="fields">
+          <label>
+            {t("Idioma do aplicativo")}
+            <select value={language} onChange={(event) => changeLanguage(event.target.value)}>
+              <option value="pt-BR" lang="pt-BR">Português (Brasil)</option>
+              <option value="en-US" lang="en-US">English (US)</option>
+            </select>
+          </label>
+        </div>
+      )}
 
       {tab === "visual" && (
         <div className="fields">
@@ -133,25 +156,25 @@ export default function AppearanceStudio({
                 >
                   <span style={{ background: p.accent }} />
                 </span>
-                <span>{p.label}</span>
+                <span>{t(p.label)}</span>
               </button>
             ))}
           </div>
 
           <label>
-            Tema
+            {t("Tema")}
             <select
-              aria-label="Tema"
+              aria-label={t("Tema")}
               value={prefs.theme}
               onChange={(e) => field("theme", e.target.value)}
             >
-              <option value="system">Do sistema</option>
-              <option value="light">Claro</option>
-              <option value="dark">Escuro</option>
+              <option value="system">{t("Do sistema")}</option>
+              <option value="light">{t("Claro")}</option>
+              <option value="dark">{t("Escuro")}</option>
             </select>
           </label>
           <label>
-            Cor de destaque
+            {t("Cor de destaque")}
             <input
               type="color"
               value={prefs.accent}
@@ -159,7 +182,7 @@ export default function AppearanceStudio({
             />
           </label>
           <label className="stack">
-            CSS personalizado
+            {t("CSS personalizado")}
             <textarea
               rows="4"
               spellCheck={false}
@@ -169,7 +192,7 @@ export default function AppearanceStudio({
             />
           </label>
           <button type="button" onClick={() => update(defaultAppearance)}>
-            Restaurar aparência padrão
+            {t("Restaurar aparência padrão")}
           </button>
         </div>
       )}
@@ -177,31 +200,31 @@ export default function AppearanceStudio({
       {tab === "board" && (
         <div className="fields">
           <label>
-            Fonte de títulos
+            {t("Fonte de títulos")}
             <select
-              aria-label="Fonte de títulos"
+              aria-label={t("Fonte de títulos")}
               value={prefs.headingFont || "serif"}
               onChange={(e) => field("headingFont", e.target.value)}
             >
-              <option value="serif">Serifada (Georgia)</option>
-              <option value="sans-serif">Sem serifa</option>
-              <option value="monospace">Monoespaçada</option>
+              <option value="serif">{t("Serifada (Georgia)")}</option>
+              <option value="sans-serif">{t("Sem serifa")}</option>
+              <option value="monospace">{t("Monoespaçada")}</option>
             </select>
           </label>
           <label>
-            Fonte de leitura
+            {t("Fonte de leitura")}
             <select
-              aria-label="Fonte de leitura"
+              aria-label={t("Fonte de leitura")}
               value={prefs.font}
               onChange={(e) => field("font", e.target.value)}
             >
-              <option value="serif">Serifada</option>
-              <option value="sans-serif">Sem serifa</option>
-              <option value="monospace">Monoespaçada</option>
+              <option value="serif">{t("Serifada")}</option>
+              <option value="sans-serif">{t("Sem serifa")}</option>
+              <option value="monospace">{t("Monoespaçada")}</option>
             </select>
           </label>
           <label>
-            Tamanho · {prefs.size} px
+            {t("Tamanho ·")}{" "}{prefs.size} px
             <input
               type="range"
               min="14"
@@ -211,7 +234,7 @@ export default function AppearanceStudio({
             />
           </label>
           <label>
-            Largura · {prefs.width} px
+            {t("Largura ·")}{" "}{prefs.width} px
             <input
               type="range"
               min="480"
@@ -222,22 +245,22 @@ export default function AppearanceStudio({
             />
           </label>
           <label>
-            Fundo dos Quadros (.sboard)
+            {t("Fundo dos Quadros (.sboard)")}
             <select
-              aria-label="Fundo dos Quadros"
+              aria-label={t("Fundo dos Quadros")}
               value={prefs.boardBg || "dots"}
               onChange={(e) => field("boardBg", e.target.value)}
             >
-              <option value="dots">Pontilhado</option>
-              <option value="grid">Quadriculado</option>
-              <option value="lined">Pautado</option>
-              <option value="stripes">Listrado</option>
+              <option value="dots">{t("Pontilhado")}</option>
+              <option value="grid">{t("Quadriculado")}</option>
+              <option value="lined">{t("Pautado")}</option>
+              <option value="stripes">{t("Listrado")}</option>
               <option value="diagonal">Diagonal</option>
-              <option value="plain">Sem nada (Liso)</option>
+              <option value="plain">{t("Sem nada (Liso)")}</option>
             </select>
           </label>
           <label>
-            Arredondamento dos boxes · {prefs.boxRadius ?? 12} px
+            {t("Arredondamento dos boxes ·")}{" "}{prefs.boxRadius ?? 12} px
             <input
               type="range"
               min="0"
@@ -252,18 +275,17 @@ export default function AppearanceStudio({
       {tab === "snippets" && (
         <div className="fields">
           <p className="hint" style={{ padding: 0, margin: 0 }}>
-            Snippets salvos em <code>.solaris/snippets/</code> dentro do cofre
-            atual. Ative ou desative estilos modulares como no Obsidian.
+            {t("Snippets salvos em")}{" "}<code>.solaris/snippets/</code>{" "}{t("dentro do cofre atual. Ative ou desative estilos modulares como no Obsidian.")}
           </p>
           <form onSubmit={handleCreateSnippet} className="snippet-create-row">
             <input
-              aria-label="Nome do snippet CSS"
-              placeholder="ex: boxes-coloridos.css"
+              aria-label={t("Nome do snippet CSS")}
+              placeholder={t("ex: boxes-coloridos.css")}
               value={newSnippetName}
               onChange={(e) => setNewSnippetName(e.target.value)}
             />
             <button type="submit" className="primary">
-              <Plus size={14} /> Criar
+              <Plus size={14} />{" "}{t("Criar")}
             </button>
           </form>
           {snippetError && <p role="alert">{snippetError}</p>}
@@ -288,13 +310,13 @@ export default function AppearanceStudio({
                       setSnippetDraft(s.css);
                     }}
                   >
-                    Editar
+                    {t("Editar")}
                   </button>
                   <button
                     type="button"
                     className="icon danger-icon"
-                    title="Excluir snippet"
-                    aria-label={"Excluir " + s.name}
+                    title={t("Excluir snippet")}
+                    aria-label={t("Excluir ") + s.name}
                     onClick={() => onDeleteSnippet(s.name)}
                   >
                     <Trash2 size={14} />
@@ -303,18 +325,18 @@ export default function AppearanceStudio({
               </div>
             ))}
             {snippets.length === 0 && (
-              <p className="hint">Nenhum snippet neste cofre ainda.</p>
+              <p className="hint">{t("Nenhum snippet neste cofre ainda.")}</p>
             )}
           </div>
 
           {editingSnippet && (
             <div className="snippet-editor-box">
               <div className="snippet-editor-head">
-                <strong>Editando {editingSnippet}</strong>
+                <strong>{t("Editando")}{" "}{editingSnippet}</strong>
                 <button
                   type="button"
                   className="icon"
-                  aria-label="Cancelar edição"
+                  aria-label={t("Cancelar edição")}
                   onClick={() => setEditingSnippet(null)}
                 >
                   <X size={14} />
@@ -331,7 +353,7 @@ export default function AppearanceStudio({
                 className="primary"
                 onClick={handleSaveEditedSnippet}
               >
-                Salvar snippet
+                {t("Salvar snippet")}
               </button>
             </div>
           )}

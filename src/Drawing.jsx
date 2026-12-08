@@ -1,3 +1,4 @@
+import { getLanguage, t } from "../desktop/i18n.mjs";
 import React, { useMemo, useRef } from "react";
 import { Excalidraw, serializeAsJSON, MainMenu } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
@@ -17,12 +18,12 @@ export default function Drawing({ initial, change, dark }) {
   if (!data)
     return (
       <div className="empty">
-        O arquivo não contém uma cena Excalidraw válida.
+        {t("O arquivo não contém uma cena Excalidraw válida.")}
       </div>
     );
   return (
     <Excalidraw
-      langCode="pt-BR"
+      langCode={getLanguage() === "en-US" ? "en" : "pt-BR"}
       theme={dark ? "dark" : "light"}
       initialData={data}
       onChange={(elements, state, files) => {

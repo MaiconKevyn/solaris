@@ -1,3 +1,4 @@
+import { t } from "../desktop/i18n.mjs";
 const margin = 36;
 const gap = 20;
 
@@ -25,7 +26,7 @@ export function freePosition(nodes, box, canvasWidth = 1100) {
     }
     if (x + box.width <= right) return { x, y };
   }
-  throw new Error("Não foi possível posicionar o bloco.");
+  throw new Error(t("Não foi possível posicionar o bloco."));
 }
 
 export function hasOverlap(nodes) {

@@ -1911,7 +1911,7 @@ nav.drag-over-root {
   color: var(--fg);
   box-shadow: 0 1px 2px #0002;
 }
-.pdf-mode-pill button[aria-label="Editar PDF"].active {
+.pdf-mode-pill .pdf-edit-toggle.active {
   color: var(--accent);
 }
 

@@ -1,3 +1,4 @@
+import { t } from "../desktop/i18n.mjs";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Code2,
@@ -17,12 +18,12 @@ export function PdfViewer({ vault, file, boards, onPinToBoard }) {
     <div className="doc-viewer">
       <div className="doc-subbar">
         <span className="badge-pill">
-          <ShieldCheck size={13} /> PDF Local · Leitor Nativo
+          <ShieldCheck size={13} />{" "}{t("PDF Local · Leitor Nativo")}
         </span>
         {boards.length > 0 && (
           <div className="doc-subbar-group">
             <select
-              aria-label="Escolher quadro para fixar PDF"
+              aria-label={t("Escolher quadro para fixar PDF")}
               value={targetBoard || boards[0]?.name || ""}
               onChange={(e) => setTargetBoard(e.target.value)}
             >
@@ -43,7 +44,7 @@ export function PdfViewer({ vault, file, boards, onPinToBoard }) {
                 })
               }
             >
-              <LayoutGrid size={13} /> Fixar no Quadro
+              <LayoutGrid size={13} />{" "}{t("Fixar no Quadro")}
             </button>
           </div>
         )}
@@ -152,9 +153,9 @@ export function HtmlViewer({
       <div className="doc-subbar">
         <div className="segment">
           {[
-            ["preview", Eye, "Visualizar"],
-            ["split", Columns2, "Dividido"],
-            ["code", Code2, "Código"],
+            ["preview", Eye, t("Visualizar")],
+            ["split", Columns2, t("Dividido")],
+            ["code", Code2, t("Código")],
           ].map(([key, Icon, label]) => (
             <button
               key={key}
@@ -170,7 +171,7 @@ export function HtmlViewer({
 
         <div className="doc-subbar-group">
           <span className="badge-pill">
-            <ShieldCheck size={13} /> Sandbox Offline
+            <ShieldCheck size={13} />{" "}{t("Sandbox Offline")}
           </span>
           <label className="mini-check">
             <input
@@ -181,12 +182,12 @@ export function HtmlViewer({
                 patchViewState(vaultName, file, { allowScripts: e.target.checked }, true);
               }}
             />
-            Permitir JS local
+            {t("Permitir JS local")}
           </label>
           {boards.length > 0 && (
             <>
               <select
-                aria-label="Escolher quadro para fixar HTML"
+                aria-label={t("Escolher quadro para fixar HTML")}
                 value={targetBoard || boards[0]?.name || ""}
                 onChange={(e) => setTargetBoard(e.target.value)}
               >
@@ -207,7 +208,7 @@ export function HtmlViewer({
                   })
                 }
               >
-                <LayoutGrid size={13} /> Fixar no Quadro
+                <LayoutGrid size={13} />{" "}{t("Fixar no Quadro")}
               </button>
             </>
           )}
@@ -219,7 +220,7 @@ export function HtmlViewer({
           <textarea
             ref={codeRef}
             className="html-code-editor"
-            aria-label="Editor HTML"
+            aria-label={t("Editor HTML")}
             readOnly={busy}
             spellCheck={false}
             value={body}

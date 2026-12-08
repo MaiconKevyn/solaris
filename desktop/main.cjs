@@ -1,3 +1,4 @@
+const { getLanguage, languages, setLanguage, t } = require("./i18n.mjs");
 const {
   app,
   BrowserWindow,
@@ -35,7 +36,8 @@ let vault,
   win,
   allowClose = false;
 const configPath = () => path.join(app.getPath("userData"), "vault.json");
-const descriptor = () => ({ id: vault.id, name: path.basename(vault.root) });
+const languagePath = () => path.join(app.getPath("userData"), "language");
+const descriptor = () => ({ id: vault.id, name: path.basename(vault.root), language: getLanguage() });
 const send = (command) => win?.webContents.send("solaris:command", command);
 
 const MIME_TYPES = {
@@ -116,16 +118,24 @@ function registerIPC() {
         event.senderFrame !== win?.webContents.mainFrame ||
         event.senderFrame.url !== "solaris://app/index.html"
       )
-        throw new Error("Janela inválida.");
+        throw new Error(t("Janela inválida."));
       if (scoped && args.shift() !== vault.id)
-        throw new Error("Este cofre já foi fechado.");
+        throw new Error(t("Este cofre já foi fechado."));
       return fn(...args);
     });
   }
   handle("current", descriptor, false);
+  handle("setLanguage", async (language) => {
+    if (!languages.includes(language)) throw new Error(t("Idioma inválido."));
+    const settings = languagePath();
+    await fs.writeFile(settings + ".tmp", language);
+    await fs.rename(settings + ".tmp", settings);
+    setLanguage(language);
+    updateMenu();
+  }, false);
   handle("choose", async () => {
     const pick = await dialog.showOpenDialog(win, {
-      title: "Abrir cofre",
+      title: t("Abrir cofre"),
       properties: ["openDirectory", "createDirectory"],
     });
     if (pick.canceled) return null;
@@ -155,12 +165,12 @@ function registerIPC() {
   });
   handle("exportHtml", async (targetPath, htmlDocument) => {
     if (typeof htmlDocument !== "string")
-      throw new Error("Conteúdo HTML inválido.");
+      throw new Error(t("Conteúdo HTML inválido."));
     return vault.writeExport(targetPath, htmlDocument);
   });
   handle("exportPdf", async (targetPath, htmlDocument) => {
     if (typeof htmlDocument !== "string")
-      throw new Error("Conteúdo HTML inválido para gerar PDF.");
+      throw new Error(t("Conteúdo HTML inválido para gerar PDF."));
     const pdfBuffer = await renderHtmlToPdfBuffer(htmlDocument);
     return vault.writeExport(targetPath, pdfBuffer);
   });
@@ -170,9 +180,9 @@ function registerIPC() {
   handle("readPdfBytes", async (name) => {
     const file = await vault.resolve(name);
     const stat = await fs.stat(file);
-    if (!stat.isFile()) throw new Error("Arquivo PDF inválido.");
+    if (!stat.isFile()) throw new Error(t("Arquivo PDF inválido."));
     if (stat.size > 80 * 1024 * 1024)
-      throw new Error("PDF grande demais para abrir no editor (> 80 MB).");
+      throw new Error(t("PDF grande demais para abrir no editor (> 80 MB)."));
     return new Uint8Array(await fs.readFile(file));
   });
   handle("readAnnotations", (name) => vault.readAnnotations(name));
@@ -192,7 +202,7 @@ function registerIPC() {
     const destination = vault;
     const selected = await dialog.showOpenDialog(win, {
       properties: ["openFile", "multiSelections"],
-      title: "Importar arquivos",
+      title: t("Importar arquivos"),
     });
     return destination.importFiles(folder, selected.filePaths);
   });
@@ -209,7 +219,7 @@ function registerIPC() {
     if (!mime) return null;
     const file = await vault.resolve(name);
     if ((await fs.stat(file)).size > 24 * 1024 * 1024)
-      throw new Error("Imagem grande demais para pré-visualização.");
+      throw new Error(t("Imagem grande demais para pré-visualização."));
     return (
       "data:image/" +
       mime +
@@ -228,6 +238,114 @@ function registerIPC() {
       win.close();
     },
     false,
+  );
+}
+
+function updateMenu() {
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      {
+        label: "Solaris",
+        role: "appMenu",
+        submenu: [
+          { role: "about", label: t("Sobre o Solaris") },
+          { type: "separator" },
+          { role: "services", label: t("Serviços") },
+          { type: "separator" },
+          { role: "hide", label: t("Ocultar Solaris") },
+          { role: "hideOthers", label: t("Ocultar outros") },
+          { role: "unhide", label: t("Mostrar tudo") },
+          { type: "separator" },
+          { role: "quit", label: t("Sair do Solaris") },
+        ],
+      },
+      {
+        label: t("Arquivo"),
+        submenu: [
+          {
+            label: t("Nova nota"),
+            accelerator: "CmdOrCtrl+N",
+            click: () => send("note"),
+          },
+          {
+            label: t("Novo quadro"),
+            accelerator: "CmdOrCtrl+Shift+N",
+            click: () => send("board"),
+          },
+          {
+            label: t("Novo desenho"),
+            click: () => send("drawing"),
+          },
+          {
+            label: t("Novo HTML"),
+            click: () => send("html"),
+          },
+          { type: "separator" },
+          {
+            label: t("Abrir cofre…"),
+            accelerator: "CmdOrCtrl+O",
+            click: () => send("choose"),
+          },
+          {
+            label: t("Salvar"),
+            accelerator: "CmdOrCtrl+S",
+            click: () => send("save"),
+          },
+          {
+            label: t("Exportar PDF / HTML…"),
+            accelerator: "CmdOrCtrl+Shift+E",
+            click: () => send("export"),
+          },
+          { type: "separator" },
+          { role: "close", label: t("Fechar janela") },
+        ],
+      },
+      {
+        label: t("Editar"),
+        submenu: [
+          { role: "undo", label: t("Desfazer") },
+          { role: "redo", label: t("Refazer") },
+          { type: "separator" },
+          { role: "cut", label: t("Recortar") },
+          { role: "copy", label: t("Copiar") },
+          { role: "paste", label: t("Colar") },
+          { role: "pasteAndMatchStyle", label: t("Colar e combinar estilo") },
+          { role: "delete", label: t("Excluir") },
+          { role: "selectAll", label: t("Selecionar tudo") },
+        ],
+      },
+      {
+        label: t("Visualização"),
+        submenu: [
+          {
+            label: t("Paleta de comandos"),
+            accelerator: "CmdOrCtrl+P",
+            click: () => send("palette"),
+          },
+          {
+            label: t("Buscar arquivos"),
+            accelerator: "CmdOrCtrl+K",
+            click: () => send("search"),
+          },
+          {
+            label: t("Configurações"),
+            accelerator: "CmdOrCtrl+,",
+            click: () => send("settings"),
+          },
+          { role: "togglefullscreen", label: t("Alternar tela cheia") },
+        ],
+      },
+      {
+        role: "windowMenu",
+        label: t("Janela"),
+        submenu: [
+          { role: "minimize", label: t("Minimizar") },
+          { role: "zoom", label: "Zoom" },
+          { type: "separator" },
+          { role: "front", label: t("Trazer tudo para frente") },
+        ],
+      },
+    ]),
   );
 }
 
@@ -334,75 +452,11 @@ else
       );
       vault = await startVault();
       registerIPC();
-      Menu.setApplicationMenu(
-        Menu.buildFromTemplate([
-          { role: "appMenu" },
-          {
-            label: "Arquivo",
-            submenu: [
-              {
-                label: "Nova nota",
-                accelerator: "CmdOrCtrl+N",
-                click: () => send("note"),
-              },
-              {
-                label: "Novo quadro",
-                accelerator: "CmdOrCtrl+Shift+N",
-                click: () => send("board"),
-              },
-              {
-                label: "Novo desenho",
-                click: () => send("drawing"),
-              },
-              {
-                label: "Novo HTML",
-                click: () => send("html"),
-              },
-              { type: "separator" },
-              {
-                label: "Abrir cofre…",
-                accelerator: "CmdOrCtrl+O",
-                click: () => send("choose"),
-              },
-              {
-                label: "Salvar",
-                accelerator: "CmdOrCtrl+S",
-                click: () => send("save"),
-              },
-              {
-                label: "Exportar PDF / HTML…",
-                accelerator: "CmdOrCtrl+Shift+E",
-                click: () => send("export"),
-              },
-              { type: "separator" },
-              { role: "close" },
-            ],
-          },
-          { role: "editMenu" },
-          {
-            label: "Visualização",
-            submenu: [
-              {
-                label: "Paleta de comandos",
-                accelerator: "CmdOrCtrl+P",
-                click: () => send("palette"),
-              },
-              {
-                label: "Buscar arquivos",
-                accelerator: "CmdOrCtrl+K",
-                click: () => send("search"),
-              },
-              {
-                label: "Aparência",
-                accelerator: "CmdOrCtrl+,",
-                click: () => send("settings"),
-              },
-              { role: "togglefullscreen" },
-            ],
-          },
-          { role: "windowMenu" },
-        ]),
-      );
+      setLanguage(await fs.readFile(languagePath(), "utf8").catch(error => {
+        if (error.code !== "ENOENT") throw error;
+        return "";
+      }));
+      updateMenu();
       createWindow();
     })
     .catch((error) => {

@@ -1,3 +1,5 @@
+import { useLanguage } from "./useLanguage";
+import { t } from "../desktop/i18n.mjs";
 import React, { memo, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -230,12 +232,13 @@ export const Diagram = memo(function Diagram({ source, dark }) {
 });
 
 export const LocalImage = memo(function LocalImage({ vault, name, alt }) {
+  useLanguage();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     setFailed(false);
   }, [vault, name]);
   if (!name || failed) {
-    return <span>{alt || name || "Imagem indisponível"}</span>;
+    return <span>{alt || name || t("Imagem indisponível")}</span>;
   }
   return (
     <img
@@ -274,13 +277,13 @@ function BoardEmbedCard({ vault, name, navigate }) {
           <LayoutGrid size={14} /> {name}
         </span>
         <button type="button" className="mini-action-btn" onClick={() => navigate(name)}>
-          <ExternalLink size={12} /> Abrir quadro
+          <ExternalLink size={12} />{" "}{t("Abrir quadro")}
         </button>
       </figcaption>
       <div className="embed-board-summary">
         {info ? (
           <>
-            <strong>{info.count} {info.count === 1 ? "box" : "boxes"} no quadro</strong>
+            <strong>{info.count} {info.count === 1 ? "box" : "boxes"}{" "}{t("no quadro")}</strong>
             {info.titles.length > 0 && (
               <div className="embed-chips">
                 {info.titles.map((t, i) => (
@@ -290,7 +293,7 @@ function BoardEmbedCard({ vault, name, navigate }) {
             )}
           </>
         ) : (
-          <span>Carregando resumo do quadro…</span>
+          <span>{t("Carregando resumo do quadro…")}</span>
         )}
       </div>
     </figure>
@@ -412,6 +415,7 @@ function highlightCode(source, lang) {
 }
 
 const CodeBox = memo(function CodeBox({ code, language }) {
+  useLanguage();
   const [copied, setCopied] = useState(false);
   const timerRef = useRef(null);
 
@@ -420,10 +424,10 @@ const CodeBox = memo(function CodeBox({ code, language }) {
   const lang = (language || "").toLowerCase();
   const isCopyCard = lang === "copy" || lang === "snippet";
   const label = isCopyCard
-    ? "Pronto para copiar"
+    ? t("Pronto para copiar")
     : lang
       ? lang.toUpperCase()
-      : "Código";
+      : t("Código");
 
   const handleCopy = () => {
     copyToClipboard(code).then(() => {
@@ -443,12 +447,12 @@ const CodeBox = memo(function CodeBox({ code, language }) {
         <button
           type="button"
           className={"code-copy-btn" + (copied ? " copied" : "")}
-          aria-label="Copiar código"
-          title="Copiar conteúdo"
+          aria-label={t("Copiar código")}
+          title={t("Copiar conteúdo")}
           onClick={handleCopy}
         >
           {copied ? <Check size={13} /> : <Copy size={13} />}
-          <span>{copied ? "Copiado!" : "Copiar"}</span>
+          <span>{copied ? t("Copiado!") : t("Copiar")}</span>
         </button>
       </div>
       <pre className="code-box-pre">
@@ -459,6 +463,7 @@ const CodeBox = memo(function CodeBox({ code, language }) {
 });
 
 const InlineCopyCode = memo(function InlineCopyCode({ text }) {
+  useLanguage();
   const [copied, setCopied] = useState(false);
   const timerRef = useRef(null);
 
@@ -479,8 +484,8 @@ const InlineCopyCode = memo(function InlineCopyCode({ text }) {
       <button
         type="button"
         className="inline-copy-btn"
-        aria-label={`Copiar ${text}`}
-        title={copied ? "Copiado!" : "Copiar trecho"}
+        aria-label={t("Copiar {0}", text)}
+        title={copied ? t("Copiado!") : t("Copiar trecho")}
         onClick={handleCopy}
       >
         {copied ? <Check size={11} /> : <Copy size={11} />}
@@ -510,6 +515,7 @@ const Preview = memo(function Preview({
   textAlign = "left",
   fontOverride = "",
 }) {
+  useLanguage();
   const preparedText = preserveExtraBlankLines(text);
   const articleStyle = {};
   if (textAlign && textAlign !== "left") articleStyle.textAlign = textAlign;
@@ -555,7 +561,7 @@ const Preview = memo(function Preview({
               const type = match[1].toUpperCase();
               return (
                 <aside className={"callout callout-" + type.toLowerCase()}>
-                  <div className="callout-title">{CALLOUT_LABELS[type] || type}</div>
+                  <div className="callout-title">{t(CALLOUT_LABELS[type] || type)}</div>
                   <div className="callout-body">{raw.slice(match[0].length)}</div>
                 </aside>
               );
@@ -583,7 +589,7 @@ const Preview = memo(function Preview({
             const resolved = resolveLink(src, file, entries);
             if (src?.startsWith("./__embed__/")) {
               if (!resolved) {
-                return <span className="embed-missing">Anexo não encontrado: {alt}</span>;
+                return <span className="embed-missing">{t("Anexo não encontrado:")}{" "}{alt}</span>;
               }
               if (/\.excalidraw$/i.test(resolved)) {
                 return (
@@ -597,7 +603,7 @@ const Preview = memo(function Preview({
                         className="mini-action-btn"
                         onClick={() => navigate(resolved)}
                       >
-                        <ExternalLink size={12} /> Abrir desenho
+                        <ExternalLink size={12} />{" "}{t("Abrir desenho")}
                       </button>
                     </figcaption>
                     <div className="embed-excalidraw-box">
@@ -628,7 +634,7 @@ const Preview = memo(function Preview({
                   }
                   const name = resolveLink(href, file, entries);
                   if (name) navigate(name);
-                  else notify("Destino ausente ou ambíguo no cofre.");
+                  else notify(t("Destino ausente ou ambíguo no cofre."));
                 }}
               >
                 {children}

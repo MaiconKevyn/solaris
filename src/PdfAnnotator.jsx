@@ -1,3 +1,5 @@
+import { useLanguage } from "./useLanguage";
+import { t } from "../desktop/i18n.mjs";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
 import { flushViewState, getViewState, patchViewState } from "./viewState";
@@ -114,6 +116,7 @@ const PdfPage = memo(function PdfPage({
   onDeleteItem,
   registerCanvas,
 }) {
+  useLanguage();
   const shellRef = useRef(null);
   const canvasRef = useRef(null);
   const svgRef = useRef(null);
@@ -403,9 +406,9 @@ const PdfPage = memo(function PdfPage({
           {editMode ? (
             <>
               <textarea
-                aria-label="Anotação de texto no PDF"
+                aria-label={t("Anotação de texto no PDF")}
                 autoFocus={!item.text}
-                placeholder="Digite uma anotação…"
+                placeholder={t("Digite uma anotação…")}
                 rows={2}
                 value={item.text}
                 style={{ color: item.color }}
@@ -414,8 +417,8 @@ const PdfPage = memo(function PdfPage({
               <button
                 type="button"
                 className="pdf-note-del"
-                title="Remover nota"
-                aria-label="Remover nota"
+                title={t("Remover nota")}
+                aria-label={t("Remover nota")}
                 onClick={() => onDeleteItem(pageNumber, item.id)}
               >
                 <X size={11} />
@@ -548,7 +551,7 @@ export default function PdfAnnotator({
       return window.solaris
         .saveAnnotations(vault, file, { pages: dataToSave })
         .then(() => setSaveState("Anotações salvas"))
-        .catch((e) => setSaveState("Erro ao salvar: " + e.message));
+        .catch((e) => setSaveState(t("Erro ao salvar: ") + e.message));
     },
     [vault, file],
   );
@@ -632,7 +635,7 @@ export default function PdfAnnotator({
         setLoading(false);
       })().catch((err) => {
         if (active) {
-          setError(err?.message || "Não foi possível abrir o PDF.");
+          setError(err?.message || t("Não foi possível abrir o PDF."));
           setLoading(false);
         }
       });
@@ -932,15 +935,15 @@ export default function PdfAnnotator({
         <div
           className="pdf-markup-bar"
           role="toolbar"
-          aria-label="Ferramentas de anotação de PDF"
+          aria-label={t("Ferramentas de anotação de PDF")}
         >
           <div className="markup-group">
             {[
-              ["pen", PenTool, "Lápis"],
-              ["highlighter", Highlighter, "Marca-texto"],
-              ["rect", Square, "Destaque"],
-              ["text", Type, "Texto"],
-              ["eraser", Eraser, "Borracha"],
+              ["pen", PenTool, t("Lápis")],
+              ["highlighter", Highlighter, t("Marca-texto")],
+              ["rect", Square, t("Destaque")],
+              ["text", Type, t("Texto")],
+              ["eraser", Eraser, t("Borracha")],
             ].map(([id, Icon, label]) => (
               <button
                 key={id}
@@ -959,7 +962,7 @@ export default function PdfAnnotator({
           {tool !== "eraser" && (
             <>
               <div className="markup-sep" />
-              <div className="markup-swatches" role="group" aria-label="Cores">
+              <div className="markup-swatches" role="group" aria-label={t("Cores")}>
                 {activeColors.map((c) => (
                   <button
                     key={c.value}
@@ -968,8 +971,8 @@ export default function PdfAnnotator({
                       "color-swatch" + (activeColor === c.value ? " active" : "")
                     }
                     style={{ background: c.value }}
-                    title={c.label}
-                    aria-label={c.label}
+                    title={t(c.label)}
+                    aria-label={t(c.label)}
                     onClick={() =>
                       tool === "highlighter"
                         ? setHighlightColor(c.value)
@@ -984,7 +987,7 @@ export default function PdfAnnotator({
           {(tool === "pen" || tool === "highlighter" || tool === "rect") && (
             <>
               <div className="markup-sep" />
-              <div className="markup-sizes" role="group" aria-label="Espessura">
+              <div className="markup-sizes" role="group" aria-label={t("Espessura")}>
                 {activeSizes.map((sz, idx) => (
                   <button
                     key={sz}
@@ -992,8 +995,8 @@ export default function PdfAnnotator({
                     className={
                       "size-dot-btn" + (activeSize === sz ? " active" : "")
                     }
-                    title={["Fino", "Médio", "Grosso"][idx]}
-                    aria-label={["Fino", "Médio", "Grosso"][idx]}
+                    title={[t("Fino"), t("Médio"), t("Grosso")][idx]}
+                    aria-label={[t("Fino"), t("Médio"), t("Grosso")][idx]}
                     onClick={() =>
                       tool === "highlighter" ? setHighlightSize(sz) : setPenSize(sz)
                     }
@@ -1012,13 +1015,13 @@ export default function PdfAnnotator({
           )}
 
           {tool === "highlighter" && (
-            <label className="mini-check" title="Mantém o marca-texto perfeitamente reto na horizontal">
+            <label className="mini-check" title={t("Mantém o marca-texto perfeitamente reto na horizontal")}>
               <input
                 type="checkbox"
                 checked={straightHighlight}
                 onChange={(e) => setStraightHighlight(e.target.checked)}
               />
-              Linha reta
+              {t("Linha reta")}
             </label>
           )}
 
@@ -1027,8 +1030,8 @@ export default function PdfAnnotator({
             <button
               type="button"
               className="icon"
-              title="Desfazer (⌘Z)"
-              aria-label="Desfazer"
+              title={t("Desfazer (⌘Z)")}
+              aria-label={t("Desfazer")}
               disabled={!undoStack.length}
               onClick={handleUndo}
             >
@@ -1037,8 +1040,8 @@ export default function PdfAnnotator({
             <button
               type="button"
               className="icon"
-              title="Refazer (⌘⇧Z)"
-              aria-label="Refazer"
+              title={t("Refazer (⌘⇧Z)")}
+              aria-label={t("Refazer")}
               disabled={!redoStack.length}
               onClick={handleRedo}
             >
@@ -1047,8 +1050,8 @@ export default function PdfAnnotator({
             <button
               type="button"
               className="icon danger-icon"
-              title="Limpar anotações desta página"
-              aria-label="Limpar página"
+              title={t("Limpar anotações desta página")}
+              aria-label={t("Limpar página")}
               disabled={!(pagesData[currentPage] || []).length}
               onClick={clearCurrentPage}
             >
@@ -1057,10 +1060,10 @@ export default function PdfAnnotator({
             <button
               type="button"
               className="mini-action-btn"
-              title="Salvar uma cópia PDF com as anotações incorporadas no cofre"
+              title={t("Salvar uma cópia PDF com as anotações incorporadas no cofre")}
               onClick={handleExportAnnotatedPdf}
             >
-              <Download size={12} /> Salvar cópia PDF
+              <Download size={12} />{" "}{t("Salvar cópia PDF")}
             </button>
           </div>
         </div>
@@ -1073,19 +1076,19 @@ export default function PdfAnnotator({
             <button
               type="button"
               className="icon"
-              aria-label="Página anterior"
+              aria-label={t("Página anterior")}
               disabled={currentPage <= 1}
               onClick={() => jumpToPage(currentPage - 1)}
             >
               <ChevronLeft size={14} />
             </button>
             <span>
-              {numPages ? `Pág. ${currentPage} / ${numPages}` : "PDF"}
+              {numPages ? t("Pág. {0} / {1}", currentPage, numPages) : "PDF"}
             </span>
             <button
               type="button"
               className="icon"
-              aria-label="Próxima página"
+              aria-label={t("Próxima página")}
               disabled={currentPage >= numPages}
               onClick={() => jumpToPage(currentPage + 1)}
             >
@@ -1097,7 +1100,7 @@ export default function PdfAnnotator({
             <button
               type="button"
               className="icon"
-              aria-label="Diminuir zoom do PDF"
+              aria-label={t("Diminuir zoom do PDF")}
               onClick={() => adjustZoom(-0.15)}
             >
               <ZoomOut size={14} />
@@ -1106,7 +1109,7 @@ export default function PdfAnnotator({
             <button
               type="button"
               className="icon"
-              aria-label="Aumentar zoom do PDF"
+              aria-label={t("Aumentar zoom do PDF")}
               onClick={() => adjustZoom(0.15)}
             >
               <ZoomIn size={14} />
@@ -1116,7 +1119,7 @@ export default function PdfAnnotator({
           {totalAnnotations > 0 && (
             <span className="badge-pill">
               {totalAnnotations}{" "}
-              {totalAnnotations === 1 ? "anotação" : "anotações"} · {saveState}
+              {totalAnnotations === 1 ? t("anotação") : t("anotações")} · {t(saveState)}
             </span>
           )}
         </div>
@@ -1124,7 +1127,7 @@ export default function PdfAnnotator({
         {boards.length > 0 && (
           <div className="doc-subbar-group">
             <select
-              aria-label="Escolher quadro para fixar PDF"
+              aria-label={t("Escolher quadro para fixar PDF")}
               value={targetBoard || boards[0]?.name || ""}
               onChange={(e) => setTargetBoard(e.target.value)}
             >
@@ -1145,7 +1148,7 @@ export default function PdfAnnotator({
                 })
               }
             >
-              <LayoutGrid size={13} /> Fixar no Quadro
+              <LayoutGrid size={13} />{" "}{t("Fixar no Quadro")}
             </button>
           </div>
         )}
@@ -1157,7 +1160,7 @@ export default function PdfAnnotator({
         className="pdf-canvas-viewer"
         onScroll={handleScroll}
       >
-        {loading && <p className="hint">Renderizando páginas do PDF…</p>}
+        {loading && <p className="hint">{t("Renderizando páginas do PDF…")}</p>}
         {error && <p role="alert" className="hint">{error}</p>}
         {!loading &&
           !error &&

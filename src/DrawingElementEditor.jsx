@@ -1,3 +1,4 @@
+import { t } from "../desktop/i18n.mjs";
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { convertToExcalidrawElements, newElementWith, restoreElements } from "@excalidraw/excalidraw";
@@ -115,7 +116,7 @@ export default function DrawingElementEditor({ scene, element, point, textGroup,
       }
       close();
     } catch {
-      setError("Não foi possível aplicar a alteração ao desenho.");
+      setError(t("Não foi possível aplicar a alteração ao desenho."));
     }
   };
 
@@ -128,7 +129,7 @@ export default function DrawingElementEditor({ scene, element, point, textGroup,
       <foreignObject x={x} y={0} width={width} height={Math.max(element.height, lineHeight) + 2}
         onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}
         onDoubleClick={e => e.stopPropagation()} onPaste={e => e.stopPropagation()}>
-        <textarea ref={input} className="drawing-inline-label" aria-label="Editar rótulo no desenho"
+        <textarea ref={input} className="drawing-inline-label" aria-label={t("Editar rótulo no desenho")}
           value={text} dir={line.getAttribute("direction") || "auto"}
           style={{ fontFamily: line.getAttribute("font-family"), fontSize: element.fontSize,
             textAlign: element.textAlign, lineHeight: element.lineHeight }}
@@ -145,7 +146,7 @@ export default function DrawingElementEditor({ scene, element, point, textGroup,
   }
 
   return (
-    <form ref={form} popover="auto" className="drawing-element-editor" role="dialog" aria-label="Edição rápida do elemento"
+    <form ref={form} popover="auto" className="drawing-element-editor" role="dialog" aria-label={t("Edição rápida do elemento")}
       onSubmit={save} onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}
       onPaste={e => e.stopPropagation()} onKeyDown={e => {
         e.stopPropagation();
@@ -155,18 +156,18 @@ export default function DrawingElementEditor({ scene, element, point, textGroup,
           form.current.requestSubmit();
         }
       }}>
-      {editableLabel && !label && <label>Texto
-        <textarea ref={input} aria-label="Texto" rows={2} value={text} onChange={e => setText(e.target.value)} />
+      {editableLabel && !label && <label>{t("Texto")}
+        <textarea ref={input} aria-label={t("Texto")} rows={2} value={text} onChange={e => setText(e.target.value)} />
       </label>}
       <div className="drawing-element-colors">
-        {fillable && <ColorField label="Fundo" value={fill} onChange={setFill} />}
-        {shape && <ColorField label="Traço" value={stroke} onChange={setStroke} />}
-        {editableLabel && <ColorField label="Cor do texto" value={ink} onChange={setInk} />}
+        {fillable && <ColorField label={t("Fundo")} value={fill} onChange={setFill} />}
+        {shape && <ColorField label={t("Traço")} value={stroke} onChange={setStroke} />}
+        {editableLabel && <ColorField label={t("Cor do texto")} value={ink} onChange={setInk} />}
       </div>
       {error && <span role="alert">{error}</span>}
       <div className="drawing-element-actions">
-        <button type="button" onClick={close}>Cancelar</button>
-        <button type="submit" className="primary">Aplicar</button>
+        <button type="button" onClick={close}>{t("Cancelar")}</button>
+        <button type="submit" className="primary">{t("Aplicar")}</button>
       </div>
     </form>
   );

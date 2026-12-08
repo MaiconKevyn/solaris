@@ -1,3 +1,4 @@
+const { getLanguage, t } = require("./i18n.mjs");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
@@ -25,7 +26,7 @@ const emptyDrawing = () =>
     2,
   );
 
-const emptyBoard = (title = "Quadro") =>
+const emptyBoard = (title = t("Quadro")) =>
   JSON.stringify(
     {
       version: 1,
@@ -39,8 +40,8 @@ const emptyBoard = (title = "Quadro") =>
     2,
   );
 
-const emptyHtml = (title = "Documento") => `<!doctype html>
-<html lang="pt-BR">
+const emptyHtml = (title = t("Documento")) => `<!doctype html>
+<html lang="${getLanguage()}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -60,7 +61,7 @@ const emptyHtml = (title = "Documento") => `<!doctype html>
 </head>
 <body>
   <h1>${title.replace(/[<>&"]/g, "")}</h1>
-  <p>Documento HTML local salvo no seu cofre Solaris.</p>
+  <p>${t("Documento HTML local salvo no seu cofre Solaris.")}</p>
 </body>
 </html>
 `;
@@ -81,7 +82,7 @@ function components(relative) {
     relative.includes("\\") ||
     relative.split("/").some((part) => !part || part.startsWith("."))
   ) {
-    throw new Error("Use um caminho relativo ao cofre, com nomes visíveis.");
+    throw new Error(t("Use um caminho relativo ao cofre, com nomes visíveis."));
   }
   return relative.split("/");
 }
@@ -91,7 +92,7 @@ function validateSnippetName(name) {
     typeof name !== "string" ||
     !/^[a-zA-Z0-9À-ÿ _-]{1,64}\.css$/.test(name.trim())
   ) {
-    throw new Error("Informe um nome válido para o snippet (.css).");
+    throw new Error(t("Informe um nome válido para o snippet (.css)."));
   }
   return name.trim();
 }
@@ -110,7 +111,7 @@ class Vault {
     for (const part of newFile ? parts.slice(0, -1) : parts) {
       current = path.join(current, part);
       if ((await fs.lstat(current)).isSymbolicLink())
-        throw new Error("Links simbólicos não são abertos pelo Solaris.");
+        throw new Error(t("Links simbólicos não são abertos pelo Solaris."));
     }
     return path.join(this.root, ...parts);
   }
@@ -127,9 +128,9 @@ class Vault {
       if (!stat) {
         await fs.mkdir(current);
       } else if (stat.isSymbolicLink()) {
-        throw new Error("Links simbólicos não são abertos pelo Solaris.");
+        throw new Error(t("Links simbólicos não são abertos pelo Solaris."));
       } else if (!stat.isDirectory()) {
-        throw new Error("Um arquivo já existe com o nome dessa pasta.");
+        throw new Error(t("Um arquivo já existe com o nome dessa pasta."));
       }
     }
     return current;
@@ -161,7 +162,7 @@ class Vault {
       .sort(
         (a, b) =>
           Number(b.isDirectory()) - Number(a.isDirectory()) ||
-          a.name.localeCompare(b.name, "pt-BR"),
+          a.name.localeCompare(b.name, getLanguage()),
       );
     const result = [];
     for (const entry of sorted) {
@@ -193,7 +194,7 @@ class Vault {
       const base = path.basename(source);
       const name = folder ? folder + "/" + base : base;
       try {
-        if (!source) throw new Error("Arquivo sem origem no disco.");
+        if (!source) throw new Error(t("Arquivo sem origem no disco."));
         const target = await this.resolve(name, true);
         const stat = await fs.stat(source);
         if (stat.isFile()) {
@@ -201,10 +202,10 @@ class Vault {
         } else if (stat.isDirectory()) {
           await this.copyFolder(source, target);
         } else {
-          throw new Error("Selecione um arquivo ou uma pasta.");
+          throw new Error(t("Selecione um arquivo ou uma pasta."));
         }
       } catch (error) {
-        errors.push(error.code === "EEXIST" ? name + " já existe" : (base || "Arquivo") + " — " + error.message);
+        errors.push(error.code === "EEXIST" ? name + t(" já existe") : (base || t("Arquivo")) + " — " + error.message);
       }
     }
     return errors;
@@ -215,7 +216,7 @@ class Vault {
     const parent = await fs.realpath(path.dirname(target));
     const relative = path.relative(from, parent);
     if (!relative || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep))) {
-      throw new Error("Escolha um destino fora da pasta de origem.");
+      throw new Error(t("Escolha um destino fora da pasta de origem."));
     }
     // Reserve the top-level name exclusively. Never merge into an existing tree.
     await fs.mkdir(target);
@@ -233,9 +234,9 @@ class Vault {
 
   async createUntitled(folder, kind) {
     const extensions = { note: ".md", drawing: ".excalidraw", board: ".sboard", html: ".html" };
-    if (!Object.hasOwn(extensions, kind)) throw new Error("Tipo de arquivo inválido.");
+    if (!Object.hasOwn(extensions, kind)) throw new Error(t("Tipo de arquivo inválido."));
     for (let index = 1; ; index++) {
-      const stem = index === 1 ? "Sem título" : `Sem título ${index}`;
+      const stem = index === 1 ? t("Sem título") : t("Sem título {0}", index);
       const base = stem + extensions[kind];
       const name = folder ? folder + "/" + base : base;
       try {
@@ -257,7 +258,7 @@ class Vault {
       (kind === "drawing" && isDrawing(name)) ||
       (kind === "board" && isBoard(name)) ||
       (kind === "html" && isHtml(name));
-    if (!valid) throw new Error("Extensão inválida.");
+    if (!valid) throw new Error(t("Extensão inválida."));
     const stem = path.parse(name).name;
     const body =
       kind === "drawing"
@@ -287,7 +288,7 @@ class Vault {
         !(await fs.readdir(path.dirname(dest))).some(
           (name) => name.normalize() === path.basename(dest).normalize(),
         );
-      if (!spellingChange) throw new Error("Já existe um item com esse nome no destino.");
+      if (!spellingChange) throw new Error(t("Já existe um item com esse nome no destino."));
     }
     await fs.rename(src, dest);
     if (isPdf(oldName) && isPdf(newName)) {
@@ -312,12 +313,12 @@ class Vault {
     const src = await this.resolve(name);
     const stat = await fs.lstat(src);
     if (!stat.isFile())
-      throw new Error("Apenas arquivos podem ser duplicados.");
+      throw new Error(t("Apenas arquivos podem ser duplicados."));
     const parsed = path.posix.parse(name);
     let n = 1;
     let copyName;
     while (true) {
-      const suffix = n === 1 ? " (cópia)" : ` (cópia ${n})`;
+      const suffix = n === 1 ? t(" (cópia)") : t(" (cópia {0})", n);
       const candidate = parsed.dir
         ? `${parsed.dir}/${parsed.name}${suffix}${parsed.ext}`
         : `${parsed.name}${suffix}${parsed.ext}`;
@@ -386,7 +387,7 @@ class Vault {
             hits.push({
               name: entry.name,
               kind: entry.kind,
-              snippet: "Referenciado em um box do quadro",
+              snippet: t("Referenciado em um box do quadro"),
             });
           }
           continue;
@@ -428,7 +429,7 @@ class Vault {
 
   async writeExport(name, data, overwrite = false) {
     if (!isPdf(name) && !isHtml(name))
-      throw new Error("A exportação suporta apenas arquivos .pdf ou .html.");
+      throw new Error(t("A exportação suporta apenas arquivos .pdf ou .html."));
     const dir = path.posix.dirname(name);
     if (dir && dir !== ".") await this.ensureFolder(dir);
     let finalName = name;
@@ -475,7 +476,7 @@ class Vault {
         if (e.code !== "ENOENT") throw e;
       });
       if (stat && stat.isSymbolicLink())
-        throw new Error("Links simbólicos não são abertos pelo Solaris.");
+        throw new Error(t("Links simbólicos não são abertos pelo Solaris."));
       if (!stat) {
         if (!create) return null;
         await fs.mkdir(dir);
@@ -490,7 +491,7 @@ class Vault {
     const entries = await fs.readdir(dir, { withFileTypes: true });
     const list = [];
     for (const entry of entries.sort((a, b) =>
-      a.name.localeCompare(b.name, "pt-BR"),
+      a.name.localeCompare(b.name, getLanguage()),
     )) {
       if (
         !entry.isFile() ||
@@ -507,14 +508,14 @@ class Vault {
 
   async saveSnippet(name, css) {
     const safe = validateSnippetName(name);
-    if (typeof css !== "string") throw new Error("CSS inválido.");
+    if (typeof css !== "string") throw new Error(t("CSS inválido."));
     const dir = await this.snippetsDir(true);
     const target = path.join(dir, safe);
     const stat = await fs.lstat(target).catch((e) => {
       if (e.code !== "ENOENT") throw e;
     });
     if (stat && stat.isSymbolicLink())
-      throw new Error("Links simbólicos não são abertos pelo Solaris.");
+      throw new Error(t("Links simbólicos não são abertos pelo Solaris."));
     const staged = path.join(dir, ".solaris-" + randomUUID());
     try {
       await fs.writeFile(staged, css, { flag: "wx", mode: 0o600 });
@@ -534,7 +535,7 @@ class Vault {
       if (e.code !== "ENOENT") throw e;
     });
     if (stat && stat.isSymbolicLink())
-      throw new Error("Links simbólicos não são abertos pelo Solaris.");
+      throw new Error(t("Links simbólicos não são abertos pelo Solaris."));
     if (stat) await fs.unlink(target);
   }
 
@@ -547,7 +548,7 @@ class Vault {
         if (e.code !== "ENOENT") throw e;
       });
       if (stat && stat.isSymbolicLink())
-        throw new Error("Links simbólicos não são abertos pelo Solaris.");
+        throw new Error(t("Links simbólicos não são abertos pelo Solaris."));
       if (!stat) {
         if (!create) return null;
         await fs.mkdir(dir);
@@ -605,7 +606,7 @@ class Vault {
 
   async write(name, content, base) {
     if (typeof content !== "string" || (!isEditable(name) && await this.fileKind(name) !== "html"))
-      throw new Error("Arquivo inválido.");
+      throw new Error(t("Arquivo inválido."));
     const target = await this.resolve(name, true);
     const staged = path.join(path.dirname(target), ".solaris-" + randomUUID());
     try {
@@ -613,7 +614,7 @@ class Vault {
         if (error.code !== "ENOENT") throw error;
       });
       if (stat && !stat.isFile())
-        throw new Error("O destino não é um arquivo regular.");
+        throw new Error(t("O destino não é um arquivo regular."));
       await fs.writeFile(staged, content, {
         flag: "wx",
         mode: stat?.mode ?? 0o600,
@@ -623,7 +624,7 @@ class Vault {
         const { dir, name: stem, ext } = path.parse(name);
         const copy = path.join(
           dir,
-          stem + " (conflito " + randomUUID().slice(0, 8) + ")" + ext,
+          stem + t(" (conflito {0})", randomUUID().slice(0, 8)) + ext,
         );
         await fs.link(staged, await this.resolve(copy, true));
         return { name: copy, revision: revision(content), conflict: true };

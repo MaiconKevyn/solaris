@@ -3,6 +3,7 @@ const api = {};
 for (const action of [
   "current",
   "choose",
+  "setLanguage",
   "list",
   "read",
   "save",

@@ -1,3 +1,4 @@
+import { getLanguage, t } from "../desktop/i18n.mjs";
 import DOMPurify from "dompurify";
 import { titleFontFamily } from "./BoxTitleSettings";
 import { parseBoard } from "./Board";
@@ -79,7 +80,7 @@ function wrapDocument(title, bodyHtml, prefs) {
   const font = prefs?.font || "serif";
   const width = prefs?.width || 720;
   return `<!doctype html>
-<html lang="pt-BR">
+<html lang="${getLanguage()}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -130,7 +131,7 @@ function wrapDocument(title, bodyHtml, prefs) {
 
 async function sceneToCleanSvg(scene) {
   if (!scene || !Array.isArray(scene.elements) || scene.elements.length === 0) {
-    return "<p><em>Cena Excalidraw vazia</em></p>";
+    return `<p><em>${t("Cena Excalidraw vazia")}</em></p>`;
   }
   const { exportToSvg } = await import("@excalidraw/excalidraw");
   const svg = await exportToSvg({
@@ -159,7 +160,7 @@ export async function buildExportHtml({
   const title = name.split("/").pop().replace(/\.[^.]+$/, "");
 
   if (kind === "html") {
-    return body || wrapDocument(title, "<p>Documento vazio.</p>", prefs);
+    return body || wrapDocument(title, `<p>${t("Documento vazio.")}</p>`, prefs);
   }
 
   if (kind === "drawing") {
@@ -172,7 +173,7 @@ export async function buildExportHtml({
     const svgHtml = await sceneToCleanSvg(scene);
     return wrapDocument(
       title,
-      `<h1>${escapeHtml(title)}</h1><div class="export-meta">Exportado do Solaris · Desenho Excalidraw</div><div>${svgHtml}</div>`,
+      `<h1>${escapeHtml(title)}</h1><div class="export-meta">${t("Exportado do Solaris · Desenho Excalidraw")}</div><div>${svgHtml}</div>`,
       prefs,
     );
   }
@@ -180,7 +181,7 @@ export async function buildExportHtml({
   if (kind === "board") {
     const board = parseBoard(body);
     if (!board) {
-      return wrapDocument(title, "<p>Quadro inválido.</p>", prefs);
+      return wrapDocument(title, `<p>${t("Quadro inválido.")}</p>`, prefs);
     }
     const cards = [];
     for (const node of board.nodes) {
@@ -208,7 +209,7 @@ export async function buildExportHtml({
           inner = `<p>${escapeHtml(node.file)}</p>`;
         }
       } else if (node.type === "pdf") {
-        inner = `<p><strong>PDF vinculado:</strong> ${escapeHtml(node.file || "Nenhum selecionado")}</p>`;
+        inner = `<p><strong>${t("PDF vinculado:")}</strong> ${escapeHtml(node.file || t("Nenhum selecionado"))}</p>`;
       } else if (node.type === "html") {
         let htmlSrc = node.text || "";
         if (node.file) {
@@ -237,7 +238,7 @@ export async function buildExportHtml({
     }
     return wrapDocument(
       title,
-      `<h1>${escapeHtml(title)}</h1><div class="export-meta">Exportado do Solaris · Quadro Modular (${board.nodes.length} boxes)</div><div class="export-board-grid">${cards.join("")}</div>`,
+      `<h1>${escapeHtml(title)}</h1><div class="export-meta">${t("Exportado do Solaris · Quadro Modular")} (${board.nodes.length} boxes)</div><div class="export-board-grid">${cards.join("")}</div>`,
       prefs,
     );
   }

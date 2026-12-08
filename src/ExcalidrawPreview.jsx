@@ -1,3 +1,5 @@
+import { useLanguage } from "./useLanguage";
+import { t } from "../desktop/i18n.mjs";
 import React, { lazy, memo, Suspense, useEffect, useRef, useState } from "react";
 import DOMPurify from "dompurify";
 import { excalidrawSvgCache } from "./renderCache";
@@ -21,7 +23,7 @@ function interactiveExport(elements) {
       group.dataset.sceneType = el.type;
       group.setAttribute("tabindex", "0");
       group.setAttribute("role", "button");
-      group.setAttribute("aria-label", "Editar elemento: " + (el.originalText || el.text || "forma"));
+      group.setAttribute("aria-label", t("Editar elemento: ") + (el.originalText || el.text || t("forma")));
       group.append(...anchor.childNodes);
       anchor.replaceWith(group);
     }
@@ -74,6 +76,7 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
   onSceneChange,
   allowQuickEdit = true,
 }) {
+  const language = useLanguage();
   const hostRef = useRef(null);
   const [editing, setEditing] = useState(null);
   const pointer = useRef(null);
@@ -86,7 +89,7 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
     (async () => {
       let data = scene;
       let cacheKey = sceneKey(scene, dark);
-      if (interactive) cacheKey = "editable:" + cacheKey;
+      if (interactive) cacheKey = "editable:" + language + ":" + cacheKey;
 
       if (!data && vault && file) {
         const res = await window.solaris.read(vault, file);
@@ -150,7 +153,7 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
     return () => {
       active = false;
     };
-  }, [scene, vault, file, dark, interactive]);
+  }, [scene, vault, file, dark, interactive, language]);
 
   function edit(event, gesture) {
     const keyboard = event.type === "keydown";
@@ -185,7 +188,7 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
     <div className="excalidraw-preview-wrap">
       <div
         ref={hostRef}
-        title={interactive && allowQuickEdit ? "Dois cliques no texto para corrigir. Clique na forma ou use o botão direito para mudar as cores." : undefined}
+        title={interactive && allowQuickEdit ? t("Dois cliques no texto para corrigir. Clique na forma ou use o botão direito para mudar as cores.") : undefined}
         data-quick-edit={interactive && allowQuickEdit || undefined}
         onPointerDown={e => { pointer.current = { x: e.clientX, y: e.clientY, allowed: allowQuickEdit }; }}
         onClick={e => edit(e, "click")}
@@ -206,17 +209,17 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
       )}
       {status === "empty" && (
         <div className="box-placeholder">
-          <span>Desenho vazio — clique em Editar para desenhar</span>
+          <span>{t("Desenho vazio — clique em Editar para desenhar")}</span>
         </div>
       )}
       {status === "loading" && (
         <div className="box-placeholder">
-          <span>Carregando cena Excalidraw…</span>
+          <span>{t("Carregando cena Excalidraw…")}</span>
         </div>
       )}
       {status === "error" && (
         <div className="box-placeholder">
-          <span>Não foi possível renderizar esta cena Excalidraw.</span>
+          <span>{t("Não foi possível renderizar esta cena Excalidraw.")}</span>
         </div>
       )}
     </div>

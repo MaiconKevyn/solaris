@@ -1,3 +1,4 @@
+import { t } from "../desktop/i18n.mjs";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export default function ContextMenu({ x, y, items, onClose }) {
@@ -35,7 +36,7 @@ export default function ContextMenu({ x, y, items, onClose }) {
     <div
       ref={ref}
       role="menu"
-      aria-label="Menu de contexto"
+      aria-label={t("Menu de contexto")}
       className="ctx-menu"
       style={{ left: pos.left, top: pos.top }}
     >

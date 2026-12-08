@@ -1,3 +1,4 @@
+import { t } from "../desktop/i18n.mjs";
 import React, {
   lazy,
   Suspense,
@@ -91,7 +92,7 @@ function normalizeNode(raw, index) {
   }
   if (!BOX_META[type]) type = "markdown";
   const customTitle = raw.customTitle === true;
-  const fallbackTitle = raw.file ? raw.file.split("/").pop() : BOX_META[type].label;
+  const fallbackTitle = raw.file ? raw.file.split("/").pop() : t(BOX_META[type].label);
   return {
     id: raw.id || "node-" + index + "-" + Math.random().toString(36).slice(2, 7),
     type,
@@ -147,18 +148,18 @@ function ColorSwatches({ value, dark, onChange }) {
           type="button"
           className={`bg-color-swatch${(value || "") === color.value ? " active" : ""}${color.value ? "" : " auto"}`}
           style={color.value ? { background: color.value } : undefined}
-          title={color.label}
-          aria-label={color.label}
+          title={t(color.label)}
+          aria-label={t(color.label)}
           aria-pressed={(value || "") === color.value}
           onClick={() => onChange(color.value)}
         >
           {!color.value && "A"}
         </button>
       ))}
-      <label className="bg-color-custom" title="Escolher cor personalizada">
+      <label className="bg-color-custom" title={t("Escolher cor personalizada")}>
         <input
           type="color"
-          aria-label="Cor personalizada do fundo"
+          aria-label={t("Cor personalizada do fundo")}
           value={value || (dark ? "#222420" : "#fdfcf9")}
           onChange={(e) => onChange(e.target.value)}
         />
@@ -173,11 +174,11 @@ function BoxColorPicker({ color, dark, onChange }) {
   return (
     <>
       <button type="button" className="icon" popovertarget={id}
-        aria-label="Cor de fundo do box" title="Cor de fundo do box">
+        aria-label={t("Cor de fundo do box")} title={t("Cor de fundo do box")}>
         <Palette size={14} />
       </button>
       <div id={id} ref={popover} popover="auto" className="box-popover"
-        role="group" aria-label="Escolher cor do box" onMouseDown={(e) => e.stopPropagation()}>
+        role="group" aria-label={t("Escolher cor do box")} onMouseDown={(e) => e.stopPropagation()}>
         <ColorSwatches value={color} dark={dark} onChange={(value) => {
           if (value !== color) onChange(value);
           popover.current?.hidePopover();
@@ -254,7 +255,7 @@ export function parseBoard(rawContent) {
     return {
       version: parsed.version || 1,
       type: "solaris-board",
-      title: parsed.title || "Quadro",
+      title: parsed.title || t("Quadro"),
       layout: parsed.layout === "grid" ? "grid" : "canvas",
       background: {
         pattern: BG_PATTERNS.some((p) => p.id === rawBg.pattern)
@@ -294,13 +295,13 @@ function LinkedHtmlBox({ vault, file, inlineHtml, allowScripts }) {
   if (!content.trim()) {
     return (
       <div className="box-placeholder">
-        <span>HTML vazio — edite o código ou vincule um arquivo .html</span>
+        <span>{t("HTML vazio — edite o código ou vincule um arquivo .html")}</span>
       </div>
     );
   }
   return (
     <iframe
-      title={file || "Box HTML"}
+      title={file || t("Box HTML")}
       className="board-iframe"
       sandbox={allowScripts ? "allow-scripts" : ""}
       srcDoc={content}
@@ -761,7 +762,7 @@ export default function Board({
   if (!board) {
     return (
       <div className="empty">
-        O arquivo não contém um quadro Solaris (.sboard/.canvas) válido.
+        {t("O arquivo não contém um quadro Solaris (.sboard/.canvas) válido.")}
       </div>
     );
   }
@@ -776,43 +777,43 @@ export default function Board({
     const count = board.nodes.length;
     const defaults = {
       excalidraw: {
-        title: `Desenho ${count + 1}`,
+        title: t("Desenho {0}", count + 1),
         width: 440,
         height: 310,
         scene: emptyExcalidrawScene(),
         file: "",
       },
       markdown: {
-        title: `Nota ${count + 1}`,
+        title: t("Nota {0}", count + 1),
         width: 320,
         height: 240,
-        text: "### Novo bloco\n\n- [ ] Escreva suas ideias\n- [ ] Conecte com outras notas usando `[[Nota]]`",
+        text: t("### Novo bloco\n\n- [ ] Escreva suas ideias\n- [ ] Conecte com outras notas usando `[[Nota]]`"),
       },
       image: {
-        title: imageEntries[0]?.name.split("/").pop() || "Imagem",
+        title: imageEntries[0]?.name.split("/").pop() || t("Imagem"),
         width: 300,
         height: 260,
         file: imageEntries[0]?.name || "",
         caption: "",
       },
       pdf: {
-        title: pdfEntries[0]?.name.split("/").pop() || "Documento PDF",
+        title: pdfEntries[0]?.name.split("/").pop() || t("Documento PDF"),
         width: 380,
         height: 340,
         file: pdfEntries[0]?.name || "",
       },
       html: {
-        title: `Bloco HTML ${count + 1}`,
+        title: t("Bloco HTML {0}", count + 1),
         width: 360,
         height: 260,
         file: "",
-        text: `<div style="font-family:-apple-system,sans-serif;padding:12px;">\n  <h3 style="margin:0 0 8px;">Widget HTML</h3>\n  <p style="margin:0;opacity:0.8;">Conteúdo HTML embutido neste box do quadro.</p>\n</div>`,
+        text: `<div style="font-family:-apple-system,sans-serif;padding:12px;">\n  <h3 style="margin:0 0 8px;">Widget HTML</h3>\n  <p style="margin:0;opacity:0.8;">${t("Conteúdo HTML embutido neste box do quadro.")}</p>\n</div>`,
       },
       mermaid: {
-        title: `Diagrama ${count + 1}`,
+        title: t("Diagrama {0}", count + 1),
         width: 360,
         height: 250,
-        text: "flowchart LR\n  A[Ideia] --> B[Quadro]\n  B --> C[PDF / HTML]",
+        text: t("flowchart LR\n  A[Ideia] --> B[Quadro]\n  B --> C[PDF / HTML]"),
       },
     };
     const id = "box-" + crypto.randomUUID().slice(0, 8);
@@ -888,7 +889,7 @@ export default function Board({
         const clone = {
           ...node,
           id: newId,
-          title: node.title + " (cópia)",
+          title: node.title + t(" (cópia)"),
           scene: node.scene ? structuredClone(node.scene) : null,
         };
         const pos = freePosition(existing, clone, width);
@@ -941,7 +942,7 @@ export default function Board({
           import("@excalidraw/excalidraw"),
         ]);
         const { elements, files } = await parseMermaidToExcalidraw(detected.text);
-        if (!elements.length) throw new Error("O diagrama está vazio.");
+        if (!elements.length) throw new Error(t("O diagrama está vazio."));
         content = {
           ...detected,
           type: "excalidraw",
@@ -952,7 +953,7 @@ export default function Board({
           },
         };
       } catch (error) {
-        if (viewportRef.current) notify?.(`Não foi possível importar o Mermaid: ${error.message}`);
+        if (viewportRef.current) notify?.(t("Não foi possível importar o Mermaid: {0}", error.message));
         return;
       }
       if (!viewportRef.current) return;
@@ -989,11 +990,11 @@ export default function Board({
     setSelectedIds(new Set([id]));
     setEditingId(null);
     const labelMap = {
-      excalidraw: "Desenho Excalidraw colado no quadro!",
-      html: "Bloco HTML colado no quadro!",
-      markdown: "Nota colada no quadro!",
+      excalidraw: t("Desenho Excalidraw colado no quadro!"),
+      html: t("Bloco HTML colado no quadro!"),
+      markdown: t("Nota colada no quadro!"),
     };
-    notify?.(labelMap[content.type] || "Bloco colado no quadro!");
+    notify?.(labelMap[content.type] || t("Bloco colado no quadro!"));
   };
 
   const handleNodeMouseDown = (e, nodeId) => {
@@ -1106,7 +1107,7 @@ export default function Board({
             onClick={() => commit((prev) => ({ ...prev, layout: "canvas" }))}
           >
             <Grid2x2 size={14} />
-            Canvas Livre
+            {t("Canvas Livre")}
           </button>
           <button
             type="button"
@@ -1114,30 +1115,30 @@ export default function Board({
             onClick={() => commit((prev) => ({ ...prev, layout: "grid" }))}
           >
             <LayoutGrid size={14} />
-            Grade Bento
+            {t("Grade Bento")}
           </button>
         </div>
 
         <div className="board-controls">
           {board.layout === "canvas" && (
-            <div className="segment" role="group" aria-label="Ferramenta do cursor">
+            <div className="segment" role="group" aria-label={t("Ferramenta do cursor")}>
               <button
                 type="button"
                 aria-pressed={pointerTool === "select"}
-                title="Selecionar área e mover boxes (V)"
+                title={t("Selecionar área e mover boxes (V)")}
                 onClick={() => setPointerTool("select")}
               >
                 <MousePointer2 size={13} />
-                Selecionar
+                {t("Selecionar")}
               </button>
               <button
                 type="button"
                 aria-pressed={pointerTool === "pan"}
-                title="Arrastar tela / Pan (H ou segure Espaço)"
+                title={t("Arrastar tela / Pan (H ou segure Espaço)")}
                 onClick={() => setPointerTool("pan")}
               >
                 <Hand size={13} />
-                Mão
+                {t("Mão")}
               </button>
             </div>
           )}
@@ -1146,8 +1147,8 @@ export default function Board({
             <button
               type="button"
               className="icon"
-              title="Desfazer (⌘Z)"
-              aria-label="Desfazer no board"
+              title={t("Desfazer (⌘Z)")}
+              aria-label={t("Desfazer no board")}
               disabled={!undoStack.length}
               onClick={handleUndo}
             >
@@ -1156,8 +1157,8 @@ export default function Board({
             <button
               type="button"
               className="icon"
-              title="Refazer (⌘⇧Z)"
-              aria-label="Refazer no board"
+              title={t("Refazer (⌘⇧Z)")}
+              aria-label={t("Refazer no board")}
               disabled={!redoStack.length}
               onClick={handleRedo}
             >
@@ -1170,11 +1171,11 @@ export default function Board({
               type="button"
               className={"chip-btn" + (bgMenuOpen ? " active" : "")}
               aria-expanded={bgMenuOpen}
-              aria-label="Personalizar fundo do quadro"
+              aria-label={t("Personalizar fundo do quadro")}
               onClick={() => setBgMenuOpen((v) => !v)}
             >
               <Palette size={14} />
-              <span>Fundo</span>
+              <span>{t("Fundo")}</span>
               <span
                 className="bg-dot-preview"
                 style={{
@@ -1187,10 +1188,10 @@ export default function Board({
               <div
                 className="bg-popover"
                 role="dialog"
-                aria-label="Opções de fundo do quadro"
+                aria-label={t("Opções de fundo do quadro")}
               >
                 <div className="bg-popover-section">
-                  <div className="bg-popover-title">Estilo do padrão</div>
+                  <div className="bg-popover-title">{t("Estilo do padrão")}</div>
                   <div className="bg-pattern-grid">
                     {BG_PATTERNS.map((p) => {
                       const activePattern =
@@ -1227,7 +1228,7 @@ export default function Board({
                             className="bg-pattern-thumb"
                             style={previewStyle}
                           />
-                          <span>{p.label}</span>
+                          <span>{t(p.label)}</span>
                         </button>
                       );
                     })}
@@ -1235,7 +1236,7 @@ export default function Board({
                 </div>
 
                 <div className="bg-popover-section">
-                  <div className="bg-popover-title">Cor de fundo</div>
+                  <div className="bg-popover-title">{t("Cor de fundo")}</div>
                   <ColorSwatches
                     value={board.background?.color}
                     dark={dark}
@@ -1249,11 +1250,11 @@ export default function Board({
                   <div className="bg-popover-section bg-sliders">
                     <label>
                       <span>
-                        Espaçamento · {board.background?.spacing || 22} px
+                        {t("Espaçamento ·")}{" "}{board.background?.spacing || 22} px
                       </span>
                       <input
                         type="range"
-                        aria-label="Espaçamento do padrão"
+                        aria-label={t("Espaçamento do padrão")}
                         min="14"
                         max="44"
                         value={board.background?.spacing || 22}
@@ -1270,12 +1271,12 @@ export default function Board({
                     </label>
                     <label>
                       <span>
-                        Intensidade ·{" "}
+                        {t("Intensidade ·")}{" "}
                         {Math.round((board.background?.opacity || 0.14) * 100)}%
                       </span>
                       <input
                         type="range"
-                        aria-label="Intensidade do padrão"
+                        aria-label={t("Intensidade do padrão")}
                         min="0.06"
                         max="0.32"
                         step="0.02"
@@ -1309,7 +1310,7 @@ export default function Board({
                     }))
                   }
                 >
-                  Restaurar fundo padrão
+                  {t("Restaurar fundo padrão")}
                 </button>
               </div>
             )}
@@ -1328,35 +1329,35 @@ export default function Board({
                 <Link2 size={14} />
                 {connectMode
                   ? connectFrom
-                    ? "Clique no box de destino…"
-                    : "Clique no box de origem…"
-                  : "Conectar boxes"}
+                    ? t("Clique no box de destino…")
+                    : t("Clique no box de origem…")
+                  : t("Conectar boxes")}
               </button>
               <button
                 type="button"
                 className={"chip-btn" + (snapToGrid ? " active" : "")}
                 aria-pressed={snapToGrid}
-                title="Alinhar automaticamente à grade (20px) ao mover boxes"
+                title={t("Alinhar automaticamente à grade (20px) ao mover boxes")}
                 onClick={() => setSnapToGrid((v) => !v)}
               >
                 <Magnet size={13} />
-                Grade
+                {t("Grade")}
               </button>
               {needsSeparation && (
                 <button type="button" className="chip-btn" onClick={() =>
                   commit((prev) => ({ ...prev, nodes: separateBoxes(prev.nodes, canvasWidth()) }))
                 }>
-                  Separar blocos
+                  {t("Separar blocos")}
                 </button>
               )}
             </>
           )}
-          <div className="zoom-group" title="Use pinça no trackpad ou ⌘ + Scroll em qualquer parte do board">
+          <div className="zoom-group" title={t("Use pinça no trackpad ou ⌘ + Scroll em qualquer parte do board")}>
             <button
               type="button"
               className="icon"
-              title="Diminuir zoom (⌘-)"
-              aria-label="Diminuir zoom"
+              title={t("Diminuir zoom (⌘-)")}
+              aria-label={t("Diminuir zoom")}
               onClick={() => stepZoom(-0.15)}
             >
               <ZoomOut size={14} />
@@ -1364,8 +1365,8 @@ export default function Board({
             <button
               type="button"
               className="zoom-readout-btn"
-              title="Redefinir zoom para 100% (⌘0)"
-              aria-label="Redefinir zoom"
+              title={t("Redefinir zoom para 100% (⌘0)")}
+              aria-label={t("Redefinir zoom")}
               onClick={() => zoomAt(1)}
             >
               {Math.round(zoom * 100)}%
@@ -1373,8 +1374,8 @@ export default function Board({
             <button
               type="button"
               className="icon"
-              title="Aumentar zoom (⌘+)"
-              aria-label="Aumentar zoom"
+              title={t("Aumentar zoom (⌘+)")}
+              aria-label={t("Aumentar zoom")}
               onClick={() => stepZoom(0.15)}
             >
               <ZoomIn size={14} />
@@ -1382,8 +1383,8 @@ export default function Board({
             <button
               type="button"
               className="icon"
-              title="Ajustar todos os boxes na tela (Shift+1)"
-              aria-label="Ajustar zoom à tela"
+              title={t("Ajustar todos os boxes na tela (Shift+1)")}
+              aria-label={t("Ajustar zoom à tela")}
               onClick={fitToView}
             >
               <Maximize size={13} />
@@ -1467,28 +1468,28 @@ export default function Board({
       >
         {board.nodes.length === 0 ? (
           <div className="board-empty">
-            <h2>Quadro vazio</h2>
+            <h2>{t("Quadro vazio")}</h2>
             <p>
-              Adicione boxes independentes de <strong>Excalidraw</strong>,{" "}
-              <strong>Markdown</strong>, <strong>Imagem</strong>,{" "}
-              <strong>PDF</strong>, <strong>HTML</strong> ou{" "}
-              <strong>Mermaid</strong> neste mesmo arquivo.
+              {t("Adicione boxes independentes de")}{" "}<strong>Excalidraw</strong>,{" "}
+              <strong>Markdown</strong>, <strong>{t("Imagem")}</strong>,{" "}
+              <strong>PDF</strong>, <strong>HTML</strong>{" "}{t("ou")}{" "}
+              <strong>Mermaid</strong> {t("neste mesmo arquivo.")}
             </p>
             <div className="board-empty-actions">
               <button type="button" className="primary" onClick={() => addNode("excalidraw")}>
-                <PenTool size={15} /> + Box Excalidraw
+                <PenTool size={15} />{" "}{t("+ Box Excalidraw")}
               </button>
               <button type="button" className="secondary-btn" onClick={() => addNode("markdown")}>
-                <FileText size={15} /> + Box Markdown
+                <FileText size={15} />{" "}{t("+ Box Markdown")}
               </button>
               <button type="button" className="secondary-btn" onClick={() => addNode("image")}>
-                <ImageIcon size={15} /> + Box Imagem
+                <ImageIcon size={15} />{" "}{t("+ Box Imagem")}
               </button>
               <button type="button" className="secondary-btn" onClick={() => addNode("pdf")}>
-                <FileSpreadsheet size={15} /> + Box PDF
+                <FileSpreadsheet size={15} />{" "}{t("+ Box PDF")}
               </button>
               <button type="button" className="secondary-btn" onClick={() => addNode("html")}>
-                <FileCode2 size={15} /> + Box HTML
+                <FileCode2 size={15} />{" "}{t("+ Box HTML")}
               </button>
             </div>
           </div>
@@ -1558,7 +1559,7 @@ export default function Board({
                         className="board-edge-hit"
                         onClick={() => removeEdge(edge.id)}
                       >
-                        <title>Clique para remover esta conexão</title>
+                        <title>{t("Clique para remover esta conexão")}</title>
                       </path>
                       <path
                         d={d}
@@ -1591,58 +1592,58 @@ export default function Board({
         <div
           className="board-selection-bar"
           role="toolbar"
-          aria-label="Ações para boxes selecionados"
+          aria-label={t("Ações para boxes selecionados")}
         >
-          <span className="sel-count">{selectedIds.size} selecionados</span>
+          <span className="sel-count">{selectedIds.size}{" "}{t("selecionados")}</span>
           <div className="markup-sep" />
           <button
             type="button"
             className="sel-btn"
-            title="Alinhar à esquerda"
+            title={t("Alinhar à esquerda")}
             onClick={() => alignSelection("left")}
           >
-            <AlignStartVertical size={13} /> Esquerda
+            <AlignStartVertical size={13} />{" "}{t("Esquerda")}
           </button>
           <button
             type="button"
             className="sel-btn"
-            title="Alinhar ao topo"
+            title={t("Alinhar ao topo")}
             onClick={() => alignSelection("top")}
           >
-            <AlignStartHorizontal size={13} /> Topo
+            <AlignStartHorizontal size={13} />{" "}{t("Topo")}
           </button>
           <button
             type="button"
             className="sel-btn"
-            title="Alinhar em linha horizontal"
+            title={t("Alinhar em linha horizontal")}
             onClick={() => alignSelection("row")}
           >
-            <Columns3 size={13} /> Em linha
+            <Columns3 size={13} />{" "}{t("Em linha")}
           </button>
           <button
             type="button"
             className="sel-btn"
-            title="Organizar em grade"
+            title={t("Organizar em grade")}
             onClick={() => alignSelection("grid")}
           >
-            <LayoutGrid size={13} /> Grade
+            <LayoutGrid size={13} />{" "}{t("Grade")}
           </button>
           <div className="markup-sep" />
           <button
             type="button"
             className="sel-btn"
-            title="Duplicar seleção (⌘D)"
+            title={t("Duplicar seleção (⌘D)")}
             onClick={() => duplicateNodes(selectedIds)}
           >
-            <Copy size={13} /> Duplicar
+            <Copy size={13} />{" "}{t("Duplicar")}
           </button>
           <button
             type="button"
             className="sel-btn danger"
-            title="Excluir selecionados (Delete)"
+            title={t("Excluir selecionados (Delete)")}
             onClick={() => removeNodes(selectedIds)}
           >
-            <Trash2 size={13} /> Excluir
+            <Trash2 size={13} />{" "}{t("Excluir")}
           </button>
         </div>
       )}
@@ -1651,14 +1652,14 @@ export default function Board({
       <div
         className="board-zoom-hud"
         role="group"
-        aria-label="Controles flutuantes de zoom"
-        title="Pinça no trackpad ou ⌘ + Scroll em qualquer parte do board"
+        aria-label={t("Controles flutuantes de zoom")}
+        title={t("Pinça no trackpad ou ⌘ + Scroll em qualquer parte do board")}
       >
         <button
           type="button"
           className="icon"
-          aria-label="Zoom menos"
-          title="Diminuir zoom (⌘-)"
+          aria-label={t("Zoom menos")}
+          title={t("Diminuir zoom (⌘-)")}
           onClick={() => stepZoom(-0.15)}
         >
           <ZoomOut size={14} />
@@ -1666,7 +1667,7 @@ export default function Board({
         <button
           type="button"
           className="zoom-readout-btn"
-          title="Voltar para 100% (⌘0)"
+          title={t("Voltar para 100% (⌘0)")}
           onClick={() => zoomAt(1)}
         >
           {Math.round(zoom * 100)}%
@@ -1674,8 +1675,8 @@ export default function Board({
         <button
           type="button"
           className="icon"
-          aria-label="Zoom mais"
-          title="Aumentar zoom (⌘+)"
+          aria-label={t("Zoom mais")}
+          title={t("Aumentar zoom (⌘+)")}
           onClick={() => stepZoom(0.15)}
         >
           <ZoomIn size={14} />
@@ -1683,8 +1684,8 @@ export default function Board({
         <button
           type="button"
           className="icon"
-          aria-label="Enquadrar tudo"
-          title="Ajustar todos os boxes na tela"
+          aria-label={t("Enquadrar tudo")}
+          title={t("Ajustar todos os boxes na tela")}
           onClick={fitToView}
         >
           <Maximize size={13} />
@@ -1692,8 +1693,8 @@ export default function Board({
       </div>
 
       {/* Floating Bottom Dock */}
-      <div className="board-dock" role="toolbar" aria-label="Adicionar box ao quadro">
-        <span className="dock-label">Inserir box:</span>
+      <div className="board-dock" role="toolbar" aria-label={t("Adicionar box ao quadro")}>
+        <span className="dock-label">{t("Inserir box:")}</span>
         {Object.entries(BOX_META).map(([type, meta]) => {
           const Icon = meta.Icon;
           return (
@@ -1704,7 +1705,7 @@ export default function Board({
               onClick={() => addNode(type)}
             >
               <Icon size={14} style={{ color: meta.color }} />
-              {meta.label}
+              {t(meta.label)}
             </button>
           );
         })}
@@ -1712,13 +1713,13 @@ export default function Board({
 
       {/* Expanded Full-Screen Excalidraw Box Editor Modal */}
       {expandedNode && (
-        <div className="board-overlay" role="dialog" aria-label="Editor Excalidraw do Box">
+        <div className="board-overlay" role="dialog" aria-label={t("Editor Excalidraw do Box")}>
           <div className="board-overlay-head">
             <div className="board-overlay-title">
               <PenTool size={15} />
               <strong>{expandedNode.title}</strong>
               <span className="badge-pill">
-                {expandedNode.file ? `Vinculado: ${expandedNode.file}` : "Cena embutida no quadro"}
+                {expandedNode.file ? t("Vinculado: {0}", expandedNode.file) : t("Cena embutida no quadro")}
               </span>
             </div>
             <button
@@ -1726,11 +1727,11 @@ export default function Board({
               className="primary"
               onClick={() => setExpandedExcalidrawId(null)}
             >
-              <Minimize2 size={14} /> Concluir edição
+              <Minimize2 size={14} />{" "}{t("Concluir edição")}
             </button>
           </div>
           <div className="board-overlay-body">
-            <Suspense fallback={<p className="hint">Abrindo Excalidraw…</p>}>
+            <Suspense fallback={<p className="hint">{t("Abrindo Excalidraw…")}</p>}>
               <Drawing
                 key={expandedNode.id + "-expanded"}
                 initial={JSON.stringify(
@@ -1800,7 +1801,7 @@ export default function Board({
         >
           <input
             className="box-title-input"
-            aria-label="Título do box"
+            aria-label={t("Título do box")}
             title={node.title}
             value={node.title}
             style={{ fontFamily: titleFontFamily(titleStyle.font), fontSize: titleStyle.size, textAlign: titleStyle.align }}
@@ -1815,8 +1816,8 @@ export default function Board({
               <button
                 type="button"
                 className="icon"
-                title={node.file ? "Abrir arquivo Excalidraw" : "Editar desenho Excalidraw"}
-                aria-label="Editar desenho Excalidraw"
+                title={node.file ? t("Abrir arquivo Excalidraw") : t("Editar desenho Excalidraw")}
+                aria-label={t("Editar desenho Excalidraw")}
                 onClick={(e) => {
                   e.stopPropagation();
                   if (node.file) navigate(node.file);
@@ -1832,8 +1833,8 @@ export default function Board({
               <button
                 type="button"
                 className={"icon" + (isEditing ? " active-icon" : "")}
-                title={isEditing ? "Visualizar box" : "Editar box"}
-                aria-label={isEditing ? "Visualizar box" : "Editar box"}
+                title={isEditing ? t("Visualizar box") : t("Editar box")}
+                aria-label={isEditing ? t("Visualizar box") : t("Editar box")}
                 onClick={(e) => {
                   e.stopPropagation();
                   setEditingId(isEditing ? null : node.id);
@@ -1846,8 +1847,8 @@ export default function Board({
               <button
                 type="button"
                 className="icon"
-                title="Abrir arquivo em aba"
-                aria-label="Abrir arquivo em aba"
+                title={t("Abrir arquivo em aba")}
+                aria-label={t("Abrir arquivo em aba")}
                 onClick={(e) => {
                   e.stopPropagation();
                   navigate(node.file);
@@ -1859,8 +1860,8 @@ export default function Board({
             <button
               type="button"
               className="icon"
-              title="Duplicar box (⌘D)"
-              aria-label="Duplicar box"
+              title={t("Duplicar box (⌘D)")}
+              aria-label={t("Duplicar box")}
               onClick={(e) => {
                 e.stopPropagation();
                 duplicateNodes(new Set([node.id]));
@@ -1871,8 +1872,8 @@ export default function Board({
             <button
               type="button"
               className="icon danger-icon"
-              title="Remover box"
-              aria-label="Remover box"
+              title={t("Remover box")}
+              aria-label={t("Remover box")}
               onClick={(e) => {
                 e.stopPropagation();
                 removeNode(node.id);
@@ -1902,7 +1903,7 @@ export default function Board({
             (isEditing ? (
               <textarea
                 className="box-textarea"
-                aria-label="Conteúdo Markdown do box"
+                aria-label={t("Conteúdo Markdown do box")}
                 spellCheck={false}
                 value={node.text}
                 onChange={(e) => updateNode(node.id, { text: e.target.value })}
@@ -1913,7 +1914,7 @@ export default function Board({
                 onDoubleClick={() => setEditingId(node.id)}
               >
                 <Preview
-                  text={node.text || "*Clique no lápis para editar este box.*"}
+                  text={node.text || t("*Clique no lápis para editar este box.*")}
                   file={file}
                   vault={vault}
                   entries={entries}
@@ -1929,11 +1930,11 @@ export default function Board({
             <div className="box-media-wrap">
               <div className="box-mini-bar">
                 <select
-                  aria-label="Selecionar imagem do cofre"
+                  aria-label={t("Selecionar imagem do cofre")}
                   value={node.file}
-                  onChange={e => linkFile(e.target.value, "Imagem")}
+                  onChange={e => linkFile(e.target.value, t("Imagem"))}
                 >
-                  <option value="">Selecione uma imagem do cofre…</option>
+                  <option value="">{t("Selecione uma imagem do cofre…")}</option>
                   {imageEntries.map((img) => (
                     <option key={img.name} value={img.name}>
                       {img.name}
@@ -1946,7 +1947,7 @@ export default function Board({
                   <LocalImage vault={vault} name={node.file} alt={node.title} />
                 ) : (
                   <div className="box-placeholder">
-                    <span>Importe uma imagem no cofre e selecione acima</span>
+                    <span>{t("Importe uma imagem no cofre e selecione acima")}</span>
                   </div>
                 )}
               </div>
@@ -1957,11 +1958,11 @@ export default function Board({
             <div className="box-media-wrap">
               <div className="box-mini-bar">
                 <select
-                  aria-label="Selecionar PDF do cofre"
+                  aria-label={t("Selecionar PDF do cofre")}
                   value={node.file}
-                  onChange={e => linkFile(e.target.value, "Documento PDF")}
+                  onChange={e => linkFile(e.target.value, t("Documento PDF"))}
                 >
-                  <option value="">Selecione um PDF do cofre…</option>
+                  <option value="">{t("Selecione um PDF do cofre…")}</option>
                   {pdfEntries.map((p) => (
                     <option key={p.name} value={p.name}>
                       {p.name}
@@ -1977,7 +1978,7 @@ export default function Board({
                 />
               ) : (
                 <div className="box-placeholder">
-                  <span>Importe ou exporte um .pdf no cofre para exibir aqui</span>
+                  <span>{t("Importe ou exporte um .pdf no cofre para exibir aqui")}</span>
                 </div>
               )}
             </div>
@@ -1987,14 +1988,14 @@ export default function Board({
             <div className="box-media-wrap">
               <div className="box-mini-bar">
                 <select
-                  aria-label="Fonte HTML do box"
+                  aria-label={t("Fonte HTML do box")}
                   value={node.file}
                   onChange={e => linkFile(e.target.value)}
                 >
-                  <option value="">HTML embutido neste box</option>
+                  <option value="">{t("HTML embutido neste box")}</option>
                   {htmlEntries.map((h) => (
                     <option key={h.name} value={h.name}>
-                      Vincular: {h.name}
+                      {t("Vincular:")}{" "}{h.name}
                     </option>
                   ))}
                 </select>
@@ -2006,13 +2007,13 @@ export default function Board({
                       updateNode(node.id, { allowScripts: e.target.checked })
                     }
                   />
-                  JS local
+                  {t("JS local")}
                 </label>
               </div>
               {isEditing && !node.file ? (
                 <textarea
                   className="box-textarea"
-                  aria-label="Código HTML do box"
+                  aria-label={t("Código HTML do box")}
                   spellCheck={false}
                   value={node.text}
                   onChange={(e) => updateNode(node.id, { text: e.target.value })}
@@ -2032,7 +2033,7 @@ export default function Board({
             (isEditing ? (
               <textarea
                 className="box-textarea"
-                aria-label="Código Mermaid do box"
+                aria-label={t("Código Mermaid do box")}
                 spellCheck={false}
                 value={node.text}
                 onChange={(e) => updateNode(node.id, { text: e.target.value })}
@@ -2040,13 +2041,13 @@ export default function Board({
             ) : (
               <div className="box-media-wrap">
                 <div className="box-mini-bar box-diagram-bar">
-                  <span className="box-diagram-label">Zoom do diagrama</span>
+                  <span className="box-diagram-label">{t("Zoom do diagrama")}</span>
                   <div className="box-diagram-zoom">
                     <button
                       type="button"
                       className="icon"
-                      aria-label="Diminuir zoom do diagrama"
-                      title="Diminuir zoom dentro deste box"
+                      aria-label={t("Diminuir zoom do diagrama")}
+                      title={t("Diminuir zoom dentro deste box")}
                       onClick={(e) => {
                         e.stopPropagation();
                         const next = Math.max(
@@ -2061,8 +2062,8 @@ export default function Board({
                     <button
                       type="button"
                       className="box-diagram-pct"
-                      aria-label="Redefinir zoom do diagrama"
-                      title="Voltar para 100%"
+                      aria-label={t("Redefinir zoom do diagrama")}
+                      title={t("Voltar para 100%")}
                       onClick={(e) => {
                         e.stopPropagation();
                         updateNode(node.id, { diagramZoom: 1 });
@@ -2073,8 +2074,8 @@ export default function Board({
                     <button
                       type="button"
                       className="icon"
-                      aria-label="Aumentar zoom do diagrama"
-                      title="Aumentar zoom dentro deste box"
+                      aria-label={t("Aumentar zoom do diagrama")}
+                      title={t("Aumentar zoom dentro deste box")}
                       onClick={(e) => {
                         e.stopPropagation();
                         const next = Math.min(
@@ -2108,7 +2109,7 @@ export default function Board({
             key={direction}
             className="box-resize-handle"
             data-direction={direction}
-            title="Arraste para redimensionar"
+            title={t("Arraste para redimensionar")}
             onPointerDown={(e) => {
               if (!e.isPrimary || e.button !== 0 || spaceDown || pointerTool === "pan") return;
               e.preventDefault();

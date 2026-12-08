@@ -1,3 +1,4 @@
+import { t } from "../desktop/i18n.mjs";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Command, Search } from "lucide-react";
 
@@ -19,7 +20,7 @@ export default function CommandPalette({ commands, files, onOpenFile, onClose })
           c.label.toLocaleLowerCase().includes(q) ||
           (c.keywords || "").toLocaleLowerCase().includes(q),
       )
-      .map((c) => ({ ...c, group: "Comando" }));
+      .map((c) => ({ ...c, group: t("Comando") }));
     const matchedFiles = files
       .filter((f) => f.kind !== "folder" && (!q || f.name.toLocaleLowerCase().includes(q)))
       .slice(0, 12)
@@ -28,7 +29,7 @@ export default function CommandPalette({ commands, files, onOpenFile, onClose })
         label: f.name,
         icon: f.icon,
         hint: f.kindLabel,
-        group: "Arquivo",
+        group: t("Arquivo"),
         run: () => onOpenFile(f.name),
       }));
     return q ? [...matchedCmds, ...matchedFiles] : matchedCmds;
@@ -54,14 +55,14 @@ export default function CommandPalette({ commands, files, onOpenFile, onClose })
       <div
         className="palette-dialog"
         role="dialog"
-        aria-label="Paleta de comandos"
+        aria-label={t("Paleta de comandos")}
       >
         <div className="palette-input-row">
           <Search size={16} />
           <input
             ref={inputRef}
-            aria-label="Pesquisar comandos ou arquivos"
-            placeholder="Digite um comando ou nome de arquivo…"
+            aria-label={t("Pesquisar comandos ou arquivos")}
+            placeholder={t("Digite um comando ou nome de arquivo…")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -108,7 +109,7 @@ export default function CommandPalette({ commands, files, onOpenFile, onClose })
           })}
           {items.length === 0 && (
             <p className="hint" style={{ padding: "14px 12px", margin: 0 }}>
-              Nenhum comando ou arquivo encontrado.
+              {t("Nenhum comando ou arquivo encontrado.")}
             </p>
           )}
         </div>
