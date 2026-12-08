@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 const api = {};
 for (const action of [
   "current",
@@ -29,6 +29,11 @@ for (const action of [
 ]) {
   api[action] = (...args) => ipcRenderer.invoke("solaris:" + action, ...args);
 }
+// Resolve native File objects here so the renderer never receives source paths.
+api.importDroppedFiles = (vaultId, folder, files) => {
+  const paths = Array.from(files, file => webUtils.getPathForFile(file));
+  return ipcRenderer.invoke("solaris:importDroppedFiles", vaultId, folder, paths);
+};
 api.onCommand = (callback) => {
   const listener = (_, command) => callback(command);
   ipcRenderer.on("solaris:command", listener);

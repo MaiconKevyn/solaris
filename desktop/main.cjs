@@ -176,28 +176,14 @@ function registerIPC() {
       if (error) throw new Error(error);
     }
   });
+  handle("importDroppedFiles", (folder, sources) => vault.importFiles(folder, sources));
   handle("importFiles", async (folder) => {
+    const destination = vault;
     const selected = await dialog.showOpenDialog(win, {
       properties: ["openFile", "multiSelections"],
       title: "Importar arquivos",
     });
-    const errors = [];
-    for (const source of selected.filePaths) {
-      const name = path.posix.join(folder, path.basename(source));
-      try {
-        await fs.copyFile(
-          source,
-          await vault.resolve(name, true),
-          fs.constants.COPYFILE_EXCL,
-        );
-      } catch (error) {
-        errors.push(
-          name +
-            (error.code === "EEXIST" ? " já existe" : " — " + error.message),
-        );
-      }
-    }
-    return errors;
+    return destination.importFiles(folder, selected.filePaths);
   });
   handle("image", async (name) => {
     const mime = {

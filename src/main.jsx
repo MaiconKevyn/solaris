@@ -881,14 +881,48 @@ function App() {
     });
   }
 
-  function importFiles(targetFolder = undefined) {
+  function importFiles(targetFolder = undefined, droppedFiles) {
     run(async () => {
       const dest =
         targetFolder !== undefined ? targetFolder : defaultTargetFolder();
-      const errors = await api.importFiles(vault.id, dest);
+      const errors = droppedFiles
+        ? await api.importDroppedFiles(vault.id, dest, droppedFiles)
+        : await api.importFiles(vault.id, dest);
       setEntries(await api.list(vault.id));
-      if (errors.length) notify(errors.join(" · "));
+      if (droppedFiles && droppedFiles.length > errors.length) {
+        collapse(old => new Set([...old].filter(dir => dir !== dest && !dest.startsWith(dir + "/"))));
+        const count = droppedFiles.length - errors.length;
+        const copied = count === 1 ? "1 arquivo copiado" : count + " arquivos copiados";
+        notify([copied + " para " + (dest || "a raiz do cofre") + ".", ...errors].join(" · "));
+      } else if (errors.length) {
+        notify(errors.join(" · "));
+      }
     });
+  }
+
+  function handleTreeDrag(e) {
+    const row = e.target.closest(".entry-row");
+    const dest = row ? row.dataset.folder : "";
+    const external = e.dataTransfer.types.includes("Files");
+    if (busy || !vault || dest === undefined || e.target.closest(".search-hit") ||
+        (!external && (!draggedPath || dest === draggedPath || dest.startsWith(draggedPath + "/")))) {
+      setDragOverTarget(null);
+      return;
+    }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = external ? "copy" : "move";
+    if (e.type === "dragover") {
+      setDragOverTarget(dest);
+      return;
+    }
+    setDragOverTarget(null);
+    if (external) {
+      const files = Array.from(e.dataTransfer.files);
+      if (files.length) importFiles(dest, files);
+    } else {
+      moveByDrag(draggedPath, dest);
+      setDraggedPath(null);
+    }
   }
 
   function openEntryContextMenu(e, entry) {
@@ -1745,25 +1779,10 @@ function App() {
             onContextMenu={(e) => {
               if (e.target === e.currentTarget) openEntryContextMenu(e, null);
             }}
-            onDragOver={(e) => {
-              if (!draggedPath) return;
-              if (e.target === e.currentTarget) {
-                e.preventDefault();
-                setDragOverTarget("");
-              }
-            }}
+            onDragOver={handleTreeDrag}
+            onDrop={handleTreeDrag}
             onDragLeave={(e) => {
-              if (e.target === e.currentTarget && dragOverTarget === "")
-                setDragOverTarget(null);
-            }}
-            onDrop={(e) => {
-              if (!draggedPath) return;
-              if (e.target === e.currentTarget) {
-                e.preventDefault();
-                moveByDrag(draggedPath, "");
-                setDraggedPath(null);
-                setDragOverTarget(null);
-              }
+              if (!e.currentTarget.contains(e.relatedTarget)) setDragOverTarget(null);
             }}
           >
             {searchMode === "content" && query.trim() ? (
@@ -1814,29 +1833,7 @@ function App() {
                         setDraggedPath(null);
                         setDragOverTarget(null);
                       }}
-                      onDragOver={(e) => {
-                        if (!dir || !draggedPath) return;
-                        if (
-                          draggedPath === entry.name ||
-                          entry.name.startsWith(draggedPath + "/")
-                        )
-                          return;
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setDragOverTarget(entry.name);
-                      }}
-                      onDragLeave={() => {
-                        if (dragOverTarget === entry.name)
-                          setDragOverTarget(null);
-                      }}
-                      onDrop={(e) => {
-                        if (!dir || !draggedPath) return;
-                        e.preventDefault();
-                        e.stopPropagation();
-                        moveByDrag(draggedPath, entry.name);
-                        setDraggedPath(null);
-                        setDragOverTarget(null);
-                      }}
+                      data-folder={dir ? entry.name : undefined}
                       className={
                         "entry-row" +
                         (file?.name === entry.name ? " active" : "") +

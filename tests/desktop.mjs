@@ -686,6 +686,43 @@ try {
   await eventually(async () => assert.ok((await stat(path.join(vault, "Exportados/FluxoScion.excalidraw"))).isFile()));
   await assert.rejects(stat(path.join(vault, "scion/FluxoScion.excalidraw")), { code: "ENOENT" });
 
+  // Native file drags carry paths from the OS even when the folder is collapsed.
+  const importFolder = path.join(vault, "benchmarks");
+  await mkdir(importFolder);
+  await page.getByRole("button", { name: "Atualizar cofre", exact: true }).click();
+  const folderRow = page.getByRole("button", { name: "benchmarks", exact: true });
+  await folderRow.click();
+  await folderRow.scrollIntoViewIfNeeded();
+  const externalHtml = path.join(profile, "relatório.html");
+  const htmlSource = "<h1>Resultados do benchmark</h1>";
+  const externalPdf = path.join(profile, "resultado.pdf");
+  const pdfBytes = await readFile(path.join(vault, "Exportados/Primeiros passos.pdf"));
+  await writeFile(externalHtml, htmlSource);
+  await writeFile(externalPdf, pdfBytes);
+  const dropSession = await page.context().newCDPSession(page);
+  async function dropOnFolder(files) {
+    await folderRow.scrollIntoViewIfNeeded();
+    const rect = await folderRow.boundingBox();
+    const drag = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2,
+      data: { items: [], files, dragOperationsMask: 1 } };
+    await dropSession.send("Input.dispatchDragEvent", { ...drag, type: "dragEnter" });
+    await dropSession.send("Input.dispatchDragEvent", { ...drag, type: "dragOver" });
+    await page.locator('.drag-over[data-folder="benchmarks"]').waitFor();
+    await dropSession.send("Input.dispatchDragEvent", { ...drag, type: "drop" });
+  }
+  await dropOnFolder([externalHtml]);
+  const imported = page.getByTitle("benchmarks/relatório.html", { exact: true });
+  await imported.waitFor();
+  assert.equal(await readFile(path.join(importFolder, "relatório.html"), "utf8"), htmlSource);
+  assert.equal(await readFile(externalHtml, "utf8"), htmlSource);
+  await writeFile(externalHtml, "<h1>Versão alterada na origem</h1>");
+  await dropOnFolder([externalHtml, externalPdf]);
+  await page.getByRole("alert").filter({ hasText: "relatório.html já existe" }).waitFor();
+  assert.equal(await readFile(path.join(importFolder, "relatório.html"), "utf8"), htmlSource);
+  assert.deepEqual(await readFile(path.join(importFolder, "resultado.pdf")), pdfBytes);
+  await assert.rejects(stat(path.join(vault, "relatório.html")), { code: "ENOENT" });
+  await dropSession.detach();
+
   // Right-click file -> Duplicate
   await page.getByRole("button", { name: "FluxoScion", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Duplicar" }).click();

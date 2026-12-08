@@ -172,6 +172,22 @@ class Vault {
     return { name, content, revision: revision(raw) };
   }
 
+  async importFiles(folder, sources) {
+    const errors = [];
+    for (const source of sources) {
+      const base = path.basename(source);
+      const name = folder ? folder + "/" + base : base;
+      try {
+        if (!source) throw new Error("Arquivo sem origem no disco.");
+        if (!(await fs.stat(source)).isFile()) throw new Error("Selecione um arquivo.");
+        await fs.copyFile(source, await this.resolve(name, true), fs.constants.COPYFILE_EXCL);
+      } catch (error) {
+        errors.push(error.code === "EEXIST" ? name + " já existe" : (base || "Arquivo") + " — " + error.message);
+      }
+    }
+    return errors;
+  }
+
   async createUntitled(folder, kind) {
     const extensions = { note: ".md", drawing: ".excalidraw", board: ".sboard", html: ".html" };
     if (!Object.hasOwn(extensions, kind)) throw new Error("Tipo de arquivo inválido.");
