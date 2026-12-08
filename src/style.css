@@ -2647,3 +2647,40 @@ nav.drag-over-root {
 .box-diagram-stage .diagram svg {
   max-width: none;
 }
+
+.excalidraw-svg-host[data-quick-edit] [data-scene-element] { cursor: pointer; }
+.excalidraw-svg-host[data-quick-edit] [data-scene-type="text"] { cursor: text; pointer-events: bounding-box; }
+.excalidraw-svg-host[data-quick-edit] :is([data-scene-type="rectangle"], [data-scene-type="ellipse"], [data-scene-type="diamond"]) path { pointer-events: all; }
+.excalidraw-svg-host[data-quick-edit] [data-scene-element]:focus-visible { outline: 2px solid var(--accent); }
+.drawing-element-editor {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(272px, calc(100vw - 12px));
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: 0 4px 16px #0002;
+  font-size: 12px;
+}
+.drawing-element-editor textarea {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 5px 7px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--field);
+}
+.drawing-element-colors, .drawing-element-actions, .drawing-color-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.drawing-element-colors { gap: 10px; flex-wrap: wrap; }
+.drawing-element-editor > label + .drawing-element-colors { margin-top: 10px; }
+.drawing-color-field input { width: 24px; height: 24px; padding: 0; }
+.drawing-element-actions { margin-top: 10px; justify-content: flex-end; }

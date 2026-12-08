@@ -1885,19 +1885,15 @@ export default function Board({
 
         <div className="board-box-body">
           {node.type === "excalidraw" && (
-            <div
-              className="box-excalidraw-stage"
-              onDoubleClick={() =>
-                node.file
-                  ? navigate(node.file)
-                  : setExpandedExcalidrawId(node.id)
-              }
-            >
+            <div className="box-excalidraw-stage"
+              onDoubleClick={node.file ? () => navigate(node.file) : undefined}>
               <ExcalidrawPreview
                 scene={node.file ? null : node.scene}
                 vault={vault}
                 file={node.file || null}
                 dark={boxDark}
+                allowQuickEdit={!connectMode && !spaceDown && pointerTool === "select" && !isMultiSelected}
+                onSceneChange={node.file ? undefined : scene => updateNode(node.id, { scene }, true)}
               />
             </div>
           )}
