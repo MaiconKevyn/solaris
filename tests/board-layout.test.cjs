@@ -296,3 +296,39 @@ test("trilha temporária do laser pointer acumula, atenua e expira pontos", asyn
   assert.equal(prunedEnd.length, 0);
   assert.equal(hasActiveLaserTrail(prunedEnd), false);
 });
+
+test("highlight de linha de pasta (estilos solid e grouped) e guia nos arquivos filhos", async () => {
+  const {
+    findAncestorProjectGuide,
+    isLightHexColor,
+    normalizeFolderHighlight,
+    resolveFolderHighlight,
+  } = await import("../src/sidebarPreferences.js");
+
+  assert.deepEqual(normalizeFolderHighlight({ style: "solid", color: "" }), { style: "solid", color: "" });
+  assert.deepEqual(normalizeFolderHighlight({ style: "grouped", color: "#3785e9" }), {
+    style: "grouped",
+    color: "#3785e9",
+  });
+  assert.equal(normalizeFolderHighlight({ style: "invalid", color: "#3785e9" }), null);
+
+  const folderColors = { Projeto: "#269b6a", Design: "#bf9a24" };
+  const folderHighlights = {
+    Projeto: { style: "grouped", color: "" },
+    Design: { style: "solid", color: "#f5e050" },
+  };
+
+  const projHl = resolveFolderHighlight("Projeto", folderColors, folderHighlights);
+  assert.equal(projHl.style, "grouped");
+  assert.equal(projHl.color, "#269b6a");
+
+  const designHl = resolveFolderHighlight("Design", folderColors, folderHighlights);
+  assert.equal(designHl.style, "solid");
+  assert.equal(designHl.color, "#f5e050");
+  assert.equal(isLightHexColor("#f5e050"), true);
+  assert.equal(designHl.foreground, "#1d1f1b");
+
+  const guide = findAncestorProjectGuide("Projeto/Sub/Nota.md", folderColors, folderHighlights);
+  assert.deepEqual(guide, { color: "#269b6a", depth: 0 });
+  assert.equal(findAncestorProjectGuide("Design/Logo.md", folderColors, folderHighlights), null);
+});

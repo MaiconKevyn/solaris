@@ -78,7 +78,17 @@ import { invalidatePdfCache } from "./pdfCache";
 import { docReadCache } from "./renderCache";
 import SidebarResizeHandle, { useSidebarWidth } from "./SidebarResizeHandle";
 import FolderColorControls from "./FolderColorControls";
-import { isFolderColor, readFolderColors, saveFolderColors } from "./sidebarPreferences";
+import {
+  findAncestorProjectGuide,
+  hexToRgba,
+  isFolderColor,
+  normalizeFolderHighlight,
+  readFolderColors,
+  readFolderHighlights,
+  resolveFolderHighlight,
+  saveFolderColors,
+  saveFolderHighlights,
+} from "./sidebarPreferences";
 import "./style.css";
 
 window.EXCALIDRAW_ASSET_PATH = "solaris://app/";
@@ -237,6 +247,7 @@ function App() {
     [historyIndex, setHistoryIndex] = useState(-1);
   const [bookmarks, setBookmarks] = useState([]);
   const [folderColors, setFolderColors] = useState({});
+  const [folderHighlights, setFolderHighlights] = useState({});
   const [selectedFolder, setSelectedFolder] = useState(null);
   const [showInspector, setShowInspector] = useState(false);
   const [backlinks, setBacklinks] = useState([]);
@@ -419,6 +430,7 @@ function App() {
     setSelectedFolder(null);
     setBookmarks(loadBookmarks(next.name));
     setFolderColors(readFolderColors(next.storageKey));
+    setFolderHighlights(readFolderHighlights(next.storageKey));
     search("");
     setContentMatches([]);
     collapse(new Set());
@@ -650,6 +662,11 @@ function App() {
     const renamedColors = Object.fromEntries(Object.entries(folderColors).map(([path, color]) => [remap(path), color]));
     setFolderColors(renamedColors);
     saveFolderColors(vault.storageKey, renamedColors);
+    const renamedHighlights = Object.fromEntries(
+      Object.entries(folderHighlights).map(([path, hl]) => [remap(path), hl]),
+    );
+    setFolderHighlights(renamedHighlights);
+    saveFolderHighlights(vault.storageKey, renamedHighlights);
     if (vault) {
       renameViewState(vault.name, oldPath, targetPath);
       invalidatePdfCache(vault.id, oldPath);
@@ -709,6 +726,11 @@ function App() {
       );
       setFolderColors(remainingColors);
       saveFolderColors(vault.storageKey, remainingColors);
+      const remainingHighlights = Object.fromEntries(
+        Object.entries(folderHighlights).filter(([path]) => path !== targetName && !path.startsWith(prefix)),
+      );
+      setFolderHighlights(remainingHighlights);
+      saveFolderHighlights(vault.storageKey, remainingHighlights);
       if (vault) {
         deleteViewState(vault.name, targetName);
         invalidatePdfCache(vault.id, targetName);
@@ -963,6 +985,15 @@ function App() {
     if (!color) delete next[path];
     setFolderColors(next);
     saveFolderColors(vault.storageKey, next);
+  }
+
+  function changeFolderHighlight(path, rawHighlight) {
+    const next = { ...folderHighlights };
+    const normalized = normalizeFolderHighlight(rawHighlight);
+    if (normalized) next[path] = normalized;
+    else delete next[path];
+    setFolderHighlights(next);
+    saveFolderHighlights(vault.storageKey, next);
   }
 
   function openEntryContextMenu(e, entry) {
@@ -1874,6 +1905,31 @@ function App() {
                       ? leaf(entry.name)
                       : title(entry.name);
                   const isFolderSelected = dir && selectedFolder === entry.name;
+                  const folderHl = dir
+                    ? resolveFolderHighlight(entry.name, folderColors, folderHighlights, prefs.accent)
+                    : null;
+                  const projectGuide = !query
+                    ? findAncestorProjectGuide(entry.name, folderColors, folderHighlights, prefs.accent)
+                    : null;
+                  const rowStyle = folderHl
+                    ? folderHl.style === "solid"
+                      ? {
+                          "--folder-hl-color": folderHl.color,
+                          "--folder-hl-bg": folderHl.color,
+                          "--folder-hl-fg": folderHl.foreground,
+                        }
+                      : {
+                          "--folder-hl-color": folderHl.color,
+                          "--folder-hl-bg": hexToRgba(folderHl.color, dark ? 0.22 : 0.14),
+                        }
+                    : undefined;
+                  const iconStyle = dir
+                    ? folderHl?.style === "solid"
+                      ? { color: folderHl.foreground }
+                      : Object.hasOwn(folderColors, entry.name)
+                        ? { color: folderColors[entry.name] }
+                        : undefined
+                    : undefined;
                   return (
                     <div
                       key={entry.name}
@@ -1892,14 +1948,28 @@ function App() {
                         setDragOverTarget(null);
                       }}
                       data-folder={dir ? entry.name : undefined}
+                      data-folder-highlight={folderHl ? folderHl.style : undefined}
+                      data-project-guide={projectGuide ? "true" : undefined}
+                      style={rowStyle}
                       className={
                         "entry-row" +
                         (file?.name === entry.name ? " active" : "") +
                         (isFolderSelected ? " folder-selected" : "") +
+                        (folderHl ? " folder-hl-" + folderHl.style : "") +
                         (dragOverTarget === entry.name ? " drag-over" : "")
                       }
                       onContextMenu={(e) => openEntryContextMenu(e, entry)}
                     >
+                      {projectGuide && (
+                        <span
+                          className="entry-project-guide"
+                          aria-hidden="true"
+                          style={{
+                            left: 14 + Math.min(8, projectGuide.depth) * 12,
+                            backgroundColor: hexToRgba(projectGuide.color, dark ? 0.62 : 0.5),
+                          }}
+                        />
+                      )}
                       <button
                         disabled={busy}
                         title={entry.name}
@@ -1935,8 +2005,7 @@ function App() {
                           ) : (
                             <ChevronDown size={12} />
                           ))}
-                        <Icon className="sidebar-file-icon" size={15}
-                          style={dir && Object.hasOwn(folderColors, entry.name) ? { color: folderColors[entry.name] } : undefined} />
+                        <Icon className="sidebar-file-icon" size={15} style={iconStyle} />
                         <span>{displayLabel}</span>
                       </button>
                       <button
@@ -2806,7 +2875,15 @@ function App() {
           <FolderColorControls
             name={leaf(manageTarget.name)}
             value={Object.hasOwn(folderColors, manageTarget.name) ? folderColors[manageTarget.name] : ""}
-            onChange={color => changeFolderColor(manageTarget.name, color)}
+            highlight={
+              Object.hasOwn(folderHighlights, manageTarget.name)
+                ? folderHighlights[manageTarget.name]
+                : null
+            }
+            dark={dark}
+            accent={prefs.accent}
+            onChange={(color) => changeFolderColor(manageTarget.name, color)}
+            onChangeHighlight={(hl) => changeFolderHighlight(manageTarget.name, hl)}
           />
         </Modal>
       )}

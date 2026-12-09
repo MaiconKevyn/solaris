@@ -1,6 +1,7 @@
 import React from "react";
-import { Folder } from "lucide-react";
+import { ChevronDown, Folder } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
+import { hexToRgba, isLightHexColor } from "./sidebarPreferences";
 
 const colors = [
   ["Vermelho", "#e05252"],
@@ -12,32 +13,180 @@ const colors = [
   ["Rosa", "#d85c9c"],
 ];
 
-export default function FolderColorControls({ name, value, onChange }) {
+export default function FolderColorControls({
+  name,
+  value,
+  highlight,
+  dark = false,
+  accent = "#b25b32",
+  onChange,
+  onChangeHighlight,
+}) {
+  const hasHighlight = Boolean(highlight);
+  const hlStyle = highlight?.style || "grouped";
+  const hlCustomColor = highlight?.color || "";
+  const useCustomColor = Boolean(hlCustomColor);
+  const effectiveHlColor = hlCustomColor || value || accent || "#b25b32";
+
+  const previewStyle = {};
+  let previewIconColor = value || undefined;
+  if (hasHighlight) {
+    if (hlStyle === "solid") {
+      const fg = isLightHexColor(effectiveHlColor) ? "#1d1f1b" : "#ffffff";
+      previewStyle.backgroundColor = effectiveHlColor;
+      previewStyle.color = fg;
+      previewIconColor = fg;
+    } else {
+      previewStyle.backgroundColor = hexToRgba(effectiveHlColor, dark ? 0.22 : 0.14);
+      previewStyle.borderLeft = `3px solid ${effectiveHlColor}`;
+    }
+  }
+
   return (
-    <div className="fields">
-      <div className="folder-color-preview">
-        <Folder size={21} style={{ color: value || undefined }} />
+    <div className="fields folder-appearance-fields">
+      <div
+        className={
+          "folder-color-preview" +
+          (hasHighlight ? " has-highlight style-" + hlStyle : "")
+        }
+        style={previewStyle}
+      >
+        <ChevronDown size={13} />
+        <Folder size={17} style={{ color: previewIconColor }} />
         <span>{name}</span>
       </div>
-      <div className="bg-color-row" role="group" aria-label={t("Cor do ícone da pasta")}>
-        {colors.map(([label, color]) => (
-          <button
-            key={color}
-            type="button"
-            className={"bg-color-swatch" + (value === color ? " active" : "")}
-            style={{ backgroundColor: color }}
-            aria-label={t(label)}
-            aria-pressed={value === color}
-            title={t(label)}
-            onClick={() => onChange(color)}
+
+      <div className="folder-section">
+        <div className="folder-section-title">{t("Cor do ícone da pasta")}</div>
+        <div className="bg-color-row" role="group" aria-label={t("Cor do ícone da pasta")}>
+          {colors.map(([label, color]) => (
+            <button
+              key={color}
+              type="button"
+              className={"bg-color-swatch" + (value === color ? " active" : "")}
+              style={{ backgroundColor: color }}
+              aria-label={t(label)}
+              aria-pressed={value === color}
+              title={t(label)}
+              onClick={() => onChange(color)}
+            />
+          ))}
+        </div>
+        <label className="folder-color-input-row">
+          {t("Cor personalizada")}
+          <input
+            type="color"
+            value={value || "#808080"}
+            onChange={(event) => onChange(event.target.value)}
           />
-        ))}
+        </label>
       </div>
-      <label>
-        {t("Cor personalizada")}
-        <input type="color" value={value || "#808080"} onChange={event => onChange(event.target.value)} />
-      </label>
-      <button type="button" className="secondary-btn" onClick={() => onChange("")} disabled={!value}>
+
+      <div className="folder-section folder-highlight-section">
+        <label className="folder-highlight-toggle">
+          <span>
+            <strong>{t("Destacar linha inteira")}</strong>
+            <small>{t("Colore a linha da pasta na barra lateral")}</small>
+          </span>
+          <input
+            type="checkbox"
+            checked={hasHighlight}
+            onChange={(event) =>
+              onChangeHighlight?.(
+                event.target.checked ? { style: hlStyle, color: hlCustomColor } : null,
+              )
+            }
+          />
+        </label>
+
+        {hasHighlight && (
+          <div className="folder-highlight-options">
+            <div className="folder-option-block">
+              <span className="folder-option-label">{t("Estilo do destaque")}</span>
+              <div className="segment folder-segment" role="group" aria-label={t("Estilo do destaque")}>
+                <button
+                  type="button"
+                  aria-pressed={hlStyle === "solid"}
+                  onClick={() => onChangeHighlight?.({ style: "solid", color: hlCustomColor })}
+                >
+                  {t("Faixa sólida")}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={hlStyle === "grouped"}
+                  onClick={() => onChangeHighlight?.({ style: "grouped", color: hlCustomColor })}
+                >
+                  {t("Tint suave + guia")}
+                </button>
+              </div>
+            </div>
+
+            <div className="folder-option-block">
+              <span className="folder-option-label">{t("Cor da linha")}</span>
+              <div className="segment folder-segment" role="group" aria-label={t("Cor da linha")}>
+                <button
+                  type="button"
+                  aria-pressed={!useCustomColor}
+                  onClick={() => onChangeHighlight?.({ style: hlStyle, color: "" })}
+                >
+                  {t("Mesma cor da pasta")}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={useCustomColor}
+                  onClick={() =>
+                    onChangeHighlight?.({
+                      style: hlStyle,
+                      color: hlCustomColor || value || accent || "#3785e9",
+                    })
+                  }
+                >
+                  {t("Cor própria")}
+                </button>
+              </div>
+            </div>
+
+            {useCustomColor && (
+              <div className="folder-custom-hl-picker">
+                <div className="bg-color-row" role="group" aria-label={t("Cor do destaque da linha")}>
+                  {colors.map(([label, color]) => (
+                    <button
+                      key={"hl-" + color}
+                      type="button"
+                      className={"bg-color-swatch" + (hlCustomColor === color ? " active" : "")}
+                      style={{ backgroundColor: color }}
+                      aria-label={t("Destaque ") + t(label)}
+                      aria-pressed={hlCustomColor === color}
+                      title={t(label)}
+                      onClick={() => onChangeHighlight?.({ style: hlStyle, color })}
+                    />
+                  ))}
+                </div>
+                <label className="folder-color-input-row">
+                  {t("Cor personalizada do destaque")}
+                  <input
+                    type="color"
+                    value={hlCustomColor || effectiveHlColor}
+                    onChange={(event) =>
+                      onChangeHighlight?.({ style: hlStyle, color: event.target.value })
+                    }
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <button
+        type="button"
+        className="secondary-btn"
+        onClick={() => {
+          onChange("");
+          onChangeHighlight?.(null);
+        }}
+        disabled={!value && !hasHighlight}
+      >
         {t("Restaurar padrão")}
       </button>
     </div>

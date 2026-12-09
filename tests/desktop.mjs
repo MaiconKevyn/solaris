@@ -1195,6 +1195,42 @@ try {
   await colorMenu().getByRole("button", { name: "Fechar", exact: true }).click();
   assert.equal(await iconColor("Outros"), defaultFolderColor);
 
+  // Folder row highlight: Estilo C (Tint suave + guia) with same folder color, then Estilo B (Faixa sólida) with custom color.
+  await writeFile(path.join(existing, "Planejamento", "Escopo.md"), "# Escopo\n");
+  await page.getByRole("button", { name: "Atualizar cofre", exact: true }).click();
+  await sidebarEntry("Planejamento/Escopo.md").waitFor();
+
+  const folderRowEl = name => page.locator(`.entry-row[data-folder="${name}"]`);
+  await openFolderColors("Planejamento");
+  await colorMenu().getByRole("checkbox", { name: /Destacar linha inteira/ }).check();
+  await colorMenu().getByRole("button", { name: "Tint suave + guia", exact: true }).click();
+  await colorMenu().getByRole("button", { name: "Fechar", exact: true }).click();
+  await eventually(async () => {
+    assert.equal(await folderRowEl("Planejamento").getAttribute("data-folder-highlight"), "grouped");
+    const childRow = page
+      .locator("nav .entry-row")
+      .filter({ has: page.getByTitle("Planejamento/Escopo.md", { exact: true }) });
+    assert.equal(await childRow.getAttribute("data-project-guide"), "true");
+    assert.equal(await childRow.locator(".entry-project-guide").count(), 1);
+  });
+
+  await openFolderColors("Planejamento");
+  await colorMenu().getByRole("button", { name: "Faixa sólida", exact: true }).click();
+  await colorMenu().getByRole("button", { name: "Cor própria", exact: true }).click();
+  await colorMenu().getByRole("button", { name: "Destaque Vermelho", exact: true }).click();
+  await colorMenu().getByRole("button", { name: "Fechar", exact: true }).click();
+  await eventually(async () => {
+    assert.equal(await folderRowEl("Planejamento").getAttribute("data-folder-highlight"), "solid");
+    assert.equal(
+      await folderRowEl("Planejamento").evaluate(el => getComputedStyle(el).backgroundColor),
+      "rgb(224, 82, 82)",
+    );
+    assert.equal(
+      await folderRowEl("Planejamento").evaluate(el => getComputedStyle(el).color),
+      "rgb(255, 255, 255)",
+    );
+  });
+
   assert.deepEqual(failures, []);
   console.log(
     "OK · Markdown++, Split, Quadro .sboard, PDF/HTML export & viewer, CSS Snippets, Excalidraw e reabertura.",

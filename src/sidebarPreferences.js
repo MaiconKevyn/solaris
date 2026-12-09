@@ -22,7 +22,30 @@ export function saveSidebarWidth(width) {
 }
 
 const folderColorsKey = vaultKey => "solaris:folder-colors:" + vaultKey;
+const folderHighlightsKey = vaultKey => "solaris:folder-highlights:" + vaultKey;
+
 export const isFolderColor = color => /^#[0-9a-f]{6}$/i.test(color);
+export const isFolderHighlightStyle = style => style === "solid" || style === "grouped";
+
+export function hexToRgb(hex) {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || "");
+  if (!m) return { r: 178, g: 91, b: 50 };
+  return {
+    r: parseInt(m[1], 16),
+    g: parseInt(m[2], 16),
+    b: parseInt(m[3], 16),
+  };
+}
+
+export function hexToRgba(hex, alpha) {
+  const { r, g, b } = hexToRgb(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+export function isLightHexColor(hex) {
+  const { r, g, b } = hexToRgb(hex);
+  return 0.299 * r + 0.587 * g + 0.114 * b > 165;
+}
 
 export function readFolderColors(vaultKey) {
   try {
@@ -39,4 +62,70 @@ export function saveFolderColors(vaultKey, colors) {
   } catch {
     // Keep the colors for this session.
   }
+}
+
+export function normalizeFolderHighlight(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  if (!isFolderHighlightStyle(raw.style)) return null;
+  const color = raw.color && isFolderColor(raw.color) ? raw.color : "";
+  return { style: raw.style, color };
+}
+
+export function readFolderHighlights(vaultKey) {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(folderHighlightsKey(vaultKey)));
+    const result = {};
+    for (const [folderPath, raw] of Object.entries(parsed || {})) {
+      const normalized = normalizeFolderHighlight(raw);
+      if (normalized) result[folderPath] = normalized;
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export function saveFolderHighlights(vaultKey, highlights) {
+  try {
+    localStorage.setItem(folderHighlightsKey(vaultKey), JSON.stringify(highlights));
+  } catch {
+    // Keep the highlights for this session.
+  }
+}
+
+export function resolveFolderHighlight(
+  folderPath,
+  folderColors = {},
+  folderHighlights = {},
+  fallbackAccent = "#b25b32",
+) {
+  if (!folderPath || !Object.hasOwn(folderHighlights, folderPath)) return null;
+  const spec = normalizeFolderHighlight(folderHighlights[folderPath]);
+  if (!spec) return null;
+  const iconColor = Object.hasOwn(folderColors, folderPath) ? folderColors[folderPath] : "";
+  const effectiveColor = spec.color || iconColor || (isFolderColor(fallbackAccent) ? fallbackAccent : "#b25b32");
+  return {
+    style: spec.style,
+    color: effectiveColor,
+    customColor: spec.color,
+    foreground: spec.style === "solid" ? (isLightHexColor(effectiveColor) ? "#1d1f1b" : "#ffffff") : "",
+  };
+}
+
+export function findAncestorProjectGuide(
+  entryPath,
+  folderColors = {},
+  folderHighlights = {},
+  fallbackAccent = "#b25b32",
+) {
+  if (!entryPath || !entryPath.includes("/")) return null;
+  const parts = entryPath.split("/");
+  for (let i = parts.length - 1; i >= 1; i--) {
+    const ancestor = parts.slice(0, i).join("/");
+    const resolved = resolveFolderHighlight(ancestor, folderColors, folderHighlights, fallbackAccent);
+    if (resolved && resolved.style === "grouped") {
+      return { color: resolved.color, depth: i - 1 };
+    }
+  }
+  return null;
 }
