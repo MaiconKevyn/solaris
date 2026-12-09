@@ -1880,8 +1880,12 @@ function App() {
                       draggable={!busy}
                       onDragStart={(e) => {
                         setDraggedPath(entry.name);
-                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.effectAllowed = "copyMove";
                         e.dataTransfer.setData("text/plain", entry.name);
+                        e.dataTransfer.setData(
+                          "application/x-solaris-entry",
+                          JSON.stringify({ name: entry.name, kind: entry.kind }),
+                        );
                       }}
                       onDragEnd={() => {
                         setDraggedPath(null);
@@ -2406,11 +2410,22 @@ function App() {
                     vault={vault.id}
                     vaultName={vault.name}
                     entries={entries}
+                    draggedEntry={
+                      draggedPath
+                        ? entries.find((entry) => entry.name === draggedPath) || null
+                        : null
+                    }
                     dark={dark}
                     boardBg={prefs.boardBg || "dots"}
                     change={edit}
                     navigate={navigate}
                     notify={notify}
+                    onVaultChange={async () => {
+                      if (!vault) return;
+                      try {
+                        setEntries(await api.list(vault.id));
+                      } catch {}
+                    }}
                   />
                 )}
 

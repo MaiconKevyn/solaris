@@ -18,6 +18,7 @@ import {
   Copy,
   ExternalLink,
   FileCode2,
+  Files,
   FileText,
   GitFork,
   Grid2x2,
@@ -32,6 +33,7 @@ import {
   Palette,
   Pencil,
   PenTool,
+  Plus,
   Redo2,
   Trash2,
   Undo2,
@@ -41,7 +43,17 @@ import {
   X,
 } from "lucide-react";
 import {
+  PAGE_GAP,
+  PAGE_HEIGHT,
+  PAGE_PAD,
+  PAGE_STRIDE,
+  PAGE_WIDTH,
+  activePageIndex,
   alignNodes,
+  clampNodeToPageWidth,
+  computeInfiniteCanvasBounds,
+  computePageCount,
+  fitNodesIntoPages,
   freePosition,
   hasOverlap,
   limitMove,
@@ -50,7 +62,14 @@ import {
   nodesInRect,
   separateBoxes,
 } from "./boardLayout.mjs";
-import { detectPastedBoardContent } from "./boardPaste.mjs";
+import {
+  computePastedImageBoxSize,
+  detectPastedBoardContent,
+  extractDraggedHtmlEntry,
+  extractDroppedHtmlFiles,
+  extractPastedImage,
+  isHtmlVaultEntry,
+} from "./boardPaste.mjs";
 import BoxTitleSettings, { normalizeTitleStyle, titleFontFamily } from "./BoxTitleSettings";
 import Preview, { Diagram, LocalImage } from "./Preview";
 import ExcalidrawPreview, { emptyExcalidrawScene } from "./ExcalidrawPreview";
@@ -252,11 +271,18 @@ export function parseBoard(rawContent) {
     const rawBg = parsed.background && typeof parsed.background === "object"
       ? parsed.background
       : {};
+    const validLayout =
+      parsed.layout === "grid" || parsed.layout === "pages" ? parsed.layout : "canvas";
+    const pageCount =
+      Number.isFinite(parsed.pageCount) && parsed.pageCount >= 1
+        ? Math.floor(parsed.pageCount)
+        : undefined;
     return {
       version: parsed.version || 1,
       type: "solaris-board",
       title: parsed.title || t("Quadro"),
-      layout: parsed.layout === "grid" ? "grid" : "canvas",
+      layout: validLayout,
+      ...(pageCount ? { pageCount } : {}),
       background: {
         pattern: BG_PATTERNS.some((p) => p.id === rawBg.pattern)
           ? rawBg.pattern
@@ -309,17 +335,40 @@ function LinkedHtmlBox({ vault, file, inlineHtml, allowScripts }) {
   );
 }
 
+function measureBlobDimensions(blob) {
+  return new Promise((resolve) => {
+    if (!blob || typeof URL === "undefined" || typeof Image === "undefined") {
+      resolve({ width: 0, height: 0 });
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      const result = { width: img.naturalWidth || 0, height: img.naturalHeight || 0 };
+      URL.revokeObjectURL(url);
+      resolve(result);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve({ width: 0, height: 0 });
+    };
+    img.src = url;
+  });
+}
+
 export default function Board({
   initial,
   file,
   vault,
   vaultName,
   entries,
+  draggedEntry = null,
   dark,
   boardBg = "dots",
   change,
   navigate,
   notify,
+  onVaultChange,
 }) {
   const parsedInitial = useMemo(() => parseBoard(initial), [initial]);
   const savedBoardView = useRef(getViewState(vaultName, file));
@@ -342,8 +391,23 @@ export default function Board({
   const [panning, setPanning] = useState(false);
   const [spaceDown, setSpaceDown] = useState(false);
   const [bgMenuOpen, setBgMenuOpen] = useState(false);
+  const [dropActive, setDropActive] = useState(false);
+  const [canvasExtent, setCanvasExtent] = useState(() =>
+    computeInfiniteCanvasBounds(parsedInitial?.nodes || [], { w: 2400, h: 1800 }),
+  );
+  const [renderedPages, setRenderedPages] = useState(() =>
+    computePageCount(parsedInitial?.nodes || [], parsedInitial?.pageCount || 2),
+  );
+  const [currentPage, setCurrentPage] = useState(1);
 
   const viewportRef = useRef(null);
+  const stageRef = useRef(null);
+  const innerRef = useRef(null);
+  const canvasExtentRef = useRef(canvasExtent);
+  canvasExtentRef.current = canvasExtent;
+  const renderedPagesRef = useRef(renderedPages);
+  renderedPagesRef.current = renderedPages;
+  const rightDragSuppressedRef = useRef(false);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   const selectedIdsRef = useRef(selectedIds);
@@ -355,6 +419,78 @@ export default function Board({
   const marqueeRef = useRef(null);
   const lastPointerRef = useRef(null);
   const pasteNodeRef = useRef(null);
+
+  const clientToWorld = useCallback((clientX, clientY) => {
+    const stage = stageRef.current;
+    const vp = viewportRef.current;
+    const z = zoomRef.current;
+    if (stage) {
+      const r = stage.getBoundingClientRect();
+      return {
+        x: (clientX - r.left) / z,
+        y: (clientY - r.top) / z,
+      };
+    }
+    if (vp) {
+      const r = vp.getBoundingClientRect();
+      return {
+        x: (vp.scrollLeft + (clientX - r.left)) / z,
+        y: (vp.scrollTop + (clientY - r.top)) / z,
+      };
+    }
+    return { x: 40, y: 40 };
+  }, []);
+
+  const ensureInfiniteExtent = useCallback((targetScrollLeft, targetScrollTop) => {
+    const vp = viewportRef.current;
+    const b = boardRef.current;
+    if (!vp || !b) return;
+    const z = zoomRef.current;
+    const sl = typeof targetScrollLeft === "number" ? targetScrollLeft : vp.scrollLeft;
+    const st = typeof targetScrollTop === "number" ? targetScrollTop : vp.scrollTop;
+
+    if (b.layout === "canvas") {
+      const next = computeInfiniteCanvasBounds(b.nodes, canvasExtentRef.current, {
+        zoom: z,
+        clientWidth: vp.clientWidth,
+        clientHeight: vp.clientHeight,
+        scrollLeft: sl,
+        scrollTop: st,
+      });
+      if (next.w > canvasExtentRef.current.w || next.h > canvasExtentRef.current.h) {
+        canvasExtentRef.current = next;
+        if (stageRef.current) {
+          stageRef.current.style.width = `${next.w * z}px`;
+          stageRef.current.style.height = `${next.h * z}px`;
+        }
+        if (innerRef.current) {
+          innerRef.current.style.width = `${next.w}px`;
+          innerRef.current.style.height = `${next.h}px`;
+        }
+        setCanvasExtent(next);
+      }
+    } else if (b.layout === "pages") {
+      const basePages = Math.max(renderedPagesRef.current, b.pageCount || 2);
+      const nextCount = computePageCount(b.nodes, basePages, {
+        zoom: z,
+        clientHeight: vp.clientHeight,
+        scrollTop: st,
+      });
+      if (nextCount > renderedPagesRef.current) {
+        renderedPagesRef.current = nextCount;
+        const totalH = nextCount * PAGE_STRIDE - PAGE_GAP;
+        if (stageRef.current) {
+          stageRef.current.style.height = `${totalH * z}px`;
+        }
+        if (innerRef.current) {
+          innerRef.current.style.height = `${totalH}px`;
+        }
+        setRenderedPages(nextCount);
+      }
+      const nextActive = activePageIndex(st, vp.clientHeight, z, nextCount) + 1;
+      setCurrentPage((prev) => (prev === nextActive ? prev : nextActive));
+    }
+  }, []);
 
   const clampZoom = (z) => Math.max(0.25, Math.min(3, +z.toFixed(3)));
 
@@ -438,20 +574,40 @@ export default function Board({
     });
   }, [zoom, vaultName, file]);
 
-  // Pinch-to-zoom (Mac trackpad ctrlKey wheel) + Cmd/Ctrl+Scroll zoom from ANYWHERE on the board
+  // Pinch-to-zoom (Mac trackpad ctrlKey wheel) + Cmd/Ctrl+Scroll zoom + Infinite directional scroll
   useEffect(() => {
     const vp = viewportRef.current;
     if (!vp) return;
     const onWheel = (e) => {
-      if (!e.ctrlKey && !e.metaKey) return;
-      e.preventDefault();
-      // Smooth exponential zoom anchored directly under the cursor
-      const factor = Math.exp(-e.deltaY * 0.008);
-      zoomAt(zoomRef.current * factor, e.clientX, e.clientY);
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        // Smooth exponential zoom anchored directly under the cursor
+        const factor = Math.exp(-e.deltaY * 0.008);
+        zoomAt(zoomRef.current * factor, e.clientX, e.clientY);
+        return;
+      }
+      const layout = boardRef.current?.layout;
+      if (layout === "grid") return;
+      // Ignore wheel inside scrollable box content unless it is at its scroll boundary
+      const innerScroll = e.target?.closest?.(".box-markdown-body, .box-textarea, .box-html-editor");
+      if (innerScroll && innerScroll.scrollHeight > innerScroll.clientHeight + 2) return;
+
+      // Support Shift + vertical wheel for horizontal scrolling on standard mice
+      if (layout === "canvas" && e.shiftKey && Math.abs(e.deltaX) < 0.5 && e.deltaY !== 0) {
+        e.preventDefault();
+        const nextLeft = Math.max(0, vp.scrollLeft + e.deltaY);
+        ensureInfiniteExtent(nextLeft, vp.scrollTop);
+        vp.scrollLeft = nextLeft;
+        return;
+      }
+
+      if (e.deltaX > 0 || e.deltaY > 0) {
+        ensureInfiniteExtent(vp.scrollLeft + Math.max(0, e.deltaX), vp.scrollTop + Math.max(0, e.deltaY));
+      }
     };
     vp.addEventListener("wheel", onWheel, { passive: false });
     return () => vp.removeEventListener("wheel", onWheel);
-  }, [zoomAt]);
+  }, [zoomAt, ensureInfiniteExtent]);
 
   // Keyboard shortcuts: zoom, undo/redo, select-all, duplicate, delete, arrow nudge, V/H tools, Space pan
   useEffect(() => {
@@ -544,12 +700,24 @@ export default function Board({
     window.addEventListener("blur", onBlur);
     const onPaste = (e) => {
       if (expandedExcalidrawId || isTyping(e.target)) return;
+      const pastedImage = extractPastedImage(e.clipboardData);
+      if (pastedImage) {
+        e.preventDefault();
+        pasteNodeRef.current?.({ type: "clipboard-image", ...pastedImage });
+        return;
+      }
       const raw = e.clipboardData?.getData("text/plain");
-      if (!raw || !raw.trim()) return;
-      const detected = detectPastedBoardContent(raw);
-      if (!detected) return;
-      e.preventDefault();
-      pasteNodeRef.current?.(detected);
+      if (raw && raw.trim()) {
+        const detected = detectPastedBoardContent(raw);
+        if (!detected) return;
+        e.preventDefault();
+        pasteNodeRef.current?.(detected);
+        return;
+      }
+      if (window.solaris?.saveClipboardImage) {
+        e.preventDefault();
+        pasteNodeRef.current?.({ type: "clipboard-image", needsNativeFallback: true });
+      }
     };
     window.addEventListener("paste", onPaste);
     return () => {
@@ -567,15 +735,22 @@ export default function Board({
       if (!vp) return;
       const p = panRef.current;
       if (p) {
-        vp.scrollLeft = Math.max(0, p.scrollLeft - (e.clientX - p.startX));
-        vp.scrollTop = Math.max(0, p.scrollTop - (e.clientY - p.startY));
+        const dx = e.clientX - p.startX;
+        const dy = e.clientY - p.startY;
+        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+          p.moved = true;
+          if (p.button === 2) rightDragSuppressedRef.current = true;
+        }
+        const targetLeft = Math.max(0, p.scrollLeft - dx);
+        const targetTop = Math.max(0, p.scrollTop - dy);
+        ensureInfiniteExtent(targetLeft, targetTop);
+        vp.scrollLeft = targetLeft;
+        vp.scrollTop = targetTop;
         return;
       }
       const m = marqueeRef.current;
       if (m) {
-        const rect = vp.getBoundingClientRect();
-        const wx = (vp.scrollLeft + (e.clientX - rect.left)) / zoomRef.current;
-        const wy = (vp.scrollTop + (e.clientY - rect.top)) / zoomRef.current;
+        const { x: wx, y: wy } = clientToWorld(e.clientX, e.clientY);
         const nextRect = { x1: m.x1, y1: m.y1, x2: wx, y2: wy };
         m.moved = m.moved || Math.abs(wx - m.x1) > 4 || Math.abs(wy - m.y1) > 4;
         setMarquee(nextRect);
@@ -604,7 +779,7 @@ export default function Board({
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
     };
-  }, []);
+  }, [clientToWorld, ensureInfiniteExtent]);
   useEffect(() => {
     const vp = viewportRef.current;
     const s = savedBoardView.current;
@@ -704,15 +879,18 @@ export default function Board({
       const dy = (e.clientY - act.startY) / act.zoom;
       act.moved = act.moved || Math.abs(dx) > 1 || Math.abs(dy) > 1;
       const snap = snapRef.current ? 20 : 0;
+      const isPages = boardRef.current?.layout === "pages";
+      const maxWidth = isPages ? PAGE_WIDTH - PAGE_PAD : Infinity;
 
       if (act.kind === "group-drag") {
         setBoard((prev) => {
           if (!prev) return prev;
           return {
             ...prev,
-            nodes: moveGroup(act.origNodes, act.selectedSet, dx, dy, snap),
+            nodes: moveGroup(act.origNodes, act.selectedSet, dx, dy, snap, maxWidth),
           };
         });
+        ensureInfiniteExtent();
         return;
       }
 
@@ -723,19 +901,27 @@ export default function Board({
           nodes: prev.nodes.map((n) => {
             if (n.id !== act.id) return n;
             if (act.kind === "resize") {
-              const bounds = resizeBox(act.original, prev.nodes, act.direction, dx, dy);
+              const bounds = resizeBox(act.original, prev.nodes, act.direction, dx, dy, maxWidth);
               return { ...n, ...bounds };
             }
-            let nextX = Math.max(12, Math.round(act.origX + dx));
+            const minX = isPages ? PAGE_PAD : 12;
+            let nextX = Math.max(minX, Math.round(act.origX + dx));
+            if (isPages) {
+              nextX = Math.min(Math.max(PAGE_PAD, PAGE_WIDTH - PAGE_PAD - n.width), nextX);
+            }
             let nextY = Math.max(12, Math.round(act.origY + dy));
             if (snap) {
-              nextX = Math.max(12, Math.round(nextX / snap) * snap);
+              nextX = Math.max(minX, Math.round(nextX / snap) * snap);
+              if (isPages) {
+                nextX = Math.min(Math.max(PAGE_PAD, PAGE_WIDTH - PAGE_PAD - n.width), nextX);
+              }
               nextY = Math.max(12, Math.round(nextY / snap) * snap);
             }
             return limitMove(n, prev.nodes, { x: nextX, y: nextY });
           }),
         };
       });
+      ensureInfiniteExtent();
     };
     const onUp = (e) => {
       const act = interactionRef.current;
@@ -825,20 +1011,39 @@ export default function Board({
       },
       count,
     );
-    const width = canvasWidth();
+    const width = board.layout === "pages" ? PAGE_WIDTH : canvasWidth();
+    const vp = viewportRef.current;
+    const placementOptions =
+      board.layout === "pages"
+        ? {
+            paginated: true,
+            minY: vp && vp.scrollTop > 40 ? Math.round(vp.scrollTop / zoom) : 0,
+          }
+        : vp && (vp.scrollLeft > 40 || vp.scrollTop > 40)
+          ? {
+              minX: Math.round(vp.scrollLeft / zoom),
+              minY: Math.round(vp.scrollTop / zoom),
+            }
+          : null;
     commit((prev) => {
       let placed;
+      const baseNode = prev.layout === "pages" ? clampNodeToPageWidth(node, PAGE_WIDTH) : node;
       if (atPoint) {
+        const rawX = Math.max(12, Math.round(atPoint.x - baseNode.width / 2));
+        const clampedX =
+          prev.layout === "pages"
+            ? Math.max(PAGE_PAD, Math.min(PAGE_WIDTH - PAGE_PAD - baseNode.width, rawX))
+            : rawX;
         const candidate = {
-          ...node,
-          x: Math.max(12, Math.round(atPoint.x - node.width / 2)),
+          ...baseNode,
+          x: clampedX,
           y: Math.max(12, Math.round(atPoint.y - 40)),
         };
         placed = hasOverlap([...prev.nodes, candidate])
-          ? { ...node, ...freePosition(prev.nodes, node, width) }
+          ? { ...baseNode, ...freePosition(prev.nodes, baseNode, width, placementOptions) }
           : candidate;
       } else {
-        placed = { ...node, ...freePosition(prev.nodes, node, width) };
+        placed = { ...baseNode, ...freePosition(prev.nodes, baseNode, width, placementOptions) };
       }
       return {
         ...prev,
@@ -935,7 +1140,47 @@ export default function Board({
   pasteNodeRef.current = async (detected) => {
     const pt = lastPointerRef.current;
     let content = detected;
-    if (detected.type === "mermaid") {
+    if (detected.type === "clipboard-image") {
+      try {
+        const boardFolder = file && file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "";
+        let saved = null;
+        let natW = 0;
+        let natH = 0;
+        if (detected.file && !detected.needsNativeFallback) {
+          const [buffer, dims] = await Promise.all([
+            detected.file.arrayBuffer(),
+            measureBlobDimensions(detected.file),
+          ]);
+          natW = dims.width;
+          natH = dims.height;
+          saved = await window.solaris.savePastedImage(vault, boardFolder, {
+            bytes: new Uint8Array(buffer),
+            mime: detected.mime || detected.file.type || "",
+            name: detected.name || detected.file.name || "",
+          });
+        } else if (window.solaris?.saveClipboardImage) {
+          saved = await window.solaris.saveClipboardImage(vault, boardFolder);
+          if (!saved) return;
+          natW = saved.width || 0;
+          natH = saved.height || 0;
+        }
+        if (!saved?.name || !viewportRef.current) return;
+        const size = computePastedImageBoxSize(natW, natH);
+        content = {
+          type: "image",
+          title: saved.name.split("/").pop() || t("Imagem"),
+          file: saved.name,
+          caption: "",
+          width: size.width,
+          height: size.height,
+        };
+        onVaultChange?.();
+      } catch (error) {
+        if (viewportRef.current) notify?.(t("Não foi possível colar a imagem: {0}", error.message));
+        return;
+      }
+      if (!viewportRef.current) return;
+    } else if (detected.type === "mermaid") {
       try {
         const [{ parseMermaidToExcalidraw }, { convertToExcalidrawElements }] = await Promise.all([
           import("@excalidraw/mermaid-to-excalidraw"),
@@ -966,20 +1211,39 @@ export default function Board({
       },
       boardRef.current?.nodes?.length || 0,
     );
-    const width = canvasWidth();
+    const width = boardRef.current?.layout === "pages" ? PAGE_WIDTH : canvasWidth();
+    const vp = viewportRef.current;
+    const pasteOpts =
+      boardRef.current?.layout === "pages"
+        ? {
+            paginated: true,
+            minY: vp && vp.scrollTop > 40 ? Math.round(vp.scrollTop / zoomRef.current) : 0,
+          }
+        : vp && (vp.scrollLeft > 40 || vp.scrollTop > 40)
+          ? {
+              minX: Math.round(vp.scrollLeft / zoomRef.current),
+              minY: Math.round(vp.scrollTop / zoomRef.current),
+            }
+          : null;
     commit((prev) => {
       let placed;
-      if (pt && prev.layout === "canvas") {
+      const baseNode = prev.layout === "pages" ? clampNodeToPageWidth(node, PAGE_WIDTH) : node;
+      if (pt && (prev.layout === "canvas" || prev.layout === "pages")) {
+        const rawX = Math.max(12, Math.round(pt.x - baseNode.width / 2));
+        const clampedX =
+          prev.layout === "pages"
+            ? Math.max(PAGE_PAD, Math.min(PAGE_WIDTH - PAGE_PAD - baseNode.width, rawX))
+            : rawX;
         const candidate = {
-          ...node,
-          x: Math.max(12, Math.round(pt.x - node.width / 2)),
+          ...baseNode,
+          x: clampedX,
           y: Math.max(12, Math.round(pt.y - 40)),
         };
         placed = hasOverlap([...prev.nodes, candidate])
-          ? { ...node, ...freePosition(prev.nodes, node, width) }
+          ? { ...baseNode, ...freePosition(prev.nodes, baseNode, width, pasteOpts) }
           : candidate;
       } else {
-        placed = { ...node, ...freePosition(prev.nodes, node, width) };
+        placed = { ...baseNode, ...freePosition(prev.nodes, baseNode, width, pasteOpts) };
       }
       return {
         ...prev,
@@ -992,6 +1256,7 @@ export default function Board({
     const labelMap = {
       excalidraw: t("Desenho Excalidraw colado no quadro!"),
       html: t("Bloco HTML colado no quadro!"),
+      image: t("Imagem colada no quadro!"),
       markdown: t("Nota colada no quadro!"),
     };
     notify?.(labelMap[content.type] || t("Bloco colado no quadro!"));
@@ -1085,13 +1350,198 @@ export default function Board({
     }));
   };
 
-  const canvasBounds = board.nodes.reduce(
-    (acc, n) => ({
-      w: Math.max(acc.w, n.x + n.width + 160),
-      h: Math.max(acc.h, n.y + n.height + 160),
-    }),
-    { w: 1100, h: 720 },
+  const isPages = board.layout === "pages";
+  const isSpatial = board.layout === "canvas" || isPages;
+
+  const canvasBounds = useMemo(() => {
+    if (isPages) {
+      const count = computePageCount(
+        board.nodes,
+        Math.max(renderedPages, board.pageCount || 2),
+      );
+      return {
+        w: PAGE_WIDTH,
+        h: count * PAGE_STRIDE - PAGE_GAP,
+        pageCount: count,
+      };
+    }
+    const bounds = computeInfiniteCanvasBounds(board.nodes, canvasExtent, { zoom });
+    return { ...bounds, pageCount: 0 };
+  }, [board.nodes, board.pageCount, isPages, renderedPages, canvasExtent, zoom]);
+
+  const switchLayout = (nextLayout) => {
+    if (nextLayout === board.layout) return;
+    if (nextLayout === "pages") {
+      commit((prev) => {
+        const fitted = fitNodesIntoPages(prev.nodes, PAGE_WIDTH);
+        const nextCount = computePageCount(fitted, Math.max(prev.pageCount || 2, 2));
+        renderedPagesRef.current = nextCount;
+        setRenderedPages(nextCount);
+        setCurrentPage(1);
+        return {
+          ...prev,
+          layout: "pages",
+          pageCount: nextCount,
+          nodes: fitted,
+        };
+      });
+      if (viewportRef.current) viewportRef.current.scrollLeft = 0;
+      return;
+    }
+    commit((prev) => ({ ...prev, layout: nextLayout }));
+  };
+
+  const addPage = () => {
+    const nextCount = Math.max(canvasBounds.pageCount, renderedPagesRef.current, board.pageCount || 2) + 1;
+    renderedPagesRef.current = nextCount;
+    setRenderedPages(nextCount);
+    commit((prev) => ({
+      ...prev,
+      layout: "pages",
+      pageCount: nextCount,
+    }));
+    requestAnimationFrame(() => {
+      const vp = viewportRef.current;
+      if (!vp) return;
+      const targetTop = Math.max(0, Math.round((nextCount - 1) * PAGE_STRIDE * zoomRef.current));
+      vp.scrollTo({ top: targetTop, behavior: "smooth" });
+      setCurrentPage(nextCount);
+    });
+  };
+
+  const boardBgStyle = buildBoardBgStyle(
+    board.background,
+    boardBg,
+    dark,
+    board.layout === "canvas" ? zoom : 1,
   );
+  const pageSheetBgStyle = buildBoardBgStyle(board.background, boardBg, dark, 1);
+
+  const addLinkedHtmlBoxes = async (filePaths, atPoint = null) => {
+    const validPaths = filePaths.filter(Boolean);
+    if (!validPaths.length) return;
+    const width = boardRef.current?.layout === "pages" ? PAGE_WIDTH : canvasWidth();
+    const vp = viewportRef.current;
+    const placementOpts =
+      boardRef.current?.layout === "pages"
+        ? {
+            paginated: true,
+            minY: vp && vp.scrollTop > 40 ? Math.round(vp.scrollTop / zoomRef.current) : 0,
+          }
+        : vp && (vp.scrollLeft > 40 || vp.scrollTop > 40)
+          ? {
+              minX: Math.round(vp.scrollLeft / zoomRef.current),
+              minY: Math.round(vp.scrollTop / zoomRef.current),
+            }
+          : null;
+    const createdIds = [];
+    commit((prev) => {
+      const nextNodes = [...prev.nodes];
+      validPaths.forEach((relPath, idx) => {
+        const id = "box-" + crypto.randomUUID().slice(0, 8);
+        createdIds.push(id);
+        const rawNode = normalizeNode(
+          {
+            id,
+            type: "html",
+            title: relPath.split("/").pop() || t("Box HTML"),
+            file: relPath,
+            text: "",
+            width: 440,
+            height: 340,
+            allowScripts: false,
+          },
+          nextNodes.length,
+        );
+        const baseNode = prev.layout === "pages" ? clampNodeToPageWidth(rawNode, PAGE_WIDTH) : rawNode;
+        let placed;
+        if (atPoint && idx === 0 && (prev.layout === "canvas" || prev.layout === "pages")) {
+          const rawX = Math.max(12, Math.round(atPoint.x - baseNode.width / 2));
+          const clampedX =
+            prev.layout === "pages"
+              ? Math.max(PAGE_PAD, Math.min(PAGE_WIDTH - PAGE_PAD - baseNode.width, rawX))
+              : rawX;
+          const candidate = {
+            ...baseNode,
+            x: clampedX,
+            y: Math.max(12, Math.round(atPoint.y - 40)),
+          };
+          placed = hasOverlap([...nextNodes, candidate])
+            ? { ...baseNode, ...freePosition(nextNodes, baseNode, width, placementOpts) }
+            : candidate;
+        } else {
+          placed = { ...baseNode, ...freePosition(nextNodes, baseNode, width, placementOpts) };
+        }
+        nextNodes.push(placed);
+      });
+      return {
+        ...prev,
+        nodes: nextNodes,
+      };
+    });
+    if (createdIds.length) {
+      newBoxRef.current = createdIds[createdIds.length - 1];
+      setSelectedIds(new Set(createdIds));
+      setEditingId(null);
+      notify?.(t("Arquivo HTML adicionado ao quadro!"));
+    }
+  };
+
+  const handleBoardDragOver = (e) => {
+    const types = Array.from(e.dataTransfer?.types || []);
+    const isVaultHtml = draggedEntry && isHtmlVaultEntry(draggedEntry);
+    const hasEntryPayload = types.includes("application/x-solaris-entry") && (!draggedEntry || isVaultHtml);
+    const hasExternalFiles = types.includes("Files");
+    if (!isVaultHtml && !hasEntryPayload && !hasExternalFiles) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    if (!dropActive) setDropActive(true);
+  };
+
+  const handleBoardDragLeave = (e) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) {
+      setDropActive(false);
+    }
+  };
+
+  const handleBoardDrop = async (e) => {
+    setDropActive(false);
+    const dropPoint = isSpatial ? clientToWorld(e.clientX, e.clientY) : null;
+
+    // 1. HTML file dragged from Solaris sidebar tree
+    const draggedHtml =
+      extractDraggedHtmlEntry(e.dataTransfer, entries) ||
+      (draggedEntry && isHtmlVaultEntry(draggedEntry) ? draggedEntry : null);
+    if (draggedHtml) {
+      e.preventDefault();
+      e.stopPropagation();
+      await addLinkedHtmlBoxes([draggedHtml.name], dropPoint);
+      return;
+    }
+
+    // 2. External .html / .htm file(s) dragged from Finder / OS
+    const droppedHtmlFiles = extractDroppedHtmlFiles(e.dataTransfer);
+    if (!droppedHtmlFiles.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const boardFolder = file && file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "";
+    const savedNames = [];
+    for (const htmlFile of droppedHtmlFiles) {
+      try {
+        const content = await htmlFile.text();
+        const saved = await window.solaris.saveDroppedHtml(vault, boardFolder, {
+          content,
+          name: htmlFile.name,
+        });
+        if (saved?.name) savedNames.push(saved.name);
+      } catch (error) {
+        if (viewportRef.current) notify?.(t("Não foi possível adicionar o HTML: {0}", error.message));
+      }
+    }
+    if (!savedNames.length || !viewportRef.current) return;
+    onVaultChange?.();
+    await addLinkedHtmlBoxes(savedNames, dropPoint);
+  };
 
   const expandedNode = expandedExcalidrawId
     ? board.nodes.find((n) => n.id === expandedExcalidrawId)
@@ -1104,15 +1554,23 @@ export default function Board({
           <button
             type="button"
             aria-pressed={board.layout === "canvas"}
-            onClick={() => commit((prev) => ({ ...prev, layout: "canvas" }))}
+            onClick={() => switchLayout("canvas")}
           >
             <Grid2x2 size={14} />
             {t("Canvas Livre")}
           </button>
           <button
             type="button"
+            aria-pressed={board.layout === "pages"}
+            onClick={() => switchLayout("pages")}
+          >
+            <Files size={14} />
+            {t("Páginas")}
+          </button>
+          <button
+            type="button"
             aria-pressed={board.layout === "grid"}
-            onClick={() => commit((prev) => ({ ...prev, layout: "grid" }))}
+            onClick={() => switchLayout("grid")}
           >
             <LayoutGrid size={14} />
             {t("Grade Bento")}
@@ -1120,7 +1578,7 @@ export default function Board({
         </div>
 
         <div className="board-controls">
-          {board.layout === "canvas" && (
+          {isSpatial && (
             <div className="segment" role="group" aria-label={t("Ferramenta do cursor")}>
               <button
                 type="button"
@@ -1134,13 +1592,25 @@ export default function Board({
               <button
                 type="button"
                 aria-pressed={pointerTool === "pan"}
-                title={t("Arrastar tela / Pan (H ou segure Espaço)")}
+                title={t("Arrastar tela / Pan (H, segure Espaço ou arraste com botão direito)")}
                 onClick={() => setPointerTool("pan")}
               >
                 <Hand size={13} />
                 {t("Mão")}
               </button>
             </div>
+          )}
+
+          {isPages && (
+            <button
+              type="button"
+              className="chip-btn"
+              title={t("Adicionar nova página abaixo")}
+              onClick={addPage}
+            >
+              <Plus size={13} />
+              {t("Nova página")}
+            </button>
           )}
 
           <div className="zoom-group">
@@ -1316,7 +1786,7 @@ export default function Board({
             )}
           </div>
 
-          {board.layout === "canvas" && (
+          {isSpatial && (
             <>
               <button
                 type="button"
@@ -1345,7 +1815,10 @@ export default function Board({
               </button>
               {needsSeparation && (
                 <button type="button" className="chip-btn" onClick={() =>
-                  commit((prev) => ({ ...prev, nodes: separateBoxes(prev.nodes, canvasWidth()) }))
+                  commit((prev) => ({
+                    ...prev,
+                    nodes: separateBoxes(prev.nodes, isPages ? PAGE_WIDTH : canvasWidth()),
+                  }))
                 }>
                   {t("Separar blocos")}
                 </button>
@@ -1393,49 +1866,64 @@ export default function Board({
         </div>
       </div>
 
-      <div
-        ref={viewportRef}
+      <div className="board-body">
+        <div
+          ref={viewportRef}
         className={
           "board-viewport" +
+          (isPages ? " layout-pages" : "") +
+          (dropActive ? " drop-active" : "") +
           (spaceDown || pointerTool === "pan" ? " pan-ready" : "") +
           (panning ? " panning" : "")
         }
-        style={buildBoardBgStyle(
-          board.background,
-          boardBg,
-          dark,
-          board.layout === "canvas" ? zoom : 1,
-        )}
+        onDragOver={handleBoardDragOver}
+        onDragLeave={handleBoardDragLeave}
+        onDrop={handleBoardDrop}
+        style={
+          board.layout === "grid"
+            ? boardBgStyle
+            : board.layout === "canvas" && board.background?.color
+              ? { backgroundColor: board.background.color }
+              : undefined
+        }
+        onContextMenu={(e) => {
+          if (rightDragSuppressedRef.current) {
+            e.preventDefault();
+            rightDragSuppressedRef.current = false;
+          }
+        }}
         onMouseMove={(e) => {
-          const vp = viewportRef.current;
-          if (!vp) return;
-          const rect = vp.getBoundingClientRect();
-          lastPointerRef.current = {
-            x: (vp.scrollLeft + (e.clientX - rect.left)) / zoomRef.current,
-            y: (vp.scrollTop + (e.clientY - rect.top)) / zoomRef.current,
-          };
+          if (!viewportRef.current) return;
+          lastPointerRef.current = clientToWorld(e.clientX, e.clientY);
         }}
         onDoubleClick={(e) => {
-          if (board.layout !== "canvas") return;
-          if (e.target.closest(".board-box, .board-empty, button, input, select, textarea"))
+          if (!isSpatial) return;
+          if (e.target.closest(".board-box, .board-empty, .board-add-page-btn, button, input, select, textarea"))
             return;
-          const vp = viewportRef.current;
-          if (!vp) return;
-          const rect = vp.getBoundingClientRect();
-          const wx = (vp.scrollLeft + (e.clientX - rect.left)) / zoomRef.current;
-          const wy = (vp.scrollTop + (e.clientY - rect.top)) / zoomRef.current;
-          addNode("markdown", { x: wx, y: wy });
+          const pt = clientToWorld(e.clientX, e.clientY);
+          addNode("markdown", pt);
         }}
         onMouseDown={(e) => {
           const vp = viewportRef.current;
           if (!vp) return;
           const isMiddle = e.button === 1;
+          const isRightPan =
+            e.button === 2 &&
+            isSpatial &&
+            !e.target.closest("button, input, select, textarea, .board-empty");
           const isEmptyCanvas =
             e.button === 0 &&
-            !e.target.closest(".board-box, .board-empty, button, input, select, textarea");
-          if (isMiddle || ((spaceDown || pointerTool === "pan") && e.button === 0 && !e.target.closest("button, input, select, textarea"))) {
-            e.preventDefault();
+            !e.target.closest(".board-box, .board-empty, .board-add-page-btn, button, input, select, textarea");
+          if (
+            isMiddle ||
+            isRightPan ||
+            ((spaceDown || pointerTool === "pan") && e.button === 0 && !e.target.closest("button, input, select, textarea"))
+          ) {
+            if (!isRightPan) e.preventDefault();
+            rightDragSuppressedRef.current = false;
             panRef.current = {
+              button: e.button,
+              moved: false,
               startX: e.clientX,
               startY: e.clientY,
               scrollLeft: vp.scrollLeft,
@@ -1444,11 +1932,9 @@ export default function Board({
             setPanning(true);
             return;
           }
-          if (isEmptyCanvas && board.layout === "canvas") {
+          if (isEmptyCanvas && isSpatial) {
             e.preventDefault();
-            const rect = vp.getBoundingClientRect();
-            const wx = (vp.scrollLeft + (e.clientX - rect.left)) / zoomRef.current;
-            const wy = (vp.scrollTop + (e.clientY - rect.top)) / zoomRef.current;
+            const { x: wx, y: wy } = clientToWorld(e.clientX, e.clientY);
             marqueeRef.current = {
               x1: wx,
               y1: wy,
@@ -1459,14 +1945,17 @@ export default function Board({
             setMarquee({ x1: wx, y1: wy, x2: wx, y2: wy });
           }
         }}
-        onScroll={(e) =>
+        onScroll={(e) => {
+          const sl = e.currentTarget.scrollLeft;
+          const st = e.currentTarget.scrollTop;
+          ensureInfiniteExtent(sl, st);
           patchViewState(vaultName, file, {
-            scrollLeft: Math.round(e.currentTarget.scrollLeft),
-            scrollTop: Math.round(e.currentTarget.scrollTop),
-          })
-        }
+            scrollLeft: Math.round(sl),
+            scrollTop: Math.round(st),
+          });
+        }}
       >
-        {board.nodes.length === 0 ? (
+        {board.layout === "grid" && board.nodes.length === 0 ? (
           <div className="board-empty">
             <h2>{t("Quadro vazio")}</h2>
             <p>
@@ -1509,86 +1998,153 @@ export default function Board({
             {board.nodes.map((node) => renderBox(node, true))}
           </div>
         ) : (
-          <div
-            className="board-canvas-stage"
-            style={{
-              width: canvasBounds.w * zoom,
-              height: canvasBounds.h * zoom,
-            }}
-          >
+          <div className={isPages ? "board-pages-column" : undefined}>
             <div
-              className="board-canvas-inner"
+              ref={stageRef}
+              className={"board-canvas-stage" + (isPages ? " board-pages-stage" : "")}
               style={{
-                width: canvasBounds.w,
-                height: canvasBounds.h,
-                transform: `scale(${zoom})`,
-                transformOrigin: "0 0",
+                width: canvasBounds.w * zoom,
+                height: canvasBounds.h * zoom,
+                ...(board.layout === "canvas" ? boardBgStyle : {}),
               }}
             >
-              <svg
-                className="board-edges"
-                width={canvasBounds.w}
-                height={canvasBounds.h}
+              <div
+                ref={innerRef}
+                className="board-canvas-inner"
+                style={{
+                  width: canvasBounds.w,
+                  height: canvasBounds.h,
+                  transform: `scale(${zoom})`,
+                  transformOrigin: "0 0",
+                }}
               >
-                <defs>
-                  <marker
-                    id="solaris-arrow"
-                    markerWidth="9"
-                    markerHeight="9"
-                    refX="7"
-                    refY="3.5"
-                    orient="auto"
-                  >
-                    <polygon points="0 0, 8 3.5, 0 7" fill="var(--accent)" />
-                  </marker>
-                </defs>
-                {board.edges.map((edge) => {
-                  const a = board.nodes.find((n) => n.id === edge.fromNode);
-                  const b = board.nodes.find((n) => n.id === edge.toNode);
-                  if (!a || !b) return null;
-                  const ax = a.x + a.width / 2;
-                  const ay = a.y + a.height / 2;
-                  const bx = b.x + b.width / 2;
-                  const by = b.y + b.height / 2;
-                  const mx = (ax + bx) / 2;
-                  const d = `M ${ax} ${ay} C ${mx} ${ay}, ${mx} ${by}, ${bx} ${by}`;
-                  return (
-                    <g key={edge.id} className="board-edge-group">
-                      <path
-                        d={d}
-                        className="board-edge-hit"
-                        onClick={() => removeEdge(edge.id)}
-                      >
-                        <title>{t("Clique para remover esta conexão")}</title>
-                      </path>
-                      <path
-                        d={d}
-                        className="board-edge-line"
-                        markerEnd="url(#solaris-arrow)"
-                      />
-                    </g>
-                  );
-                })}
-              </svg>
-              {board.nodes.map((node) => renderBox(node, false))}
-              {marquee && (
-                <div
-                  className="board-marquee"
-                  style={{
-                    left: Math.min(marquee.x1, marquee.x2),
-                    top: Math.min(marquee.y1, marquee.y2),
-                    width: Math.abs(marquee.x2 - marquee.x1),
-                    height: Math.abs(marquee.y2 - marquee.y1),
-                  }}
-                />
-              )}
+                {isPages &&
+                  Array.from({ length: canvasBounds.pageCount }, (_, idx) => (
+                    <div
+                      key={idx}
+                      className="board-page-sheet"
+                      data-page={idx + 1}
+                      style={{
+                        top: idx * PAGE_STRIDE,
+                        width: PAGE_WIDTH,
+                        height: PAGE_HEIGHT,
+                        ...pageSheetBgStyle,
+                      }}
+                    >
+                      <span className="board-page-label">
+                        {t("Página {0}", idx + 1)}
+                      </span>
+                    </div>
+                  ))}
+                <svg
+                  className="board-edges"
+                  width={canvasBounds.w}
+                  height={canvasBounds.h}
+                >
+                  <defs>
+                    <marker
+                      id="solaris-arrow"
+                      markerWidth="9"
+                      markerHeight="9"
+                      refX="7"
+                      refY="3.5"
+                      orient="auto"
+                    >
+                      <polygon points="0 0, 8 3.5, 0 7" fill="var(--accent)" />
+                    </marker>
+                  </defs>
+                  {board.edges.map((edge) => {
+                    const a = board.nodes.find((n) => n.id === edge.fromNode);
+                    const b = board.nodes.find((n) => n.id === edge.toNode);
+                    if (!a || !b) return null;
+                    const ax = a.x + a.width / 2;
+                    const ay = a.y + a.height / 2;
+                    const bx = b.x + b.width / 2;
+                    const by = b.y + b.height / 2;
+                    const mx = (ax + bx) / 2;
+                    const d = `M ${ax} ${ay} C ${mx} ${ay}, ${mx} ${by}, ${bx} ${by}`;
+                    return (
+                      <g key={edge.id} className="board-edge-group">
+                        <path
+                          d={d}
+                          className="board-edge-hit"
+                          onClick={() => removeEdge(edge.id)}
+                        >
+                          <title>{t("Clique para remover esta conexão")}</title>
+                        </path>
+                        <path
+                          d={d}
+                          className="board-edge-line"
+                          markerEnd="url(#solaris-arrow)"
+                        />
+                      </g>
+                    );
+                  })}
+                </svg>
+                {board.nodes.length === 0 && (
+                  <div className={"board-empty board-empty-floating" + (isPages ? " in-pages" : "")}>
+                    <h2>{isPages ? t("Quadro paginado") : t("Quadro infinito")}</h2>
+                    <p>
+                      {isPages
+                        ? t("Role infinitamente para baixo para gerar novas páginas ou adicione seus boxes.")
+                        : t("Role ou arraste em qualquer direção (baixo e direita) para explorar espaço infinito.")}
+                    </p>
+                    <div className="board-empty-actions">
+                      <button type="button" className="primary" onClick={() => addNode("excalidraw")}>
+                        <PenTool size={15} />{" "}{t("+ Box Excalidraw")}
+                      </button>
+                      <button type="button" className="secondary-btn" onClick={() => addNode("markdown")}>
+                        <FileText size={15} />{" "}{t("+ Box Markdown")}
+                      </button>
+                      <button type="button" className="secondary-btn" onClick={() => addNode("image")}>
+                        <ImageIcon size={15} />{" "}{t("+ Box Imagem")}
+                      </button>
+                      <button type="button" className="secondary-btn" onClick={() => addNode("pdf")}>
+                        <FileSpreadsheet size={15} />{" "}{t("+ Box PDF")}
+                      </button>
+                      <button type="button" className="secondary-btn" onClick={() => addNode("html")}>
+                        <FileCode2 size={15} />{" "}{t("+ Box HTML")}
+                      </button>
+                      {!isPages && (
+                        <button type="button" className="secondary-btn" onClick={() => switchLayout("pages")}>
+                          <Files size={15} />{" "}{t("Usar modo Páginas")}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {board.nodes.map((node) => renderBox(node, false))}
+                {marquee && (
+                  <div
+                    className="board-marquee"
+                    style={{
+                      left: Math.min(marquee.x1, marquee.x2),
+                      top: Math.min(marquee.y1, marquee.y2),
+                      width: Math.abs(marquee.x2 - marquee.x1),
+                      height: Math.abs(marquee.y2 - marquee.y1),
+                    }}
+                  />
+                )}
+              </div>
             </div>
+            {isPages && (
+              <div className="board-pages-footer" style={{ width: PAGE_WIDTH * zoom }}>
+                <button
+                  type="button"
+                  className="board-add-page-btn"
+                  onClick={addPage}
+                >
+                  <Plus size={15} />
+                  {t("Adicionar página {0}", canvasBounds.pageCount + 1)}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
 
       {/* Contextual Floating Multi-Selection Bar */}
-      {selectedIds.size >= 2 && board.layout === "canvas" && (
+      {selectedIds.size >= 2 && isSpatial && (
         <div
           className="board-selection-bar"
           role="toolbar"
@@ -1655,6 +2211,11 @@ export default function Board({
         aria-label={t("Controles flutuantes de zoom")}
         title={t("Pinça no trackpad ou ⌘ + Scroll em qualquer parte do board")}
       >
+        {isPages && (
+          <span className="board-page-pill" aria-label={t("Página atual")}>
+            {t("Pág. {0} / {1}", currentPage, canvasBounds.pageCount)}
+          </span>
+        )}
         <button
           type="button"
           className="icon"
@@ -1709,6 +2270,7 @@ export default function Board({
             </button>
           );
         })}
+      </div>
       </div>
 
       {/* Expanded Full-Screen Excalidraw Box Editor Modal */}

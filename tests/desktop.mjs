@@ -444,6 +444,62 @@ try {
   await page.getByRole("button", { name: "Desfazer no board", exact: true }).click();
   await eventually(async () => assert.equal(await boxes.count(), 2));
 
+  // Pasting an image from clipboard creates an image box automatically (DOM File & native Electron clipboard).
+  const tinyPngBase64 =
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8z8DwnwEIGBihgAEABnIB/9c3i8gAAAAASUVORK5CYII=";
+  await viewport.evaluate((el, b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const file = new File([bytes], "image.png", { type: "image/png" });
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(file);
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, tinyPngBase64);
+  await eventually(async () => assert.equal(await boxes.count(), 3));
+  const pastedImgBox = boxes.nth(2);
+  const pastedImgEl = pastedImgBox.locator(".box-image-stage img");
+  await pastedImgEl.waitFor();
+  await eventually(async () => {
+    assert.ok((await stat(path.join(vault, "Imagem colada.png"))).isFile());
+    const w = await pastedImgEl.evaluate((img) => img.naturalWidth);
+    assert.equal(w, 2);
+  });
+  assert.equal(
+    await pastedImgBox.getByRole("combobox", { name: "Selecionar imagem do cofre" }).inputValue(),
+    "Imagem colada.png",
+  );
+
+  // Native macOS/Electron clipboard image fallback (e.g., screenshot / Preview copy) creates a second image box.
+  await app.evaluate(({ clipboard }, b64) => {
+    globalThis.restoreClipboardRead = clipboard.read;
+    const pngBytes = Buffer.from(b64, "base64");
+    clipboard.read = async () => [
+      {
+        types: ["image/png"],
+        getType: async () => new Blob([pngBytes], { type: "image/png" }),
+      },
+    ];
+  }, tinyPngBase64);
+  try {
+    await viewport.evaluate((el) => {
+      const clipboardData = new DataTransfer();
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    });
+    await eventually(async () => assert.equal(await boxes.count(), 4));
+    await eventually(async () => {
+      assert.ok((await stat(path.join(vault, "Imagem colada 2.png"))).isFile());
+      const w = await boxes.nth(3).locator(".box-image-stage img").evaluate((img) => img.naturalWidth);
+      assert.equal(w, 2);
+    });
+  } finally {
+    await app.evaluate(({ clipboard }) => {
+      clipboard.read = globalThis.restoreClipboardRead;
+      delete globalThis.restoreClipboardRead;
+    });
+  }
+  await page.getByRole("button", { name: "Desfazer no board", exact: true }).click();
+  await page.getByRole("button", { name: "Desfazer no board", exact: true }).click();
+  await eventually(async () => assert.equal(await boxes.count(), 2));
+
   // Manually created Mermaid boxes still show labels and keep their own zoom.
   await page.locator(".board-dock").getByRole("button", { name: "Mermaid", exact: true }).click();
   const mermaidBox = boxes.nth(2);
@@ -671,6 +727,102 @@ try {
     const html = await readFile(path.join(vault, "Títulos.html"), "utf8");
     assert.match(html, /font-family:Georgia, serif;font-size:24px;text-align:center">Título image</);
   });
+
+  // Infinite Canvas Livre: scrolling right/down and mouse panning expand the canvas infinitely.
+  await page.getByRole("tab", { name: "Títulos", exact: true }).click();
+  const stageEl = page.locator(".board-canvas-stage");
+  const initialStage = await stageEl.evaluate((el) => ({
+    w: parseFloat(el.style.width),
+    h: parseFloat(el.style.height),
+  }));
+  assert.ok(initialStage.w >= 2200, `Expected wide initial infinite canvas, got ${initialStage.w}`);
+  assert.ok(initialStage.h >= 1600, `Expected tall initial infinite canvas, got ${initialStage.h}`);
+  await viewport.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth - el.clientWidth;
+    el.scrollTop = el.scrollHeight - el.clientHeight;
+    el.dispatchEvent(new Event("scroll"));
+  });
+  await eventually(async () => {
+    const grown = await stageEl.evaluate((el) => ({
+      w: parseFloat(el.style.width),
+      h: parseFloat(el.style.height),
+    }));
+    assert.ok(grown.w > initialStage.w, `Expected infinite canvas width > ${initialStage.w}, got ${grown.w}`);
+    assert.ok(grown.h > initialStage.h, `Expected infinite canvas height > ${initialStage.h}, got ${grown.h}`);
+  });
+  // Hand tool mouse drag pans further right and down cleanly.
+  await page.getByRole("button", { name: "Mão", exact: true }).click();
+  const scrollBeforePan = await viewport.evaluate((el) => ({ l: el.scrollLeft, t: el.scrollTop }));
+  const vpRect = await viewport.boundingBox();
+  await page.mouse.move(vpRect.x + vpRect.width * 0.7, vpRect.y + vpRect.height * 0.7);
+  await page.mouse.down();
+  await page.mouse.move(vpRect.x + vpRect.width * 0.3, vpRect.y + vpRect.height * 0.3, { steps: 6 });
+  await page.mouse.up();
+  await eventually(async () => {
+    const afterPan = await viewport.evaluate((el) => ({ l: el.scrollLeft, t: el.scrollTop }));
+    assert.ok(afterPan.l > scrollBeforePan.l + 80, `Expected mouse pan right`);
+    assert.ok(afterPan.t > scrollBeforePan.t + 60, `Expected mouse pan down`);
+  });
+  await page.getByRole("button", { name: "Selecionar", exact: true }).click();
+
+  // Paginated Board mode ("Páginas"): vertical page sheets with infinite downward scroll + explicit "+ Nova página".
+  await page.getByRole("button", { name: "Páginas", exact: true }).click();
+  const pageSheets = page.locator(".board-page-sheet");
+  await eventually(async () => assert.ok((await pageSheets.count()) >= 2));
+  const pagesBeforeScroll = await pageSheets.count();
+  await viewport.evaluate((el) => {
+    el.scrollTop = el.scrollHeight - el.clientHeight;
+    el.dispatchEvent(new Event("scroll"));
+  });
+  await eventually(async () => {
+    assert.ok(
+      (await pageSheets.count()) > pagesBeforeScroll,
+      `Expected infinite vertical scroll to generate more pages`,
+    );
+  });
+  const pagesBeforeBtn = await pageSheets.count();
+  await page.getByRole("button", { name: "Nova página", exact: true }).click();
+  await eventually(async () => assert.equal(await pageSheets.count(), pagesBeforeBtn + 1));
+  await page.getByRole("button", { name: "Canvas Livre", exact: true }).click();
+
+  // Dragging an HTML file from the sidebar OR from Finder onto the board creates linked HTML boxes automatically.
+  const boxesBeforeHtmlDrop = await boxes.count();
+  await viewport.evaluate((el) => {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", "Títulos.html");
+    dt.setData("application/x-solaris-entry", JSON.stringify({ name: "Títulos.html", kind: "html" }));
+    el.dispatchEvent(new DragEvent("dragover", { dataTransfer: dt, bubbles: true, cancelable: true }));
+    el.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await eventually(async () => assert.equal(await boxes.count(), boxesBeforeHtmlDrop + 1));
+  const sidebarDroppedHtmlBox = boxes.nth(boxesBeforeHtmlDrop);
+  assert.equal(
+    await sidebarDroppedHtmlBox.getByRole("combobox", { name: "Fonte HTML do box" }).inputValue(),
+    "Títulos.html",
+  );
+  await sidebarDroppedHtmlBox.locator("iframe.board-iframe").waitFor();
+
+  await viewport.evaluate((el) => {
+    const file = new File(
+      ["<!doctype html><html><body><h2>Widget Externo</h2></body></html>"],
+      "widget-externo.html",
+      { type: "text/html" },
+    );
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    el.dispatchEvent(new DragEvent("dragover", { dataTransfer: dt, bubbles: true, cancelable: true }));
+    el.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await eventually(async () => assert.equal(await boxes.count(), boxesBeforeHtmlDrop + 2));
+  const externalDroppedHtmlBox = boxes.nth(boxesBeforeHtmlDrop + 1);
+  await eventually(async () => {
+    assert.ok((await stat(path.join(vault, "widget-externo.html"))).isFile());
+    assert.equal(
+      await externalDroppedHtmlBox.getByRole("combobox", { name: "Fonte HTML do box" }).inputValue(),
+      "widget-externo.html",
+    );
+  });
+  await externalDroppedHtmlBox.locator("iframe.board-iframe").waitFor();
 
   // Obsidian-style folder right-click context menu: create folder "scion" at root and create drawing inside it
   await page.getByRole("button", { name: "Primeiros passos", exact: true }).click();

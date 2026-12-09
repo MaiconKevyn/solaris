@@ -2,6 +2,104 @@ import { t } from "../desktop/i18n.mjs";
 const margin = 36;
 const gap = 20;
 
+export const PAGE_WIDTH = 960;
+export const PAGE_HEIGHT = 1240;
+export const PAGE_GAP = 44;
+export const PAGE_STRIDE = PAGE_HEIGHT + PAGE_GAP;
+export const PAGE_PAD = 24;
+
+function snapYIntoPage(y, boxHeight) {
+  const safeTop = Math.max(PAGE_PAD, y);
+  if (boxHeight > PAGE_HEIGHT - PAGE_PAD * 2) return safeTop;
+  const pageIdx = Math.floor(safeTop / PAGE_STRIDE);
+  const pageStart = pageIdx * PAGE_STRIDE;
+  const pageEnd = pageStart + PAGE_HEIGHT - PAGE_PAD;
+  if (safeTop < pageStart + PAGE_PAD) return pageStart + PAGE_PAD;
+  if (safeTop + boxHeight > pageEnd) return (pageIdx + 1) * PAGE_STRIDE + PAGE_PAD;
+  return safeTop;
+}
+
+export function computeInfiniteCanvasBounds(nodes, currentExtent, viewport = {}) {
+  const zoom = Math.max(0.25, viewport.zoom || 1);
+  const vpW = (viewport.clientWidth || 1100) / zoom;
+  const vpH = (viewport.clientHeight || 720) / zoom;
+  const scrollRight = ((viewport.scrollLeft || 0) + (viewport.clientWidth || 1100)) / zoom;
+  const scrollBottom = ((viewport.scrollTop || 0) + (viewport.clientHeight || 720)) / zoom;
+
+  const minW = Math.max(2200, Math.ceil(vpW + 900));
+  const minH = Math.max(1600, Math.ceil(vpH + 800));
+
+  let w = Math.max(minW, currentExtent?.w || 0);
+  let h = Math.max(minH, currentExtent?.h || 0);
+
+  for (const n of nodes || []) {
+    w = Math.max(w, Math.ceil(n.x + n.width + 640));
+    h = Math.max(h, Math.ceil(n.y + n.height + 640));
+  }
+
+  const threshold = 480 / zoom;
+  if (scrollRight >= w - threshold) {
+    w = Math.ceil(Math.max(w + 1000, scrollRight + 1000));
+  }
+  if (scrollBottom >= h - threshold) {
+    h = Math.ceil(Math.max(h + 900, scrollBottom + 900));
+  }
+  return { w, h };
+}
+
+export function computePageCount(nodes, storedPageCount = 2, viewport = {}) {
+  const zoom = Math.max(0.25, viewport.zoom || 1);
+  let count = Math.max(2, Number.isFinite(storedPageCount) ? Math.floor(storedPageCount) : 2);
+  for (const n of nodes || []) {
+    const bottom = n.y + n.height + PAGE_PAD;
+    const needed = Math.max(1, Math.floor(bottom / PAGE_STRIDE) + 1);
+    if (needed > count) count = needed;
+  }
+  const scrollBottom = ((viewport.scrollTop || 0) + (viewport.clientHeight || 720)) / zoom;
+  const totalHeight = count * PAGE_STRIDE - PAGE_GAP;
+  if (scrollBottom >= totalHeight - PAGE_HEIGHT * 0.55) {
+    const neededForScroll = Math.floor((scrollBottom + PAGE_HEIGHT * 0.85) / PAGE_STRIDE) + 1;
+    count = Math.max(count + 1, neededForScroll);
+  }
+  return count;
+}
+
+export function activePageIndex(scrollTop, clientHeight, zoom, pageCount) {
+  const z = Math.max(0.25, zoom || 1);
+  const centerWorldY = ((scrollTop || 0) + (clientHeight || 720) * 0.38) / z;
+  const idx = Math.floor(Math.max(0, centerWorldY) / PAGE_STRIDE);
+  return Math.max(0, Math.min(Math.max(0, (pageCount || 1) - 1), idx));
+}
+
+export function clampNodeToPageWidth(node, pageWidth = PAGE_WIDTH) {
+  const maxW = Math.max(220, pageWidth - PAGE_PAD * 2);
+  const width = Math.min(node.width, maxW);
+  const x = Math.max(PAGE_PAD, Math.min(pageWidth - PAGE_PAD - width, node.x));
+  return { ...node, x, width };
+}
+
+export function fitNodesIntoPages(nodes, pageWidth = PAGE_WIDTH) {
+  const fixed = [];
+  const overflow = [];
+  for (const node of nodes || []) {
+    const maxW = Math.max(220, pageWidth - PAGE_PAD * 2);
+    if (node.x >= PAGE_PAD / 2 && node.x + node.width <= pageWidth - PAGE_PAD / 2 && node.width <= maxW) {
+      fixed.push(node);
+    } else {
+      overflow.push({ ...node, width: Math.min(node.width, maxW) });
+    }
+  }
+  if (!overflow.length) return nodes;
+  const moved = new Map();
+  for (const node of overflow) {
+    const pos = freePosition(fixed, node, pageWidth, { paginated: true });
+    const next = { ...node, ...pos };
+    fixed.push(next);
+    moved.set(node.id, next);
+  }
+  return nodes.map((n) => moved.get(n.id) || n);
+}
+
 function intervalsOverlap(a, sizeA, b, sizeB) {
   return a < b + sizeB && b < a + sizeA;
 }
@@ -12,19 +110,39 @@ function overlaps(a, b) {
 }
 
 // Try each available row from top to bottom, jumping past occupied intervals.
-export function freePosition(nodes, box, canvasWidth = 1100) {
-  const right = Math.max(canvasWidth - margin, margin + box.width);
+export function freePosition(nodes, box, canvasWidth = 1100, options = null) {
+  const paginated = Boolean(options?.paginated);
+  const pad = paginated ? PAGE_PAD : margin;
+  const originX = Math.max(0, Math.round(options?.minX || 0));
+  const originY = Math.max(0, Math.round(options?.minY || 0));
+  const right = Math.max(originX + canvasWidth - pad, originX + pad + box.width);
   const byX = [...nodes].sort((a, b) => a.x - b.x);
-  const rows = new Set([margin]);
-  for (const n of nodes) rows.add(Math.max(margin, n.y + n.height + gap));
-  for (const y of [...rows].sort((a, b) => a - b)) {
-    let x = margin;
+  const startY = paginated ? snapYIntoPage(originY + pad, box.height) : originY + pad;
+  const rows = new Set([startY]);
+  for (const n of nodes) {
+    const candidate = n.y + n.height + gap;
+    if (candidate >= originY) {
+      rows.add(paginated ? snapYIntoPage(candidate, box.height) : Math.max(pad, candidate));
+    }
+  }
+  const tried = new Set();
+  const queue = [...rows].sort((a, b) => a - b);
+  while (queue.length) {
+    const y = queue.shift();
+    if (tried.has(y)) continue;
+    tried.add(y);
+    let x = originX + pad;
     for (const n of byX) {
       if (!intervalsOverlap(y, box.height, n.y - gap, n.height + 2 * gap)) continue;
       if (x + box.width + gap <= n.x) break;
       x = Math.max(x, n.x + n.width + gap);
     }
     if (x + box.width <= right) return { x, y };
+    if (paginated) {
+      const nextPageY = (Math.floor(y / PAGE_STRIDE) + 1) * PAGE_STRIDE + PAGE_PAD;
+      if (!tried.has(nextPageY)) queue.push(nextPageY);
+      queue.sort((a, b) => a - b);
+    }
   }
   throw new Error(t("Não foi possível posicionar o bloco."));
 }
@@ -65,12 +183,12 @@ export function limitMove(node, others, wanted) {
   return { ...node, x, y };
 }
 
-export function resizeBox(node, others, direction, dx, dy) {
+export function resizeBox(node, others, direction, dx, dy, maxWidth = Infinity) {
   const right = node.x + node.width;
   const bottom = node.y + node.height;
   let x1 = node.x, x2 = right, y1 = node.y, y2 = bottom;
   if (direction.includes("w")) x1 = Math.max(12, Math.min(right - 220, node.x + Math.round(dx)));
-  if (direction.includes("e")) x2 = Math.max(node.x + 220, right + Math.round(dx));
+  if (direction.includes("e")) x2 = Math.min(maxWidth, Math.max(node.x + 220, right + Math.round(dx)));
   if (direction.includes("n")) y1 = Math.max(12, Math.min(bottom - 150, node.y + Math.round(dy)));
   if (direction.includes("s")) y2 = Math.max(node.y + 150, bottom + Math.round(dy));
 
@@ -102,12 +220,13 @@ export function nodesInRect(nodes, rect) {
 }
 
 // Move a selected group as a rigid body while respecting board margins and unselected obstacles.
-export function moveGroup(origNodes, selectedSet, rawDx, rawDy, snap = 0) {
+export function moveGroup(origNodes, selectedSet, rawDx, rawDy, snap = 0, maxWidth = Infinity) {
   const moving = origNodes.filter((n) => selectedSet.has(n.id));
   if (!moving.length) return origNodes;
   const fixed = origNodes.filter((n) => !selectedSet.has(n.id));
 
   const minX = Math.min(...moving.map((n) => n.x));
+  const maxRight = Math.max(...moving.map((n) => n.x + n.width));
   const minY = Math.min(...moving.map((n) => n.y));
   let dx = Math.round(rawDx);
   let dy = Math.round(rawDy);
@@ -118,6 +237,9 @@ export function moveGroup(origNodes, selectedSet, rawDx, rawDy, snap = 0) {
   }
 
   dx = Math.max(12 - minX, dx);
+  if (Number.isFinite(maxWidth)) {
+    dx = Math.min(maxWidth - maxRight, dx);
+  }
   dy = Math.max(12 - minY, dy);
 
   for (const node of moving) {

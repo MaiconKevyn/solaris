@@ -204,6 +204,73 @@ function registerIPC() {
     }
   });
   handle("importDroppedFiles", (folder, sources) => vault.importFiles(folder, sources));
+  handle("savePastedImage", async (folder, payload) => {
+    const mimeToExt = {
+      "image/png": ".png",
+      "image/jpeg": ".jpg",
+      "image/jpg": ".jpg",
+      "image/webp": ".webp",
+      "image/gif": ".gif",
+      "image/avif": ".avif",
+      "image/svg+xml": ".svg",
+    };
+    const mime = String(payload?.mime || "").toLowerCase();
+    const extFromName = path.extname(String(payload?.name || "")).toLowerCase();
+    const extension = mimeToExt[mime] || extFromName || ".png";
+    const name = await vault.savePastedImage(folder, payload?.bytes, {
+      extension,
+      suggestedName: payload?.name || "",
+    });
+    return { name };
+  });
+  handle("saveDroppedHtml", async (folder, payload) => {
+    const name = await vault.saveDroppedHtml(folder, payload?.content, payload?.name || "");
+    return { name };
+  });
+  handle("saveClipboardImage", async (folder) => {
+    const mimeToExt = {
+      "image/png": ".png",
+      "image/jpeg": ".jpg",
+      "image/jpg": ".jpg",
+      "image/webp": ".webp",
+      "image/gif": ".gif",
+      "image/avif": ".avif",
+      "image/svg+xml": ".svg",
+    };
+    const items = typeof clipboard.read === "function" ? await clipboard.read() : [];
+    for (const item of items) {
+      const types = Array.isArray(item?.types) ? item.types.map((m) => String(m).toLowerCase()) : [];
+      const supportedMime =
+        types.find((m) => m === "image/png") ||
+        types.find((m) => Object.hasOwn(mimeToExt, m));
+      if (supportedMime) {
+        const blob = await item.getType(supportedMime);
+        const bytes = Buffer.from(await blob.arrayBuffer());
+        if (!bytes.byteLength) continue;
+        const img = nativeImage.createFromBuffer(bytes);
+        const { width, height } = img.isEmpty() ? { width: 0, height: 0 } : img.getSize();
+        const name = await vault.savePastedImage(folder, bytes, {
+          extension: mimeToExt[supportedMime],
+        });
+        return { name, width, height };
+      }
+      const otherImageMime = types.find((m) => m.startsWith("image/"));
+      if (otherImageMime) {
+        const blob = await item.getType(otherImageMime);
+        const raw = Buffer.from(await blob.arrayBuffer());
+        const img = nativeImage.createFromBuffer(raw);
+        if (!img.isEmpty()) {
+          const png = img.toPNG();
+          if (png.byteLength) {
+            const { width, height } = img.getSize();
+            const name = await vault.savePastedImage(folder, png, { extension: ".png" });
+            return { name, width, height };
+          }
+        }
+      }
+    }
+    return null;
+  });
   handle("importFiles", async (folder) => {
     const destination = vault;
     const selected = await dialog.showOpenDialog(win, {

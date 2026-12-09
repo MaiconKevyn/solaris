@@ -211,6 +211,72 @@ class Vault {
     return errors;
   }
 
+  async savePastedImage(folder, bytes, { extension = ".png", suggestedName = "" } = {}) {
+    const allowedExt = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".svg"]);
+    const ext = String(extension || "").toLowerCase();
+    if (!allowedExt.has(ext)) throw new Error(t("Formato de imagem não suportado."));
+    const buf = Buffer.isBuffer(bytes)
+      ? bytes
+      : bytes instanceof Uint8Array
+        ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+        : null;
+    if (!buf || buf.byteLength === 0) throw new Error(t("Imagem inválida ou vazia."));
+    if (buf.byteLength > 24 * 1024 * 1024) {
+      throw new Error(t("Imagem grande demais para salvar (> 24 MB)."));
+    }
+    const cleanFolder = typeof folder === "string" ? folder.trim().replace(/^\/+|\/+$/g, "") : "";
+    const rawBase = path.basename(String(suggestedName || ""));
+    const parsedStem = path.parse(rawBase).name
+      .replace(/[\\/:*?"<>|\x00-\x1f]/g, " ")
+      .replace(/^\.+/, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 64);
+    const generic = /^(?:image|pasted image|clipboard|imagem)$/i.test(parsedStem);
+    const baseStem = parsedStem && !generic ? parsedStem : t("Imagem colada");
+
+    for (let index = 1; ; index++) {
+      const stem = index === 1 ? baseStem : `${baseStem} ${index}`;
+      const name = cleanFolder ? `${cleanFolder}/${stem}${ext}` : `${stem}${ext}`;
+      try {
+        await fs.writeFile(await this.resolve(name, true), buf, { flag: "wx" });
+        return name;
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+      }
+    }
+  }
+
+  async saveDroppedHtml(folder, content, suggestedName = "") {
+    if (typeof content !== "string") throw new Error(t("Conteúdo HTML inválido."));
+    const buf = Buffer.from(content, "utf8");
+    if (buf.byteLength > 16 * 1024 * 1024) {
+      throw new Error(t("Conteúdo HTML grande demais (> 16 MB)."));
+    }
+    const cleanFolder = typeof folder === "string" ? folder.trim().replace(/^\/+|\/+$/g, "") : "";
+    const rawBase = path.basename(String(suggestedName || ""));
+    const rawExt = path.extname(rawBase).toLowerCase();
+    const ext = rawExt === ".htm" ? ".htm" : ".html";
+    const parsedStem = path.parse(rawBase).name
+      .replace(/[\\/:*?"<>|\x00-\x1f]/g, " ")
+      .replace(/^\.+/, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 64);
+    const baseStem = parsedStem || t("Documento HTML");
+
+    for (let index = 1; ; index++) {
+      const stem = index === 1 ? baseStem : `${baseStem} ${index}`;
+      const name = cleanFolder ? `${cleanFolder}/${stem}${ext}` : `${stem}${ext}`;
+      try {
+        await fs.writeFile(await this.resolve(name, true), buf, { flag: "wx" });
+        return name;
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+      }
+    }
+  }
+
   async copyFolder(source, target) {
     const from = await fs.realpath(source);
     const parent = await fs.realpath(path.dirname(target));

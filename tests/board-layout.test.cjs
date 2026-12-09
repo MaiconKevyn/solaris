@@ -99,3 +99,166 @@ test("detecção automática ao colar Mermaid, Excalidraw, HTML ou texto no boar
   assert.equal(md.type, "markdown");
   assert.equal(md.title, "Minhas ideias");
 });
+
+test("detecção e dimensionamento de imagem colada no board", async () => {
+  const { extractPastedImage, computePastedImageBoxSize } = await import("../src/boardPaste.mjs");
+
+  const fakePng = { name: "captura.png", type: "image/png" };
+  const fakeJpg = { name: "foto.jpg", type: "image/jpeg" };
+  const fromItems = extractPastedImage({
+    items: [
+      { kind: "file", type: "image/jpeg", getAsFile: () => fakeJpg },
+      { kind: "file", type: "image/png", getAsFile: () => fakePng },
+    ],
+  });
+  assert.equal(fromItems.mime, "image/png");
+  assert.equal(fromItems.extension, ".png");
+  assert.equal(fromItems.file, fakePng);
+  assert.equal(fromItems.needsNativeFallback, false);
+
+  const fromFiles = extractPastedImage({ files: [fakeJpg] });
+  assert.equal(fromFiles.mime, "image/jpeg");
+  assert.equal(fromFiles.extension, ".jpg");
+  assert.equal(fromFiles.file, fakeJpg);
+
+  const tiffFallback = extractPastedImage({
+    items: [{ kind: "file", type: "image/tiff", getAsFile: () => null }],
+  });
+  assert.equal(tiffFallback.needsNativeFallback, true);
+
+  const textOnly = extractPastedImage({
+    items: [{ kind: "string", type: "text/plain" }],
+    files: [],
+  });
+  assert.equal(textOnly, null);
+
+  const wide = computePastedImageBoxSize(1600, 900);
+  assert.ok(wide.width >= 400 && wide.width <= 480);
+  assert.ok(wide.height >= 280 && wide.height <= 430);
+
+  const tall = computePastedImageBoxSize(400, 1200);
+  assert.ok(tall.width >= 260 && tall.height >= 360);
+
+  const fallback = computePastedImageBoxSize(0, 0);
+  assert.deepEqual(fallback, { width: 360, height: 280 });
+});
+
+test("canvas infinito expande continuamente para a direita e para baixo", async () => {
+  const { computeInfiniteCanvasBounds } = await import("../src/boardLayout.mjs");
+
+  const initial = computeInfiniteCanvasBounds([], null, {
+    zoom: 1,
+    clientWidth: 1000,
+    clientHeight: 700,
+    scrollLeft: 0,
+    scrollTop: 0,
+  });
+  assert.ok(initial.w >= 2200);
+  assert.ok(initial.h >= 1600);
+
+  const expandedRight = computeInfiniteCanvasBounds([], initial, {
+    zoom: 1,
+    clientWidth: 1000,
+    clientHeight: 700,
+    scrollLeft: initial.w - 1100,
+    scrollTop: 0,
+  });
+  assert.ok(expandedRight.w > initial.w, `Expected width to grow: ${expandedRight.w} > ${initial.w}`);
+
+  const expandedDown = computeInfiniteCanvasBounds([], expandedRight, {
+    zoom: 1,
+    clientWidth: 1000,
+    clientHeight: 700,
+    scrollLeft: 0,
+    scrollTop: expandedRight.h - 800,
+  });
+  assert.ok(expandedDown.h > expandedRight.h, `Expected height to grow: ${expandedDown.h} > ${expandedRight.h}`);
+});
+
+test("modo paginado gera páginas infinitas para baixo e acomoda boxes sem cortar quebras de página", async () => {
+  const {
+    PAGE_HEIGHT,
+    PAGE_PAD,
+    PAGE_STRIDE,
+    PAGE_WIDTH,
+    activePageIndex,
+    computePageCount,
+    fitNodesIntoPages,
+    freePosition,
+  } = await import("../src/boardLayout.mjs");
+
+  assert.equal(computePageCount([], 2, { zoom: 1, clientHeight: 700, scrollTop: 0 }), 2);
+
+  // Scrolling near the bottom of page 2 automatically spawns page 3+
+  const nearBottom = 2 * PAGE_STRIDE - 700;
+  const grown = computePageCount([], 2, { zoom: 1, clientHeight: 700, scrollTop: nearBottom });
+  assert.ok(grown >= 3, `Expected at least 3 pages on downward scroll, got ${grown}`);
+  assert.equal(activePageIndex(PAGE_STRIDE + 80, 700, 1, grown), 1);
+
+  // Boxes placed far right on an infinite canvas reflow cleanly inside PAGE_WIDTH
+  const wideNodes = [
+    { id: "a", x: 36, y: 36, width: 320, height: 240 },
+    { id: "b", x: 1800, y: 80, width: 320, height: 240 },
+  ];
+  const fitted = fitNodesIntoPages(wideNodes, PAGE_WIDTH);
+  assert.equal(fitted[0].x, 36);
+  assert.ok(fitted[1].x >= PAGE_PAD && fitted[1].x + fitted[1].width <= PAGE_WIDTH - PAGE_PAD);
+
+  // Box placement in paginated mode never straddles the gap between Page 1 and Page 2
+  const nearBreakNodes = [
+    { id: "fill", x: PAGE_PAD, y: PAGE_PAD, width: PAGE_WIDTH - PAGE_PAD * 2, height: PAGE_HEIGHT - 180 },
+  ];
+  const pos = freePosition(nearBreakNodes, { width: 320, height: 240 }, PAGE_WIDTH, { paginated: true });
+  assert.equal(pos.y, PAGE_STRIDE + PAGE_PAD);
+});
+
+test("detecção de arquivo HTML arrastado da sidebar ou do Finder para o board", async () => {
+  const {
+    extractDraggedHtmlEntry,
+    extractDroppedHtmlFiles,
+    isHtmlVaultEntry,
+  } = await import("../src/boardPaste.mjs");
+
+  assert.equal(isHtmlVaultEntry({ name: "relatorio.html", kind: "html" }), true);
+  assert.equal(isHtmlVaultEntry({ name: "relatorio-sem-ext", kind: "html" }), true);
+  assert.equal(isHtmlVaultEntry({ name: "nota.md", kind: "note" }), false);
+
+  const entries = [
+    { name: "Docs/Relatorio.html", kind: "html" },
+    { name: "Docs/Nota.md", kind: "note" },
+  ];
+  const fromPayload = extractDraggedHtmlEntry(
+    {
+      getData: (type) =>
+        type === "application/x-solaris-entry"
+          ? JSON.stringify({ name: "Docs/Relatorio.html", kind: "html" })
+          : "",
+    },
+    entries,
+  );
+  assert.equal(fromPayload.name, "Docs/Relatorio.html");
+
+  const fromPlain = extractDraggedHtmlEntry(
+    { getData: (type) => (type === "text/plain" ? "Docs/Relatorio.html" : "") },
+    entries,
+  );
+  assert.equal(fromPlain.name, "Docs/Relatorio.html");
+
+  const nonHtml = extractDraggedHtmlEntry(
+    { getData: (type) => (type === "text/plain" ? "Docs/Nota.md" : "") },
+    entries,
+  );
+  assert.equal(nonHtml, null);
+
+  const dropped = extractDroppedHtmlFiles({
+    files: [
+      { name: "painel.html", type: "text/html" },
+      { name: "foto.png", type: "image/png" },
+      { name: "pagina.htm", type: "" },
+    ],
+  });
+  assert.deepEqual(
+    dropped.map((f) => f.name),
+    ["painel.html", "pagina.htm"],
+  );
+});

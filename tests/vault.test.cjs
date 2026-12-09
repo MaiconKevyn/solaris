@@ -180,3 +180,39 @@ test("anotações de PDF salvas em .solaris/annotations acompanham renomeação"
   const moved = await v.readAnnotations("Arquivos/Estudo-Final.pdf");
   assert.equal(moved.pages["1"].length, 1);
 });
+
+test("savePastedImage salva imagens coladas sem sobrescrever e respeita limites do cofre", async (t) => {
+  const v = await fixture(t);
+  const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+  const first = await v.savePastedImage("", pngHeader, { extension: ".png", suggestedName: "image.png" });
+  assert.equal(first, "Imagem colada.png");
+  const second = await v.savePastedImage("", pngHeader, { extension: ".png", suggestedName: "image.png" });
+  assert.equal(second, "Imagem colada 2.png");
+
+  await v.create("Boards", "folder");
+  const named1 = await v.savePastedImage("Boards", pngHeader, { extension: ".png", suggestedName: "diagrama-api.png" });
+  const named2 = await v.savePastedImage("Boards", pngHeader, { extension: ".png", suggestedName: "diagrama-api.png" });
+  assert.equal(named1, "Boards/diagrama-api.png");
+  assert.equal(named2, "Boards/diagrama-api 2.png");
+
+  const stored = await fs.readFile(path.join(v.root, "Boards", "diagrama-api.png"));
+  assert.deepEqual(stored, pngHeader);
+
+  await assert.rejects(() => v.savePastedImage("", Buffer.alloc(0), { extension: ".png" }));
+  await assert.rejects(() => v.savePastedImage("", pngHeader, { extension: ".exe" }));
+  await assert.rejects(() => v.savePastedImage("../fora", pngHeader, { extension: ".png" }));
+});
+
+test("saveDroppedHtml salva arquivos HTML arrastados sem sobrescrever", async (t) => {
+  const v = await fixture(t);
+  const html = "<!doctype html><html><body><h1>Painel</h1></body></html>";
+
+  const first = await v.saveDroppedHtml("", html, "relatorio.html");
+  const second = await v.saveDroppedHtml("", html, "relatorio.html");
+  assert.equal(first, "relatorio.html");
+  assert.equal(second, "relatorio 2.html");
+  assert.equal(await fs.readFile(path.join(v.root, "relatorio.html"), "utf8"), html);
+
+  await assert.rejects(() => v.saveDroppedHtml("../fora", html, "relatorio.html"));
+});
