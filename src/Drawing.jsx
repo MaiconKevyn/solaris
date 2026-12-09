@@ -1,7 +1,27 @@
 import { getLanguage, t } from "../desktop/i18n.mjs";
-import React, { useMemo, useRef } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Excalidraw, serializeAsJSON, MainMenu } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
+
+function LaserGlyph() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="17" cy="7" r="3.5" fill="currentColor" />
+      <path
+        d="M4 20L14.5 9.5"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      <path
+        d="M17 1.5V3M22.5 7H21M20.8 3.2L19.7 4.3"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
 export default function Drawing({ initial, change, dark }) {
   const data = useMemo(() => {
@@ -15,6 +35,39 @@ export default function Drawing({ initial, change, dark }) {
     }
   }, [initial]);
   const previous = useRef(null);
+  const apiRef = useRef(null);
+  const [laserActive, setLaserActive] = useState(false);
+
+  const toggleLaser = useCallback(() => {
+    const api = apiRef.current;
+    if (!api) return;
+    const next = !laserActive;
+    api.setActiveTool({ type: next ? "laser" : "selection" });
+    setLaserActive(next);
+  }, [laserActive]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key.toLowerCase() === "l") {
+        e.preventDefault();
+        toggleLaser();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [toggleLaser]);
+
   if (!data)
     return (
       <div className="empty">
@@ -23,11 +76,28 @@ export default function Drawing({ initial, change, dark }) {
     );
   return (
     <Excalidraw
+      excalidrawAPI={(api) => {
+        apiRef.current = api;
+      }}
       langCode={getLanguage() === "en-US" ? "en" : "pt-BR"}
       theme={dark ? "dark" : "light"}
       initialData={data}
+      renderTopRightUI={() => (
+        <button
+          type="button"
+          className={"solaris-excalidraw-laser" + (laserActive ? " active" : "")}
+          aria-pressed={laserActive}
+          title={t("Laser pointer para apresentações (L ou K)")}
+          onClick={toggleLaser}
+        >
+          <LaserGlyph />
+          <span>{t("Laser")}</span>
+        </button>
+      )}
       onChange={(elements, state, files) => {
         if (state.isLoading) return;
+        const isLaser = state.activeTool?.type === "laser";
+        setLaserActive((prev) => (prev === isLaser ? prev : isLaser));
         const content = serializeAsJSON(elements, state, files, "local");
         if (previous.current !== null && previous.current !== content)
           change(content);

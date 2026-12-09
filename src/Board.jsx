@@ -73,7 +73,18 @@ import {
 import BoxTitleSettings, { normalizeTitleStyle, titleFontFamily } from "./BoxTitleSettings";
 import Preview, { Diagram, LocalImage } from "./Preview";
 import ExcalidrawPreview, { emptyExcalidrawScene } from "./ExcalidrawPreview";
+import LaserOverlay from "./LaserOverlay";
 import { getViewState, patchViewState } from "./viewState";
+
+function LaserToolIcon({ size = 13 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="17" cy="7" r="3.5" fill="currentColor" />
+      <path d="M4 20L14.5 9.5" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M17 1.5V3M22.5 7H21M20.8 3.2L19.7 4.3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 const Drawing = lazy(() => import("./Drawing"));
 
@@ -670,10 +681,14 @@ export default function Board({
         setSelectedIds(new Set());
         setConnectMode(false);
         setConnectFrom(null);
+        setPointerTool((prev) => (prev === "laser" ? "select" : prev));
       } else if (e.key.toLowerCase() === "v" && !e.metaKey && !e.ctrlKey) {
         setPointerTool("select");
       } else if (e.key.toLowerCase() === "h" && !e.metaKey && !e.ctrlKey) {
         setPointerTool("pan");
+      } else if (e.key.toLowerCase() === "l" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setPointerTool((prev) => (prev === "laser" ? "select" : "laser"));
       } else if (
         (e.key === "Backspace" || e.key === "Delete") &&
         selectedIdsRef.current.size > 0
@@ -1309,7 +1324,7 @@ export default function Board({
   };
 
   const startBoxDrag = (e, node, forceGroup = false) => {
-    if (connectMode || pointerTool === "pan" || spaceDown) return;
+    if (connectMode || pointerTool !== "select" || spaceDown) return;
     if (e.button !== 0) return;
     if (e.target.closest("button, input, select, textarea, .box-resize-handle")) return;
     e.preventDefault();
@@ -1578,7 +1593,7 @@ export default function Board({
         </div>
 
         <div className="board-controls">
-          {isSpatial && (
+          {isSpatial ? (
             <div className="segment" role="group" aria-label={t("Ferramenta do cursor")}>
               <button
                 type="button"
@@ -1598,7 +1613,28 @@ export default function Board({
                 <Hand size={13} />
                 {t("Mão")}
               </button>
+              <button
+                type="button"
+                className={"laser-tool-btn" + (pointerTool === "laser" ? " active" : "")}
+                aria-pressed={pointerTool === "laser"}
+                title={t("Laser pointer temporário sobre todo o board (L)")}
+                onClick={() => setPointerTool((prev) => (prev === "laser" ? "select" : "laser"))}
+              >
+                <LaserToolIcon size={13} />
+                {t("Laser")}
+              </button>
             </div>
+          ) : (
+            <button
+              type="button"
+              className={"chip-btn laser-tool-btn" + (pointerTool === "laser" ? " active" : "")}
+              aria-pressed={pointerTool === "laser"}
+              title={t("Laser pointer temporário sobre todo o board (L)")}
+              onClick={() => setPointerTool((prev) => (prev === "laser" ? "select" : "laser"))}
+            >
+              <LaserToolIcon size={13} />
+              {t("Laser")}
+            </button>
           )}
 
           {isPages && (
@@ -2142,6 +2178,18 @@ export default function Board({
           </div>
         )}
       </div>
+
+      {/* Presentation Laser Pointer Overlay across the entire board */}
+      <LaserOverlay
+        active={pointerTool === "laser" && !expandedExcalidrawId}
+        passThrough={spaceDown}
+        viewportRef={viewportRef}
+        onZoomWheel={(e) => {
+          const factor = Math.exp(-e.deltaY * 0.008);
+          zoomAt(zoomRef.current * factor, e.clientX, e.clientY);
+        }}
+        onScrollExtent={ensureInfiniteExtent}
+      />
 
       {/* Contextual Floating Multi-Selection Bar */}
       {selectedIds.size >= 2 && isSpatial && (

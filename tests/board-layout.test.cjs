@@ -262,3 +262,37 @@ test("detecção de arquivo HTML arrastado da sidebar ou do Finder para o board"
     ["painel.html", "pagina.htm"],
   );
 });
+
+test("trilha temporária do laser pointer acumula, atenua e expira pontos", async () => {
+  const {
+    LASER_TTL_MS,
+    appendLaserPoint,
+    computeLaserSegment,
+    finishLaserStroke,
+    hasActiveLaserTrail,
+    pruneLaserStrokes,
+  } = await import("../src/laserTrail.mjs");
+
+  let strokes = [];
+  strokes = appendLaserPoint(strokes, "s1", { x: 10, y: 10 }, 1000);
+  strokes = appendLaserPoint(strokes, "s1", { x: 10.5, y: 10.5 }, 1020); // stationary refresh
+  assert.equal(strokes[0].points.length, 1);
+  assert.equal(strokes[0].points[0].t, 1020);
+
+  strokes = appendLaserPoint(strokes, "s1", { x: 40, y: 50 }, 1100);
+  assert.equal(strokes[0].points.length, 2);
+  assert.equal(hasActiveLaserTrail(strokes), true);
+
+  const fresh = computeLaserSegment(50, LASER_TTL_MS, 1);
+  const fading = computeLaserSegment(LASER_TTL_MS * 0.7, LASER_TTL_MS, 0.3);
+  assert.ok(fresh.alpha > fading.alpha);
+  assert.ok(fresh.width > fading.width);
+
+  strokes = finishLaserStroke(strokes, "s1");
+  const prunedMid = pruneLaserStrokes(strokes, 1020 + LASER_TTL_MS + 10, LASER_TTL_MS);
+  assert.equal(prunedMid[0].points.length, 1);
+
+  const prunedEnd = pruneLaserStrokes(strokes, 1100 + LASER_TTL_MS + 10, LASER_TTL_MS);
+  assert.equal(prunedEnd.length, 0);
+  assert.equal(hasActiveLaserTrail(prunedEnd), false);
+});

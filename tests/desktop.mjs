@@ -824,6 +824,50 @@ try {
   });
   await externalDroppedHtmlBox.locator("iframe.board-iframe").waitFor();
 
+  // Board Laser Pointer: draws temporary red fading trail directly across any boxes without moving them.
+  const laserBtn = page.getByRole("button", { name: "Laser", exact: true });
+  await laserBtn.click();
+  const laserCanvas = page.locator(".board-laser-overlay");
+  await eventually(async () => assert.equal(await laserCanvas.getAttribute("data-laser-active"), "true"));
+  const firstBoxBeforeLaser = await boxes.first().boundingBox();
+  const lcBox = await laserCanvas.boundingBox();
+  await page.mouse.move(lcBox.x + 80, lcBox.y + 80);
+  await page.mouse.down();
+  await page.mouse.move(lcBox.x + 260, lcBox.y + 180, { steps: 8 });
+  await eventually(async () => {
+    const redPixels = await laserCanvas.evaluate((c) => {
+      const ctx = c.getContext("2d");
+      const data = ctx.getImageData(0, 0, c.width, c.height).data;
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] > 180 && data[i + 3] > 40) count++;
+      }
+      return count;
+    });
+    assert.ok(redPixels > 20, `Expected visible red laser pixels on board overlay, got ${redPixels}`);
+  });
+  await page.mouse.up();
+  await page.mouse.move(0, 0);
+  // Box underneath stayed untouched
+  const firstBoxAfterLaser = await boxes.first().boundingBox();
+  assert.equal(Math.round(firstBoxAfterLaser.x), Math.round(firstBoxBeforeLaser.x));
+  assert.equal(Math.round(firstBoxAfterLaser.y), Math.round(firstBoxBeforeLaser.y));
+  // Temporary trail fades away cleanly
+  await eventually(async () => {
+    const redPixels = await laserCanvas.evaluate((c) => {
+      const ctx = c.getContext("2d");
+      const data = ctx.getImageData(0, 0, c.width, c.height).data;
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] > 180 && data[i + 3] > 40) count++;
+      }
+      return count;
+    });
+    assert.equal(redPixels, 0, `Expected temporary laser trail to fade completely`);
+  });
+  await page.keyboard.press("Escape");
+  await eventually(async () => assert.equal(await laserCanvas.getAttribute("data-laser-active"), "false"));
+
   // Obsidian-style folder right-click context menu: create folder "scion" at root and create drawing inside it
   await page.getByRole("button", { name: "Primeiros passos", exact: true }).click();
   await page.getByRole("button", { name: "Nova pasta", exact: true }).click();
@@ -838,6 +882,21 @@ try {
     const st = await stat(path.join(vault, "scion/FluxoScion.excalidraw"));
     assert.ok(st.size > 10);
   });
+
+  // Excalidraw Laser Pointer button + shortcut inside Drawing editor.
+  const excalidrawLaserBtn = page.locator("button.solaris-excalidraw-laser");
+  await excalidrawLaserBtn.waitFor();
+  assert.equal(await excalidrawLaserBtn.getAttribute("aria-pressed"), "false");
+  await excalidrawLaserBtn.click();
+  await eventually(async () => assert.equal(await excalidrawLaserBtn.getAttribute("aria-pressed"), "true"));
+  const exCanvas = page.locator("canvas.interactive").first();
+  const exBox = await exCanvas.boundingBox();
+  await page.mouse.move(exBox.x + exBox.width * 0.35, exBox.y + exBox.height * 0.4);
+  await page.mouse.down();
+  await page.mouse.move(exBox.x + exBox.width * 0.55, exBox.y + exBox.height * 0.55, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.press("l");
+  await eventually(async () => assert.equal(await excalidrawLaserBtn.getAttribute("aria-pressed"), "false"));
 
   await page.locator("nav").getByTitle("scion/FluxoScion.excalidraw", { exact: true })
     .dragTo(page.getByRole("button", { name: "Exportados", exact: true }));
