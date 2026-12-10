@@ -77,8 +77,17 @@ try {
   await page.getByRole("button", { name: "Ler", exact: true }).click();
   await page.getByRole("heading", { name: "Texto salvo" }).waitFor();
 
+  const noteZoom = page.getByRole("button", { name: "Redefinir zoom", exact: true });
+  await page.getByRole("button", { name: "Aumentar zoom", exact: true }).click();
+  assert.equal(await noteZoom.textContent(), "115%");
+  assert.equal(await page.locator(".paper > .prose").evaluate(el => getComputedStyle(el).zoom), "1.15");
+
   // Markdown /code slash command -> paste box -> highlighted CodeBox with Copy button + inline ``code`` + line breaks + full width
   await page.getByRole("button", { name: "Dividido", exact: true }).click();
+  assert.equal(await editor.evaluate(el => getComputedStyle(el).zoom), "1.15");
+  await page.getByRole("button", { name: "Diminuir zoom", exact: true }).click();
+  assert.equal(await noteZoom.textContent(), "100%");
+  await page.getByRole("button", { name: "Aumentar zoom", exact: true }).click();
   await editor.click();
   await editor.press("Meta+ArrowDown");
   await editor.type("\n\nLinha um\nLinha dois\n\n\n``atalho rapido``\n\n/code");
@@ -168,6 +177,18 @@ try {
   const firstBox = await boxes.nth(0).boundingBox();
   const secondBox = await boxes.nth(1).boundingBox();
   assert.ok(secondBox.x >= firstBox.x + firstBox.width + 19);
+  const markdownBox = boxes.nth(1);
+  const boxZoom = markdownBox.getByRole("button", { name: "Redefinir zoom do box Markdown" });
+  await markdownBox.getByRole("button", { name: "Aumentar zoom do box Markdown" }).click();
+  assert.equal(await boxZoom.textContent(), "115%");
+  assert.equal(
+    await markdownBox.getByRole("textbox", { name: "Conteúdo Markdown do box" })
+      .evaluate(el => getComputedStyle(el).zoom),
+    "1.15",
+  );
+  await markdownBox.getByRole("button", { name: "Visualizar box" }).click();
+  assert.equal(await markdownBox.locator(".prose").evaluate(el => getComputedStyle(el).zoom), "1.15");
+  assert.equal(await page.getByRole("button", { name: "Redefinir zoom", exact: true }).textContent(), "100%");
   // Move towards the first box, then grow the first box towards its neighbour.
   const header = await boxes.nth(1).locator(".board-box-head").boundingBox();
   const dragX = header.x + 9;
@@ -582,6 +603,7 @@ try {
 
   await page.getByRole("button", { name: "Grade Bento", exact: true }).click();
   await page.locator(".board-zoom-hud").waitFor();
+  assert.equal(await boxZoom.textContent(), "115%");
   await eventually(async () => {
     const parsed = JSON.parse(await readFile(boardFile, "utf8"));
     assert.equal(parsed.layout, "grid");
@@ -590,6 +612,7 @@ try {
     assert.equal(parsed.nodes.length, 2);
     assert.equal(parsed.nodes[0].type, "excalidraw");
     assert.equal(parsed.nodes[1].type, "markdown");
+    assert.equal(parsed.nodes[1].markdownZoom, 1.15);
   });
 
   // Phase 2: Export Markdown to PDF and HTML inside vault folder
@@ -1080,6 +1103,10 @@ try {
   await page
     .getByText("Última edição antes de fechar", { exact: true })
     .waitFor();
+  const restoredNoteZoom = page.getByRole("button", { name: "Redefinir zoom", exact: true });
+  assert.equal(await restoredNoteZoom.textContent(), "115%");
+  await restoredNoteZoom.click();
+  assert.equal(await restoredNoteZoom.textContent(), "100%");
   assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
   // Verify PDF zoom, scroll, and edit mode survive full app restart
   await page.getByRole("button", { name: "Primeiros passos.pdf", exact: true }).click();

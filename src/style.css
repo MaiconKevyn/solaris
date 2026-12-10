@@ -676,6 +676,10 @@ footer span,
   gap: 8px;
   flex-shrink: 0;
 }
+.actions:has(> .zoom-group) {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
 .toolbar-export-btn {
   display: inline-flex;
   align-items: center;
@@ -724,6 +728,10 @@ footer span,
 }
 .note-split.mode-split .editor-pane {
   border-right: 1px solid var(--line);
+}
+.note-split .editor,
+.note-split .paper > .prose {
+  zoom: var(--note-zoom, 1);
 }
 .md-quickbar {
   display: flex;
@@ -1354,6 +1362,9 @@ footer span,
   flex: 1;
   overflow: auto;
   padding: 12px 14px;
+}
+.box-md-preview > .prose {
+  zoom: var(--note-zoom, 1);
 }
 .box-textarea {
   flex: 1;

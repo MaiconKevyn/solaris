@@ -1,4 +1,5 @@
 import { t } from "../desktop/i18n.mjs";
+import ZoomControls, { clampDocumentZoom } from "./ZoomControls";
 import React, {
   lazy,
   Suspense,
@@ -142,6 +143,7 @@ function normalizeNode(raw, index) {
     diagramZoom: Number.isFinite(raw.diagramZoom)
       ? Math.max(0.4, Math.min(3, raw.diagramZoom))
       : 1,
+    ...(type === "markdown" && { markdownZoom: clampDocumentZoom(raw.markdownZoom) }),
   };
 }
 
@@ -1872,34 +1874,17 @@ export default function Board({
               )}
             </>
           )}
-          <div className="zoom-group" title={t("Use pinça no trackpad ou ⌘ + Scroll em qualquer parte do board")}>
-            <button
-              type="button"
-              className="icon"
-              title={t("Diminuir zoom (⌘-)")}
-              aria-label={t("Diminuir zoom")}
-              onClick={() => stepZoom(-0.15)}
-            >
-              <ZoomOut size={14} />
-            </button>
-            <button
-              type="button"
-              className="zoom-readout-btn"
-              title={t("Redefinir zoom para 100% (⌘0)")}
-              aria-label={t("Redefinir zoom")}
-              onClick={() => zoomAt(1)}
-            >
-              {Math.round(zoom * 100)}%
-            </button>
-            <button
-              type="button"
-              className="icon"
-              title={t("Aumentar zoom (⌘+)")}
-              aria-label={t("Aumentar zoom")}
-              onClick={() => stepZoom(0.15)}
-            >
-              <ZoomIn size={14} />
-            </button>
+          <ZoomControls
+            zoom={zoom}
+            onStep={stepZoom}
+            onReset={() => zoomAt(1)}
+            min={0.25}
+            max={3}
+            outTitle={t("Diminuir zoom (⌘-)")}
+            inTitle={t("Aumentar zoom (⌘+)")}
+            resetTitle={t("Redefinir zoom para 100% (⌘0)")}
+            title={t("Use pinça no trackpad ou ⌘ + Scroll em qualquer parte do board")}
+          >
             <button
               type="button"
               className="icon"
@@ -1909,7 +1894,7 @@ export default function Board({
             >
               <Maximize size={13} />
             </button>
-          </div>
+          </ZoomControls>
         </div>
       </div>
 
@@ -2521,32 +2506,49 @@ export default function Board({
             </div>
           )}
 
-          {node.type === "markdown" &&
-            (isEditing ? (
-              <textarea
-                className="box-textarea"
-                aria-label={t("Conteúdo Markdown do box")}
-                spellCheck={false}
-                value={node.text}
-                onChange={(e) => updateNode(node.id, { text: e.target.value })}
-              />
-            ) : (
-              <div
-                className="box-md-preview"
-                onDoubleClick={() => setEditingId(node.id)}
-              >
-                <Preview
-                  text={node.text || t("*Clique no lápis para editar este box.*")}
-                  file={file}
-                  vault={vault}
-                  entries={entries}
-                  dark={boxDark}
-                  navigate={navigate}
-                  notify={notify}
-                  compact
+          {node.type === "markdown" && (
+            <>
+              <div className="box-mini-bar" onMouseDown={(e) => e.stopPropagation()}>
+                <ZoomControls
+                  zoom={node.markdownZoom}
+                  onStep={(delta) => updateNode(node.id, {
+                    markdownZoom: clampDocumentZoom(node.markdownZoom + delta),
+                  })}
+                  onReset={() => updateNode(node.id, { markdownZoom: 1 })}
+                  outLabel={t("Diminuir zoom do box Markdown")}
+                  inLabel={t("Aumentar zoom do box Markdown")}
+                  resetLabel={t("Redefinir zoom do box Markdown")}
                 />
               </div>
-            ))}
+              {isEditing ? (
+                <textarea
+                  className="box-textarea"
+                  style={{ zoom: node.markdownZoom }}
+                  aria-label={t("Conteúdo Markdown do box")}
+                  spellCheck={false}
+                  value={node.text}
+                  onChange={(e) => updateNode(node.id, { text: e.target.value })}
+                />
+              ) : (
+                <div
+                  className="box-md-preview"
+                  style={{ "--note-zoom": node.markdownZoom }}
+                  onDoubleClick={() => setEditingId(node.id)}
+                >
+                  <Preview
+                    text={node.text || t("*Clique no lápis para editar este box.*")}
+                    file={file}
+                    vault={vault}
+                    entries={entries}
+                    dark={boxDark}
+                    navigate={navigate}
+                    notify={notify}
+                    compact
+                  />
+                </div>
+              )}
+            </>
+          )}
 
           {node.type === "image" && (
             <div className="box-media-wrap">

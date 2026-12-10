@@ -3,6 +3,7 @@ import { t } from "../desktop/i18n.mjs";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
 import { flushViewState, getViewState, patchViewState } from "./viewState";
+import ZoomControls from "./ZoomControls";
 import {
   getCachedPageBitmap,
   getCachedPdf,
@@ -24,8 +25,6 @@ import {
   Trash2,
   Type,
   Undo2,
-  ZoomIn,
-  ZoomOut,
   X,
 } from "lucide-react";
 
@@ -1096,25 +1095,12 @@ export default function PdfAnnotator({
             </button>
           </div>
 
-          <div className="zoom-group">
-            <button
-              type="button"
-              className="icon"
-              aria-label={t("Diminuir zoom do PDF")}
-              onClick={() => adjustZoom(-0.15)}
-            >
-              <ZoomOut size={14} />
-            </button>
-            <span>{Math.round(zoom * 100)}%</span>
-            <button
-              type="button"
-              className="icon"
-              aria-label={t("Aumentar zoom do PDF")}
-              onClick={() => adjustZoom(0.15)}
-            >
-              <ZoomIn size={14} />
-            </button>
-          </div>
+          <ZoomControls
+            zoom={zoom}
+            onStep={adjustZoom}
+            outLabel={t("Diminuir zoom do PDF")}
+            inLabel={t("Aumentar zoom do PDF")}
+          />
 
           {totalAnnotations > 0 && (
             <span className="badge-pill">

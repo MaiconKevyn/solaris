@@ -65,6 +65,7 @@ import AppearanceStudio, { defaultAppearance } from "./AppearanceStudio";
 import ContextMenu from "./ContextMenu";
 import CommandPalette from "./CommandPalette";
 import SolarisLogo from "./SolarisLogo";
+import ZoomControls, { clampDocumentZoom } from "./ZoomControls";
 import { buildExportHtml } from "./exporter";
 import { documentSession } from "./document";
 import {
@@ -242,6 +243,7 @@ function App() {
     [mdLayout, setMdLayout] = useState("centered"),
     [mdAlign, setMdAlign] = useState("left"),
     [mdFont, setMdFont] = useState(""),
+    [mdZoom, setMdZoom] = useState(1),
     [formatMenuOpen, setFormatMenuOpen] = useState(false);
   const [history, setHistory] = useState([]),
     [historyIndex, setHistoryIndex] = useState(-1);
@@ -374,6 +376,7 @@ function App() {
     setMdLayout(savedView?.mdLayout || "centered");
     setMdAlign(savedView?.mdAlign || "left");
     setMdFont(savedView?.mdFont || "");
+    setMdZoom(clampDocumentZoom(savedView?.mdZoom));
     setFormatMenuOpen(false);
     setStatus("Salvo no Mac");
     if (next?.name) {
@@ -495,6 +498,7 @@ function App() {
     if (patch.mdLayout !== undefined) setMdLayout(patch.mdLayout);
     if (patch.mdAlign !== undefined) setMdAlign(patch.mdAlign);
     if (patch.mdFont !== undefined) setMdFont(patch.mdFont);
+    if (patch.mdZoom !== undefined) setMdZoom(patch.mdZoom);
     if (vault?.name && file?.name) {
       patchViewState(vault.name, file.name, patch);
     }
@@ -2245,6 +2249,13 @@ function App() {
                         </button>
                       ))}
                     </div>
+                    <ZoomControls
+                      zoom={mdZoom}
+                      onStep={(delta) => updateMdFormat({
+                        mdZoom: clampDocumentZoom(mdZoom + delta),
+                      })}
+                      onReset={() => updateMdFormat({ mdZoom: 1 })}
+                    />
                   </>
                 )}
                 <IconButton
@@ -2287,7 +2298,10 @@ function App() {
             <div className="workspace-row">
               <div className="workspace-main">
                 {kind === "note" && (
-                  <div className={"note-split mode-" + mode}>
+                  <div
+                    className={"note-split mode-" + mode}
+                    style={{ "--note-zoom": mdZoom }}
+                  >
                     {(mode === "edit" || mode === "split") && (
                       <div className="editor-pane">
                         <div className="md-quickbar" aria-label={t("Inserção rápida")}>
