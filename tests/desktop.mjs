@@ -644,15 +644,28 @@ try {
   await page.mouse.down();
   await page.mouse.move(pdfBox.x + 180, pdfBox.y + 110, { steps: 6 });
   await page.mouse.up();
-  // Switch to Highlighter and draw highlight stroke
+  // Choose a highlighter color and opacity, then draw a stroke.
   await page.getByRole("button", { name: "Marca-texto", exact: true }).click();
-  await page.mouse.move(pdfBox.x + 80, pdfBox.y + 150);
+  const pdfColors = page.getByRole("group", { name: "Cores", exact: true });
+  const redHighlighter = pdfColors.getByRole("button", { name: "Vermelho puro", exact: true });
+  const grayHighlighter = pdfColors.getByRole("button", { name: "Cinza claro", exact: true });
+  const opacitySlider = page.getByRole("slider", { name: "Opacidade", exact: true });
+  assert.equal(await opacitySlider.inputValue(), "36");
+  await redHighlighter.click();
+  await opacitySlider.fill("63");
+  const highlightBox = await pdfSvg.boundingBox();
+  await page.mouse.move(highlightBox.x + 80, highlightBox.y + 150);
   await page.mouse.down();
-  await page.mouse.move(pdfBox.x + 240, pdfBox.y + 150, { steps: 6 });
+  await page.mouse.move(highlightBox.x + 240, highlightBox.y + 150, { steps: 6 });
   await page.mouse.up();
   await eventually(async () => {
     assert.equal(await pdfSvg.locator("path").count(), 2);
   });
+  const redStroke = pdfSvg.locator('path[stroke="#ff0000"]');
+  assert.equal(await redStroke.getAttribute("opacity"), "0.63");
+  await grayHighlighter.click();
+  await opacitySlider.fill("25");
+  assert.equal(await redStroke.getAttribute("opacity"), "0.63");
   // Switch back to Lock (read-only): toolbar hides, annotations remain visible
   await page.getByRole("button", { name: "Apenas leitura", exact: true }).click();
   assert.equal(await page.locator(".pdf-markup-bar").count(), 0);
@@ -671,6 +684,9 @@ try {
   await page.getByRole("tab", { name: "Primeiros passos.pdf", exact: true }).click();
   await page.locator("canvas.pdf-page-canvas").first().waitFor();
   await page.getByText("130%", { exact: true }).waitFor();
+  assert.equal(await opacitySlider.inputValue(), "25");
+  assert.equal(await grayHighlighter.getAttribute("aria-pressed"), "true");
+  assert.equal(await redStroke.getAttribute("opacity"), "0.63");
   assert.equal(
     await page.getByRole("button", { name: "Editar PDF", exact: true }).getAttribute("aria-pressed"),
     "true",

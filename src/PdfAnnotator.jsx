@@ -4,6 +4,7 @@ import React, { memo, useCallback, useEffect, useLayoutEffect, useRef, useState 
 import * as pdfjsLib from "pdfjs-dist";
 import { flushViewState, getViewState, patchViewState } from "./viewState";
 import ZoomControls from "./ZoomControls";
+import { highlighterOpacity } from "./pdfHighlighter";
 import {
   getCachedPageBitmap,
   getCachedPdf,
@@ -44,6 +45,12 @@ const HIGHLIGHT_COLORS = [
   { label: "Rosa", value: "#f472b6" },
   { label: "Azul", value: "#38bdf8" },
   { label: "Laranja", value: "#fb923c" },
+  { label: "Vermelho puro", value: "#ff0000" },
+  { label: "Bordô", value: "#881337" },
+  { label: "Turquesa", value: "#2dd4bf" },
+  { label: "Roxo", value: "#a78bfa" },
+  { label: "Azul Marinho", value: "#1e3a8a" },
+  { label: "Cinza claro", value: "#d3d3d3" },
 ];
 
 const PEN_SIZES = [2.2, 4, 6.5];
@@ -107,6 +114,7 @@ const PdfPage = memo(function PdfPage({
   tool,
   color,
   strokeWidth,
+  highlightOpacity,
   straightHighlight,
   items,
   onAddItem,
@@ -272,6 +280,7 @@ const PdfPage = memo(function PdfPage({
       kind: tool, // "pen" | "highlighter"
       color,
       width: strokeWidth,
+      ...(tool === "highlighter" ? { opacity: highlightOpacity } : {}),
       points: [[x, y]],
     });
   };
@@ -350,7 +359,7 @@ const PdfPage = memo(function PdfPage({
                 strokeWidth={item.width || 22}
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                opacity="0.36"
+                opacity={highlighterOpacity(item.opacity)}
                 style={{ mixBlendMode: "multiply" }}
               />
             );
@@ -485,6 +494,9 @@ export default function PdfAnnotator({
       ? initialView.highlightSize
       : HIGHLIGHT_SIZES[1],
   );
+  const [highlightOpacity, setHighlightOpacity] = useState(
+    highlighterOpacity(initialView?.highlightOpacity),
+  );
   const [straightHighlight, setStraightHighlight] = useState(
     Boolean(initialView?.straightHighlight),
   );
@@ -511,6 +523,7 @@ export default function PdfAnnotator({
     highlightColor,
     penSize,
     highlightSize,
+    highlightOpacity,
     straightHighlight,
   });
   viewSnapshotRef.current = {
@@ -521,6 +534,7 @@ export default function PdfAnnotator({
     highlightColor,
     penSize,
     highlightSize,
+    highlightOpacity,
     straightHighlight,
   };
 
@@ -699,6 +713,7 @@ export default function PdfAnnotator({
     highlightColor,
     penSize,
     highlightSize,
+    highlightOpacity,
     straightHighlight,
     saveCurrentView,
   ]);
@@ -873,7 +888,7 @@ export default function PdfAnnotator({
       const svgParts = list
         .map((item) => {
           if (item.kind === "highlighter") {
-            return `<path d="${pointsToSmoothPath(item.points)}" fill="none" stroke="${item.color}" stroke-width="${item.width || 22}" stroke-linecap="round" stroke-linejoin="round" opacity="0.36" style="mix-blend-mode:multiply;" />`;
+            return `<path d="${pointsToSmoothPath(item.points)}" fill="none" stroke="${item.color}" stroke-width="${item.width || 22}" stroke-linecap="round" stroke-linejoin="round" opacity="${highlighterOpacity(item.opacity)}" style="mix-blend-mode:multiply;" />`;
           }
           if (item.kind === "pen") {
             return `<path d="${pointsToSmoothPath(item.points)}" fill="none" stroke="${item.color}" stroke-width="${item.width || 3.5}" stroke-linecap="round" stroke-linejoin="round" />`;
@@ -921,6 +936,7 @@ export default function PdfAnnotator({
   const activeColors = tool === "highlighter" ? HIGHLIGHT_COLORS : PEN_COLORS;
   const activeSize = tool === "highlighter" ? highlightSize : penSize;
   const activeSizes = tool === "highlighter" ? HIGHLIGHT_SIZES : PEN_SIZES;
+  const opacityPercent = Math.round(highlightOpacity * 100);
 
   const totalAnnotations = Object.values(pagesData).reduce(
     (sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0),
@@ -972,6 +988,7 @@ export default function PdfAnnotator({
                     style={{ background: c.value }}
                     title={t(c.label)}
                     aria-label={t(c.label)}
+                    aria-pressed={activeColor === c.value}
                     onClick={() =>
                       tool === "highlighter"
                         ? setHighlightColor(c.value)
@@ -979,6 +996,16 @@ export default function PdfAnnotator({
                     }
                   />
                 ))}
+                {tool === "highlighter" && (
+                  <input
+                    className="markup-custom-color"
+                    type="color"
+                    title={t("Escolher cor personalizada")}
+                    aria-label={t("Escolher cor personalizada")}
+                    value={highlightColor}
+                    onChange={(e) => setHighlightColor(e.target.value)}
+                  />
+                )}
               </div>
             </>
           )}
@@ -1011,6 +1038,21 @@ export default function PdfAnnotator({
                 ))}
               </div>
             </>
+          )}
+
+          {tool === "highlighter" && (
+            <label className="markup-opacity">
+              {t("Opacidade")}
+              <input
+                type="range"
+                min={5}
+                max={100}
+                value={opacityPercent}
+                aria-valuetext={opacityPercent + "%"}
+                onChange={(e) => setHighlightOpacity(e.target.valueAsNumber / 100)}
+              />
+              <span aria-hidden="true">{opacityPercent}%</span>
+            </label>
           )}
 
           {tool === "highlighter" && (
@@ -1166,6 +1208,7 @@ export default function PdfAnnotator({
               tool={tool}
               color={activeColor}
               strokeWidth={activeSize}
+              highlightOpacity={highlightOpacity}
               straightHighlight={straightHighlight}
               items={pagesData[p] || []}
               onAddItem={handleAddItem}
