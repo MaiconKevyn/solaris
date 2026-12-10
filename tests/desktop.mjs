@@ -444,6 +444,43 @@ try {
   await page.getByRole("button", { name: "Desfazer no board", exact: true }).click();
   await eventually(async () => assert.equal(await boxes.count(), 2));
 
+  // A tall flowchart with an explicitly named subgraph stays editable and readable.
+  const groupedWorkflow = [
+    "flowchart LR",
+    ...Array.from({ length: 9 }, (_, i) => `  A${i}["Entradas de medição da unidade ${i}"] --> B${i}`),
+    '  subgraph Storage["Armazenamento · projeto de exemplo"]',
+    ...Array.from({ length: 9 }, (_, i) => `    B${i}["Tabela com o histórico de medições ${i}"]`),
+    "  end",
+  ].join("\n");
+  await viewport.evaluate((el, source) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", source);
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, groupedWorkflow);
+  await preview.locator("text").filter({ hasText: "Armazenamento · projeto de exemplo" }).waitFor();
+  assert.equal(await preview.locator("image").count(), 0);
+  assert.ok(await preview.locator("text").first().evaluate(label => label.getBoundingClientRect().height >= 10));
+  await eventually(async () => {
+    const { elements } = await readPastedScene();
+    assert.equal(elements.filter(el => el.type === "arrow").length, 9);
+    const labels = elements.filter(el => el.type === "text");
+    assert.equal(labels.length, 19);
+    const groupLabel = labels.find(el => el.originalText === "Armazenamento · projeto de exemplo");
+    const inputLabel = labels.find(el => el.originalText === "Entradas de medição da unidade 0");
+    const group = elements.find(el => el.id === groupLabel.containerId);
+    const input = elements.find(el => el.id === inputLabel.containerId);
+    assert.ok(group.x >= input.x + input.width);
+  });
+  await pencil.click();
+  await overlay.locator("canvas.interactive").waitFor();
+  await eventually(async () => {
+    const [zoomLabel] = await overlay.getByText(/^\d+%$/).allTextContents();
+    assert.ok(parseInt(zoomLabel, 10) < 100, `Expected zoom to fit tall scene, got ${zoomLabel}`);
+  });
+  await overlay.getByRole("button", { name: "Concluir edição" }).click();
+  await undo.click();
+  await eventually(async () => assert.equal(await boxes.count(), 2));
+
   // Pasting an image from clipboard creates an image box automatically (DOM File & native Electron clipboard).
   const tinyPngBase64 =
     "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8z8DwnwEIGBihgAEABnIB/9c3i8gAAAAASUVORK5CYII=";

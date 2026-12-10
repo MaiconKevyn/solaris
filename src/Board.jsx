@@ -1197,18 +1197,29 @@ export default function Board({
       if (!viewportRef.current) return;
     } else if (detected.type === "mermaid") {
       try {
-        const [{ parseMermaidToExcalidraw }, { convertToExcalidrawElements }] = await Promise.all([
-          import("@excalidraw/mermaid-to-excalidraw"),
-          import("@excalidraw/excalidraw"),
-        ]);
-        const { elements, files } = await parseMermaidToExcalidraw(detected.text);
+        const [{ parseMermaidToExcalidraw }, { convertToExcalidrawElements, getCommonBounds }] =
+          await Promise.all([
+            import("@excalidraw/mermaid-to-excalidraw"),
+            import("@excalidraw/excalidraw"),
+          ]);
+        const { elements, files } = await parseMermaidToExcalidraw(detected.text, {
+          htmlLabels: false,
+        });
         if (!elements.length) throw new Error(t("O diagrama está vazio."));
+        const sceneElements = convertToExcalidrawElements(elements, { regenerateIds: true });
+        const [left, top, right, bottom] = getCommonBounds(sceneElements);
+        // Leave room for SVG padding, the box border, and the title bar.
+        const previewScale = 0.65;
+        const previewWidth = Math.ceil((right - left) * previewScale + 46);
+        const previewHeight = Math.ceil((bottom - top) * previewScale + 78);
         content = {
           ...detected,
           type: "excalidraw",
+          width: Math.max(detected.width, Math.min(PAGE_WIDTH - 2 * PAGE_PAD, previewWidth)),
+          height: Math.max(detected.height, Math.min(860, previewHeight)),
           scene: {
             ...emptyExcalidrawScene(),
-            elements: convertToExcalidrawElements(elements, { regenerateIds: true }),
+            elements: sceneElements,
             files: files || {},
           },
         };
@@ -2347,6 +2358,7 @@ export default function Board({
                 initial={JSON.stringify(
                   expandedNode.scene || emptyExcalidrawScene(),
                 )}
+                fitOnOpen
                 dark={dark}
                 change={(serialized) => {
                   try {

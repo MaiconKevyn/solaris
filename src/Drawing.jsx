@@ -23,19 +23,20 @@ function LaserGlyph() {
   );
 }
 
-export default function Drawing({ initial, change, dark }) {
+export default function Drawing({ initial, change, dark, fitOnOpen = false }) {
   const data = useMemo(() => {
     try {
       const scene = JSON.parse(initial);
       if (scene.type !== "excalidraw" || !Array.isArray(scene.elements))
         return null;
-      return { ...scene, scrollToContent: true };
+      return { ...scene, scrollToContent: !fitOnOpen };
     } catch {
       return null;
     }
-  }, [initial]);
+  }, [initial, fitOnOpen]);
   const previous = useRef(null);
   const apiRef = useRef(null);
+  const fitted = useRef(false);
   const [laserActive, setLaserActive] = useState(false);
 
   const toggleLaser = useCallback(() => {
@@ -96,6 +97,14 @@ export default function Drawing({ initial, change, dark }) {
       )}
       onChange={(elements, state, files) => {
         if (state.isLoading) return;
+        if (fitOnOpen && !fitted.current && state.width > 0 && state.height > 0 && apiRef.current) {
+          fitted.current = true;
+          apiRef.current.scrollToContent(undefined, {
+            fitToViewport: true,
+            viewportZoomFactor: 0.85,
+            maxZoom: 1,
+          });
+        }
         const isLaser = state.activeTool?.type === "laser";
         setLaserActive((prev) => (prev === isLaser ? prev : isLaser));
         const content = serializeAsJSON(elements, state, files, "local");
