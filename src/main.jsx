@@ -60,7 +60,8 @@ import {
 import Preview, { LocalImage, extractOutline, extractTags } from "./Preview";
 import { freePosition } from "./boardLayout.mjs";
 import Board, { parseBoard } from "./Board";
-import { HtmlViewer } from "./DocumentViewers";
+import { HtmlViewer, WordViewer } from "./DocumentViewers";
+import { useDocumentWheelZoom } from "./documentWheelZoom";
 import AppearanceStudio, { defaultAppearance } from "./AppearanceStudio";
 import ContextMenu from "./ContextMenu";
 import CommandPalette from "./CommandPalette";
@@ -140,6 +141,7 @@ const fileIcons = {
   note: FileText,
   html: FileCode2,
   pdf: FileSpreadsheet,
+  word: FileText,
   attachment: Paperclip,
 };
 
@@ -149,6 +151,7 @@ const types = {
   drawing: "Desenho Excalidraw",
   html: "Documento HTML",
   pdf: "Documento PDF",
+  word: "Documento do Word",
   attachment: "Anexo",
 };
 
@@ -160,6 +163,7 @@ function inferKind(entries, name) {
   if (/\.(sboard|canvas)$/i.test(name)) return "board";
   if (/\.html?$/i.test(name)) return "html";
   if (/\.pdf$/i.test(name)) return "pdf";
+  if (/\.docx?$/i.test(name)) return "word";
   if (/\.(md|markdown)$/i.test(name)) return "note";
   return "attachment";
 }
@@ -288,6 +292,7 @@ function App() {
     input = useRef(null),
     editorRef = useRef(null),
     titleRef = useRef(null),
+    noteZoomRef = useRef(null),
     proseWrapRef = useRef(null),
     formatMenuRef = useRef(null),
     session = useRef(null);
@@ -1332,6 +1337,14 @@ function App() {
   }, []);
 
   const kind = inferKind(entries, file?.name);
+  const adjustMdZoom = (delta) => {
+    setMdZoom((previous) => {
+      const next = clampDocumentZoom(previous + delta);
+      patchViewState(vault?.name, file?.name, { mdZoom: next });
+      return next;
+    });
+  };
+  useDocumentWheelZoom(noteZoomRef, adjustMdZoom, kind === "note" && Boolean(file));
   const deferredBody = useDeferredValue(body);
   const visible = useMemo(
     () =>
@@ -2251,9 +2264,7 @@ function App() {
                     </div>
                     <ZoomControls
                       zoom={mdZoom}
-                      onStep={(delta) => updateMdFormat({
-                        mdZoom: clampDocumentZoom(mdZoom + delta),
-                      })}
+                      onStep={adjustMdZoom}
                       onReset={() => updateMdFormat({ mdZoom: 1 })}
                     />
                   </>
@@ -2300,6 +2311,7 @@ function App() {
                 {kind === "note" && (
                   <div
                     className={"note-split mode-" + mode}
+                    ref={noteZoomRef}
                     style={{ "--note-zoom": mdZoom }}
                   >
                     {(mode === "edit" || mode === "split") && (
@@ -2569,6 +2581,10 @@ function App() {
                     boards={boardsList}
                     onPinToBoard={pinToBoard}
                   />
+                )}
+
+                {kind === "word" && (
+                  <WordViewer key={file.viewId} vault={vault.id} vaultName={vault.name} file={file.name} />
                 )}
 
                 {kind === "attachment" && (

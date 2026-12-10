@@ -14,6 +14,8 @@ O Solaris abre um caderno de exemplo. Clique no nome **Meu caderno** ou pression
 
 ## Executar ou gerar o aplicativo
 
+Use **⌘ + rolagem para cima** para ampliar e **⌘ + rolagem para baixo** para reduzir o zoom em Markdown, PDF, HTML e na prévia de arquivos Word (`.doc` e `.docx`). A prévia do Word é somente para leitura.
+
 Em um Mac com Node.js 22.12 ou superior e npm, rode:
 
 ```sh

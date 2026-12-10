@@ -20,6 +20,7 @@ for (const action of [
   "saveSnippet",
   "deleteSnippet",
   "readPdfBytes",
+  "readWordPreview",
   "readAnnotations",
   "saveAnnotations",
   "importFiles",

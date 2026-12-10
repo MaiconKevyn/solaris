@@ -1,5 +1,6 @@
 import { _electron as electron } from "playwright-core";
 import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, writeFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -49,6 +50,16 @@ async function renameTitle(page, initial, next) {
   await field.press("Enter");
   await eventually(async () => assert.equal(await field.inputValue(), next));
 }
+async function zoomByWheel(page, target, deltaY, zoomControl, expected) {
+  await target.hover({ force: true });
+  await page.keyboard.down("Meta");
+  try {
+    await page.mouse.wheel(0, deltaY);
+    await eventually(async () => assert.equal(await zoomControl.textContent(), expected));
+  } finally {
+    await page.keyboard.up("Meta");
+  }
+}
 
 try {
   let page = await launch();
@@ -78,6 +89,9 @@ try {
   await page.getByRole("heading", { name: "Texto salvo" }).waitFor();
 
   const noteZoom = page.getByRole("button", { name: "Redefinir zoom", exact: true });
+  const notePreview = page.getByRole("heading", { name: "Texto salvo" });
+  await zoomByWheel(page, notePreview, -100, noteZoom, "115%");
+  await zoomByWheel(page, notePreview, 100, noteZoom, "100%");
   await page.getByRole("button", { name: "Aumentar zoom", exact: true }).click();
   assert.equal(await noteZoom.textContent(), "115%");
   assert.equal(await page.locator(".paper > .prose").evaluate(el => getComputedStyle(el).zoom), "1.15");
@@ -85,6 +99,8 @@ try {
   // Markdown /code slash command -> paste box -> highlighted CodeBox with Copy button + inline ``code`` + line breaks + full width
   await page.getByRole("button", { name: "Dividido", exact: true }).click();
   assert.equal(await editor.evaluate(el => getComputedStyle(el).zoom), "1.15");
+  await zoomByWheel(page, editor, -100, noteZoom, "130%");
+  await zoomByWheel(page, editor, 100, noteZoom, "115%");
   await page.getByRole("button", { name: "Diminuir zoom", exact: true }).click();
   assert.equal(await noteZoom.textContent(), "100%");
   await page.getByRole("button", { name: "Aumentar zoom", exact: true }).click();
@@ -630,6 +646,10 @@ try {
   const pdfSvg = page.locator("svg.pdf-annot-svg").first();
   await page.locator("canvas.pdf-page-canvas").first().waitFor();
   await pdfSvg.waitFor();
+  const pdfZoom = page.getByRole("group", { name: "Zoom", exact: true }).locator("span");
+  const pdfScrollArea = page.locator(".pdf-canvas-viewer");
+  await zoomByWheel(page, pdfScrollArea, -100, pdfZoom, "115%");
+  await zoomByWheel(page, pdfScrollArea, 100, pdfZoom, "100%");
   assert.equal(
     await page.getByRole("button", { name: "Apenas leitura", exact: true }).getAttribute("aria-pressed"),
     "true",
@@ -1022,6 +1042,11 @@ try {
   await imported.click();
   const htmlFrame = page.frameLocator("iframe.html-iframe");
   await htmlFrame.getByRole("heading", { name: "Resultados do benchmark" }).waitFor();
+  const htmlPreview = page.locator("iframe.html-iframe");
+  const htmlZoom = page.getByRole("button", { name: "Redefinir zoom", exact: true });
+  await zoomByWheel(page, htmlPreview, -100, htmlZoom, "115%");
+  assert.equal(await htmlPreview.evaluate(el => getComputedStyle(el).zoom), "1.15");
+  await zoomByWheel(page, htmlPreview, 100, htmlZoom, "100%");
 
   const scores = htmlFrame.getByRole("cell");
   await scores.first().waitFor();
@@ -1030,12 +1055,41 @@ try {
   await scripts.uncheck();
   await page.locator("iframe.html-iframe[srcdoc]").waitFor();
   await htmlFrame.getByRole("heading", { name: "Resultados do benchmark" }).waitFor();
+  await zoomByWheel(page, htmlPreview, -100, htmlZoom, "115%");
+  await zoomByWheel(page, htmlPreview, 100, htmlZoom, "100%");
   assert.equal(await scores.count(), 0);
   await scripts.check();
   await scores.first().waitFor();
   await page.getByRole("button", { name: "Dividido", exact: true }).click();
   await page.getByRole("textbox", { name: "Editor HTML" }).fill(htmlSource.replace("88.6", "90.1"));
   await htmlFrame.getByRole("cell", { name: "90.1%" }).waitFor();
+  const htmlEditor = page.getByRole("textbox", { name: "Editor HTML" });
+  await zoomByWheel(page, htmlEditor, -100, htmlZoom, "115%");
+  await zoomByWheel(page, htmlEditor, 100, htmlZoom, "100%");
+
+  const wordSource = path.join(profile, "Word zoom.txt");
+  const wordContent = "Conteúdo de teste do Word";
+  await writeFile(wordSource, wordContent);
+  for (const extension of ["docx", "doc"]) {
+    const wordName = "Word zoom." + extension;
+    const wordPath = path.join(vault, wordName);
+    execFileSync("/usr/bin/textutil", ["-convert", extension, "-output", wordPath, wordSource]);
+    const originalWord = await readFile(wordPath);
+    await page.getByRole("button", { name: "Atualizar cofre", exact: true }).click();
+    await page.locator("nav").getByTitle(wordName, { exact: true }).click();
+    const wordSelector = `iframe.word-iframe[title="${wordName}"]`;
+    const wordFrame = page.locator(wordSelector);
+    const wordText = page.frameLocator(wordSelector).getByText(wordContent, { exact: true });
+    const wordZoom = page.getByRole("button", { name: "Redefinir zoom", exact: true });
+    await wordText.waitFor();
+    await eventually(async () => {
+      assert.equal(await wordFrame.evaluate(frame => frame.contentDocument.readyState), "complete");
+    });
+    await zoomByWheel(page, wordFrame, -100, wordZoom, "115%");
+    assert.equal(await wordFrame.evaluate(el => getComputedStyle(el).zoom), "1.15");
+    await zoomByWheel(page, wordFrame, 100, wordZoom, "100%");
+    assert.deepEqual(await readFile(wordPath), originalWord);
+  }
 
   const reportDir = path.join(profile, "Rodada 01");
   const assets = path.join(reportDir, "assets");

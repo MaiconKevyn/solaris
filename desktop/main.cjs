@@ -15,9 +15,12 @@ const {
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const { execFile } = require("node:child_process");
+const { promisify } = require("node:util");
 const { createHash, randomUUID } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { Vault } = require("./vault.cjs");
+const execFileAsync = promisify(execFile);
 
 app.setName("Solaris");
 if (process.env.SOLARIS_PROFILE)
@@ -45,6 +48,20 @@ const descriptor = () => ({
   storageKey: createHash("sha256").update(vault.root).digest("hex"),
 });
 const send = (command) => win?.webContents.send("solaris:command", command);
+
+// Interactive vault HTML is opaque to the renderer. Send only wheel deltas
+// from the opted-in preview, leaving the iframe sandbox and IPC checks intact.
+const htmlZoomBridge = `<script>
+window.addEventListener("wheel", (event) => {
+  if (!event.metaKey || !event.deltaY || !event.cancelable || event.defaultPrevented) return;
+  event.preventDefault();
+  window.parent.postMessage({
+    type: "solaris:document-wheel-zoom",
+    deltaY: event.deltaY,
+    deltaMode: event.deltaMode,
+  }, "*");
+}, {capture: true, passive: false});
+</script>`;
 
 const MIME_TYPES = {
   ".pdf": "application/pdf",
@@ -190,6 +207,27 @@ function registerIPC() {
     if (stat.size > 80 * 1024 * 1024)
       throw new Error(t("PDF grande demais para abrir no editor (> 80 MB)."));
     return new Uint8Array(await fs.readFile(file));
+  });
+  handle("readWordPreview", async (name) => {
+    if (typeof name !== "string" || !/\.docx?$/i.test(name)) {
+      throw new Error(t("Não foi possível visualizar o documento do Word."));
+    }
+    const file = await vault.resolve(name);
+    const stat = await fs.stat(file);
+    if (!stat.isFile() || stat.size > 40 * 1024 * 1024) {
+      throw new Error(t("Não foi possível visualizar o documento do Word."));
+    }
+    try {
+      const { stdout } = await execFileAsync(
+        "/usr/bin/textutil",
+        ["-convert", "html", "-stdout", "-noload", "-nostore", "-strip", "--", file],
+        { timeout: 15000, maxBuffer: 12 * 1024 * 1024 },
+      );
+      if (stdout.includes("<html")) return stdout;
+    } catch {
+      // A malformed document or failed conversion has no preview.
+    }
+    throw new Error(t("Não foi possível visualizar o documento do Word."));
   });
   handle("readAnnotations", (name) => vault.readAnnotations(name));
   handle("saveAnnotations", (name, data) => vault.saveAnnotations(name, data));
@@ -504,6 +542,13 @@ else
                 "media-src data: blob: solaris://vault", "base-uri solaris://vault",
                 "form-action 'none'", "frame-ancestors solaris://app",
               ].join("; "));
+              if (url.searchParams.get("documentZoom") === "1") {
+                const html = await upstream.text();
+                const doctype = /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype\s+[^>]*>/i.exec(html);
+                const index = doctype?.[0].length || 0;
+                headers.delete("Content-Length");
+                return new Response(html.slice(0, index) + htmlZoomBridge + html.slice(index), { headers });
+              }
             }
             if (mime.startsWith("font/")) headers.set("Access-Control-Allow-Origin", "*");
             return new Response(upstream.body, {

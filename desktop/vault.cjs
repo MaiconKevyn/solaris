@@ -9,6 +9,7 @@ const isDrawing = (name) => /\.excalidraw$/i.test(name);
 const isBoard = (name) => /\.(sboard|canvas)$/i.test(name);
 const isHtml = (name) => /\.html?$/i.test(name);
 const isPdf = (name) => /\.pdf$/i.test(name);
+const isWord = (name) => /\.docx?$/i.test(name);
 const isEditable = (name) =>
   isNote(name) || isDrawing(name) || isBoard(name) || isHtml(name);
 
@@ -72,6 +73,7 @@ function classify(name) {
   if (isBoard(name)) return "board";
   if (isHtml(name)) return "html";
   if (isPdf(name)) return "pdf";
+  if (isWord(name)) return "word";
   return "attachment";
 }
 

@@ -1,5 +1,5 @@
 import { t } from "../desktop/i18n.mjs";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Code2,
   Columns2,
@@ -9,6 +9,17 @@ import {
 } from "lucide-react";
 import { vaultFileUrl } from "./Board";
 import { getViewState, patchViewState } from "./viewState";
+import ZoomControls, { clampDocumentZoom } from "./ZoomControls";
+import { documentWheelStep, listenForDocumentZoom, useDocumentWheelZoom } from "./documentWheelZoom";
+
+function useViewerZoom(vaultName, file) {
+  const [zoom, setZoom] = useState(() => clampDocumentZoom(getViewState(vaultName, file)?.documentZoom));
+  useEffect(() => {
+    patchViewState(vaultName, file, { documentZoom: zoom });
+  }, [vaultName, file, zoom]);
+  const step = useCallback((delta) => setZoom((current) => clampDocumentZoom(current + delta)), []);
+  return { zoom, step, reset: () => setZoom(1) };
+}
 
 export function PdfViewer({ vault, file, boards, onPinToBoard }) {
   const [targetBoard, setTargetBoard] = useState(boards[0]?.name || "");
@@ -94,8 +105,24 @@ export function HtmlViewer({
   const interactive = preview === null;
   const [targetBoard, setTargetBoard] = useState(boards[0]?.name || "");
   const codeRef = useRef(null);
+  const workspaceRef = useRef(null);
   const iframeRef = useRef(null);
   const iframeCleanupRef = useRef(null);
+  const { zoom, step, reset } = useViewerZoom(vaultName, file);
+  useDocumentWheelZoom(workspaceRef, step);
+
+  useEffect(() => {
+    if (!interactive || viewMode === "code") return;
+    const onMessage = (event) => {
+      if (!iframeRef.current || event.source !== iframeRef.current.contentWindow ||
+          event.data?.type !== "solaris:document-wheel-zoom") return;
+      // Wheel pixels reported by a frame are in its zoomed coordinate system.
+      const delta = documentWheelStep(event.data.deltaY, event.data.deltaMode, Number(iframeRef.current.style.zoom) || 1);
+      if (delta) step(delta);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [interactive, viewMode, step]);
 
   useEffect(() => {
     const s = getViewState(vaultName, file);
@@ -142,7 +169,11 @@ export function HtmlViewer({
         });
       };
       win.addEventListener("scroll", onScroll, { passive: true });
-      iframeCleanupRef.current = () => win.removeEventListener("scroll", onScroll);
+      const stopZoom = listenForDocumentZoom(win, step, iframeRef.current);
+      iframeCleanupRef.current = () => {
+        win.removeEventListener("scroll", onScroll);
+        stopZoom();
+      };
     } catch {
       // ignore sandbox access restrictions
     }
@@ -170,6 +201,7 @@ export function HtmlViewer({
         </div>
 
         <div className="doc-subbar-group">
+          <ZoomControls zoom={zoom} onStep={step} onReset={reset} />
           <span className="badge-pill">
             <ShieldCheck size={13} />{" "}{t("Sandbox Offline")}
           </span>
@@ -215,11 +247,12 @@ export function HtmlViewer({
         </div>
       </div>
 
-      <div className={"html-workspace mode-" + viewMode}>
+      <div ref={workspaceRef} className={"html-workspace mode-" + viewMode}>
         {(viewMode === "code" || viewMode === "split") && (
           <textarea
             ref={codeRef}
             className="html-code-editor"
+            style={{ zoom }}
             aria-label={t("Editor HTML")}
             readOnly={busy}
             spellCheck={false}
@@ -239,14 +272,70 @@ export function HtmlViewer({
               ref={iframeRef}
               title={file}
               className="html-iframe"
+              style={{ zoom }}
               sandbox={interactive ? "allow-scripts" : "allow-same-origin"}
-              src={interactive ? url + "?revision=" + encodeURIComponent(revision || "") : undefined}
+              src={interactive ? url + "?documentZoom=1&revision=" + encodeURIComponent(revision || "") : undefined}
               srcDoc={interactive ? undefined : preview}
               onLoad={handleIframeLoad}
             />
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+export function WordViewer({ vault, vaultName, file }) {
+  const [preview, setPreview] = useState(null);
+  const [error, setError] = useState("");
+  const iframe = useRef(null);
+  const stopZoom = useRef(null);
+  const { zoom, step, reset } = useViewerZoom(vaultName, file);
+
+  useEffect(() => {
+    let active = true;
+    window.solaris.readWordPreview(vault, file).then((html) => {
+      if (!active) return;
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const policy = doc.createElement("meta");
+      policy.httpEquiv = "Content-Security-Policy";
+      policy.content = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+      doc.head.prepend(policy);
+      doc.querySelectorAll("a[href]").forEach((link) => link.removeAttribute("href"));
+      setPreview("<!doctype html>" + doc.documentElement.outerHTML);
+    }).catch(() => {
+      if (active) setError(t("Não foi possível visualizar o documento do Word."));
+    });
+    return () => {
+      active = false;
+      stopZoom.current?.();
+    };
+  }, [vault, file]);
+
+  return (
+    <div className="doc-viewer">
+      <div className="doc-subbar">
+        <span className="badge-pill">{t("Prévia do Word")}</span>
+        <ZoomControls zoom={zoom} onStep={step} onReset={reset} />
+      </div>
+      {error && <p className="hint" role="alert">{error}</p>}
+      {!error && !preview && <p className="hint">{t("Abrindo documento do Word…")}</p>}
+      {preview && (
+        <div className="html-preview-pane">
+          <iframe
+            ref={iframe}
+            title={file}
+            className="html-iframe word-iframe"
+            sandbox="allow-same-origin"
+            srcDoc={preview}
+            style={{ zoom }}
+            onLoad={() => {
+              stopZoom.current?.();
+              stopZoom.current = listenForDocumentZoom(iframe.current.contentWindow, step, iframe.current);
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

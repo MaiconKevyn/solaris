@@ -4,6 +4,7 @@ import React, { memo, useCallback, useEffect, useLayoutEffect, useRef, useState 
 import * as pdfjsLib from "pdfjs-dist";
 import { flushViewState, getViewState, patchViewState } from "./viewState";
 import ZoomControls from "./ZoomControls";
+import { useDocumentWheelZoom } from "./documentWheelZoom";
 import { highlighterOpacity } from "./pdfHighlighter";
 import {
   getCachedPageBitmap,
@@ -851,6 +852,8 @@ export default function PdfAnnotator({
       return next;
     });
   };
+
+  useDocumentWheelZoom(scrollRef, adjustZoom);
 
   const handleScroll = () => {
     const scroller = scrollRef.current;
