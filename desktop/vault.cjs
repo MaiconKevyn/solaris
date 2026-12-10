@@ -666,6 +666,29 @@ class Vault {
     }
   }
 
+  async readPdfForMarkup(name) {
+    if (!isPdf(name)) throw new Error(t("Arquivo PDF inválido."));
+    const file = await this.resolve(name);
+    const stat = await fs.stat(file);
+    if (!stat.isFile()) throw new Error(t("Arquivo PDF inválido."));
+    if (stat.size > 80 * 1024 * 1024)
+      throw new Error(t("PDF grande demais para abrir no editor (> 80 MB)."));
+    const bytes = await fs.readFile(file);
+    return { bytes: new Uint8Array(bytes), revision: revision(bytes) };
+  }
+
+  savePdfOriginal(name, bytes, base) {
+    if (!isPdf(name) || !(bytes instanceof Uint8Array) ||
+        !/^[a-f0-9]{64}$/.test(base) || Buffer.from(bytes.subarray(0, 5)).toString() !== "%PDF-") {
+      throw new Error(t("Arquivo PDF inválido."));
+    }
+    if (bytes.byteLength > 80 * 1024 * 1024)
+      throw new Error(t("PDF grande demais para abrir no editor (> 80 MB)."));
+    const write = this.queue.then(() => this.writeWithRevision(name, bytes, base));
+    this.queue = write.catch(() => {});
+    return write;
+  }
+
   save(name, content, base) {
     const write = this.queue.then(() => this.write(name, content, base));
     this.queue = write.catch(() => {});
@@ -675,6 +698,10 @@ class Vault {
   async write(name, content, base) {
     if (typeof content !== "string" || (!isEditable(name) && await this.fileKind(name) !== "html"))
       throw new Error(t("Arquivo inválido."));
+    return this.writeWithRevision(name, content, base);
+  }
+
+  async writeWithRevision(name, content, base) {
     const target = await this.resolve(name, true);
     const staged = path.join(path.dirname(target), ".solaris-" + randomUUID());
     try {
@@ -687,7 +714,10 @@ class Vault {
         flag: "wx",
         mode: stat?.mode ?? 0o600,
       });
-      const current = stat ? await fs.readFile(target) : null;
+      const current = stat ? await fs.readFile(await this.resolve(name)).catch((error) => {
+        if (error.code !== "ENOENT") throw error;
+        return null;
+      }) : null;
       if (!current || revision(current) !== base) {
         const { dir, name: stem, ext } = path.parse(name);
         const copy = path.join(

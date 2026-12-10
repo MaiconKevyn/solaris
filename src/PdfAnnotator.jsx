@@ -4,11 +4,14 @@ import React, { memo, useCallback, useEffect, useLayoutEffect, useRef, useState 
 import * as pdfjsLib from "pdfjs-dist";
 import { flushViewState, getViewState, patchViewState } from "./viewState";
 import ZoomControls from "./ZoomControls";
+import { createPdfAutosave } from "./pdfAutosave";
+import { pointsToSmoothPath } from "./pdfAnnotations";
 import { useDocumentWheelZoom } from "./documentWheelZoom";
 import { highlighterOpacity } from "./pdfHighlighter";
 import {
   getCachedPageBitmap,
   getCachedPdf,
+  invalidatePdfCache,
   setCachedPageBitmap,
   setCachedPdf,
   updateCachedPdfAnnotations,
@@ -56,23 +59,6 @@ const HIGHLIGHT_COLORS = [
 
 const PEN_SIZES = [2.2, 4, 6.5];
 const HIGHLIGHT_SIZES = [14, 22, 30];
-
-function pointsToSmoothPath(pts) {
-  if (!pts || pts.length === 0) return "";
-  if (pts.length === 1) {
-    const [x, y] = pts[0];
-    return `M ${x.toFixed(1)} ${y.toFixed(1)} L ${(x + 0.1).toFixed(1)} ${(y + 0.1).toFixed(1)}`;
-  }
-  let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
-  for (let i = 1; i < pts.length - 1; i++) {
-    const midX = (pts[i][0] + pts[i + 1][0]) / 2;
-    const midY = (pts[i][1] + pts[i + 1][1]) / 2;
-    d += ` Q ${pts[i][0].toFixed(1)} ${pts[i][1].toFixed(1)}, ${midX.toFixed(1)} ${midY.toFixed(1)}`;
-  }
-  const last = pts[pts.length - 1];
-  d += ` L ${last[0].toFixed(1)} ${last[1].toFixed(1)}`;
-  return d;
-}
 
 function pointNearStroke(px, py, item, threshold) {
   if (item.kind === "rect") {
@@ -452,7 +438,7 @@ export default function PdfAnnotator({
   vault,
   vaultName,
   file,
-  editMode,
+  editMode: editRequested,
   boards,
   onPinToBoard,
   onExportAnnotated,
@@ -503,6 +489,8 @@ export default function PdfAnnotator({
   );
 
   const [pagesData, setPagesData] = useState(cachedPdfInitial?.annotations || {});
+  const [writable, setWritable] = useState(Boolean(cachedPdfInitial?.autosave));
+  const editMode = editRequested && writable;
   const [undoStack, setUndoStack] = useState([]);
   const [redoStack, setRedoStack] = useState([]);
   const [saveState, setSaveState] = useState("Salvo");
@@ -513,7 +501,7 @@ export default function PdfAnnotator({
   const restoredRef = useRef(false);
   const pendingZoomRatioRef = useRef(null);
   const canvasesRef = useRef(new Map());
-  const saveTimerRef = useRef(null);
+  const autosaveRef = useRef(null);
   const latestPagesRef = useRef({});
   latestPagesRef.current = pagesData;
   const viewSnapshotRef = useRef({
@@ -558,39 +546,33 @@ export default function PdfAnnotator({
     [vaultName, file],
   );
 
-  const persistNow = useCallback(
-    (dataToSave) => {
-      clearTimeout(saveTimerRef.current);
-      updateCachedPdfAnnotations(vault, file, dataToSave);
-      return window.solaris
-        .saveAnnotations(vault, file, { pages: dataToSave })
-        .then(() => setSaveState("Anotações salvas"))
-        .catch((e) => setSaveState(t("Erro ao salvar: ") + e.message));
-    },
-    [vault, file],
-  );
-
   const scheduleSave = useCallback(
     (nextPages) => {
       updateCachedPdfAnnotations(vault, file, nextPages);
-      setSaveState("Salvando anotações…");
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(() => {
-        persistNow(nextPages);
-      }, 320);
+      autosaveRef.current?.schedule(nextPages);
     },
-    [vault, file, persistNow],
+    [vault, file],
   );
 
   // Load PDF bytes + saved annotations + exact page metrics (instant on LRU cache hit)
   useEffect(() => {
     let active = true;
+    let autosave = null;
+    let unsubscribe;
+    function watchSave(job) {
+      autosave = job;
+      autosaveRef.current = job;
+      setWritable(Boolean(job));
+      if (job) unsubscribe = job.subscribe(setSaveState);
+      else setSaveState("Este PDF não permite salvar anotações no original.");
+    }
     restoredRef.current = false;
     savedViewRef.current = getViewState(vaultName, file);
     canvasesRef.current.clear();
 
     const cached = getCachedPdf(vault, file);
     if (cached) {
+      watchSave(cached.autosave);
       const savedPage = Math.max(
         1,
         Math.min(cached.doc.numPages, Number(savedViewRef.current?.page) || 1),
@@ -610,14 +592,20 @@ export default function PdfAnnotator({
       setRedoStack([]);
 
       (async () => {
-        const [bytes, saved] = await Promise.all([
-          window.solaris.readPdfBytes(vault, file),
-          window.solaris.readAnnotations(vault, file),
+        const [{ bytes, revision }, markup] = await Promise.all([
+          window.solaris.readPdfForMarkup(vault, file),
+          import("./pdfAnnotationFile"),
         ]);
         if (!active) return;
-        const annPages = saved?.pages || {};
+        const data = await markup.readPdfAnnotationFile(bytes).catch(() => ({
+          baseBytes: bytes, pages: null, writable: false,
+        }));
+        if (!active) return;
+        const legacy = data.pages === null ? await window.solaris.readAnnotations(vault, file) : null;
+        if (!active) return;
+        const annPages = data.pages ?? legacy?.pages ?? {};
         setPagesData(annPages);
-        const loadingTask = pdfjsLib.getDocument({ data: bytes });
+        const loadingTask = pdfjsLib.getDocument({ data: data.baseBytes.slice() });
         const loadedDoc = await loadingTask.promise;
         if (!active) {
           await Promise.resolve(loadingTask?.destroy?.()).catch(() => {});
@@ -626,18 +614,26 @@ export default function PdfAnnotator({
         const metrics = await Promise.all(
           Array.from({ length: loadedDoc.numPages }, (_, idx) =>
             loadedDoc.getPage(idx + 1).then((p) => {
-              const vp = p.getViewport({ scale: 1 });
-              return { width: vp.width, height: vp.height };
+              return markup.pdfAnnotationMetrics(p.getViewport({ scale: 1 }));
             }),
           ),
         );
         if (!active) return;
+        const job = data.writable ? createPdfAutosave(file, revision, async (target, base, pages) => {
+          const annotated = await markup.writePdfAnnotationFile(data.baseBytes, metrics, pages);
+          return window.solaris.savePdfOriginal(vault, target, annotated, base);
+        }) : null;
+        watchSave(job);
         setCachedPdf(vault, file, {
           doc: loadedDoc,
           loadingTask,
           metrics,
           annotations: annPages,
+          autosave: job,
         });
+        if (job && data.pages === null && Object.values(annPages).some((items) => items?.length)) {
+          job.schedule(annPages);
+        }
         const savedPage = Math.max(
           1,
           Math.min(loadedDoc.numPages, Number(savedViewRef.current?.page) || 1),
@@ -660,14 +656,9 @@ export default function PdfAnnotator({
       if (scrollRafRef.current) cancelAnimationFrame(scrollRafRef.current);
       saveCurrentView();
       flushViewState();
-      if (saveTimerRef.current) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-        updateCachedPdfAnnotations(vault, file, latestPagesRef.current);
-        window.solaris
-          .saveAnnotations(vault, file, { pages: latestPagesRef.current })
-          .catch(() => {});
-      }
+      unsubscribe?.();
+      if (autosave?.conflict) invalidatePdfCache(vault, file);
+      autosave?.flush().catch(() => {});
       // NOTE: Do NOT destroy pdfDoc here — it stays hot in pdfCache (LRU) for instant tab switches!
     };
   }, [vault, vaultName, file]);
@@ -1147,10 +1138,16 @@ export default function PdfAnnotator({
             inLabel={t("Aumentar zoom do PDF")}
           />
 
-          {totalAnnotations > 0 && (
-            <span className="badge-pill">
-              {totalAnnotations}{" "}
-              {totalAnnotations === 1 ? t("anotação") : t("anotações")} · {t(saveState)}
+          {(totalAnnotations > 0 || saveState !== "Salvo") && (
+            <span className="badge-pill" role="status">
+              {totalAnnotations > 0 && (
+                <>{totalAnnotations} {totalAnnotations === 1 ? t("anotação") : t("anotações")} · </>
+              )}
+              {saveState.conflict
+                ? t("O PDF mudou no disco. Anotações salvas em {0}.", saveState.conflict)
+                : saveState.error
+                  ? t("Erro ao salvar: ") + saveState.error
+                  : t(saveState)}
             </span>
           )}
         </div>

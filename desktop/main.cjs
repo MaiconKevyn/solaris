@@ -200,14 +200,8 @@ function registerIPC() {
   handle("listSnippets", () => vault.listSnippets());
   handle("saveSnippet", (name, css) => vault.saveSnippet(name, css));
   handle("deleteSnippet", (name) => vault.deleteSnippet(name));
-  handle("readPdfBytes", async (name) => {
-    const file = await vault.resolve(name);
-    const stat = await fs.stat(file);
-    if (!stat.isFile()) throw new Error(t("Arquivo PDF inválido."));
-    if (stat.size > 80 * 1024 * 1024)
-      throw new Error(t("PDF grande demais para abrir no editor (> 80 MB)."));
-    return new Uint8Array(await fs.readFile(file));
-  });
+  handle("readPdfForMarkup", (name) => vault.readPdfForMarkup(name));
+  handle("savePdfOriginal", (name, bytes, base) => vault.savePdfOriginal(name, bytes, base));
   handle("readWordPreview", async (name) => {
     if (typeof name !== "string" || !/\.docx?$/i.test(name)) {
       throw new Error(t("Não foi possível visualizar o documento do Word."));

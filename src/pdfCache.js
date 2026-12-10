@@ -56,6 +56,7 @@ export function setCachedPdf(vaultId, filePath, data) {
     loadingTask: data.loadingTask,
     metrics: data.metrics,
     annotations: data.annotations || {},
+    autosave: data.autosave,
     bitmaps: existing?.doc === data.doc ? existing.bitmaps : new Map(),
   };
   touch(key, entry);

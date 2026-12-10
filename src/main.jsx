@@ -62,6 +62,7 @@ import { freePosition } from "./boardLayout.mjs";
 import Board, { parseBoard } from "./Board";
 import { HtmlViewer, WordViewer } from "./DocumentViewers";
 import { useDocumentWheelZoom } from "./documentWheelZoom";
+import { flushPdfAutosaves } from "./pdfAutosave";
 import AppearanceStudio, { defaultAppearance } from "./AppearanceStudio";
 import ContextMenu from "./ContextMenu";
 import CommandPalette from "./CommandPalette";
@@ -330,6 +331,7 @@ function App() {
     setBusy(true);
     try {
       await draft.flush();
+      await flushPdfAutosaves();
       await action();
     } catch (error) {
       notify(error.message);
