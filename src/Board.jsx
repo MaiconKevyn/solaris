@@ -1,3 +1,6 @@
+import AnnotationToolbar, { useAnnotationTools } from "./AnnotationToolbar";
+import { annotationExtent, validAnnotation } from "./annotationGeometry";
+import AnnotationLayer from "./AnnotationLayer";
 import { t } from "../desktop/i18n.mjs";
 import ZoomControls, { clampDocumentZoom } from "./ZoomControls";
 import React, {
@@ -128,6 +131,7 @@ function normalizeNode(raw, index) {
     id: raw.id || "node-" + index + "-" + Math.random().toString(36).slice(2, 7),
     type,
     titleStyle: normalizeTitleStyle(raw.titleStyle),
+    ...(Array.isArray(raw.annotations) && { annotations: raw.annotations.filter(validAnnotation) }),
     customTitle,
     title: typeof raw.title === "string" && (raw.title || customTitle) ? raw.title : fallbackTitle,
     x: Number.isFinite(raw.x) ? raw.x : 40 + (index % 3) * 340,
@@ -295,6 +299,8 @@ export function parseBoard(rawContent) {
       type: "solaris-board",
       title: parsed.title || t("Quadro"),
       layout: validLayout,
+      ...(Array.isArray(parsed.annotations) && { annotations: parsed.annotations.filter(validAnnotation) }),
+      ...(Array.isArray(parsed.gridAnnotations) && { gridAnnotations: parsed.gridAnnotations.filter(validAnnotation) }),
       ...(pageCount ? { pageCount } : {}),
       background: {
         pattern: BG_PATTERNS.some((p) => p.id === rawBg.pattern)
@@ -392,6 +398,8 @@ export default function Board({
   const [connectMode, setConnectMode] = useState(false);
   const [connectFrom, setConnectFrom] = useState(null);
   const [pointerTool, setPointerTool] = useState("select"); // "select" | "pan"
+  const annotationTools = useAnnotationTools();
+  const annotating = pointerTool === "annotate";
   const [snapToGrid, setSnapToGrid] = useState(false);
   const [marquee, setMarquee] = useState(null); // { x1, y1, x2, y2 }
   const [undoStack, setUndoStack] = useState([]);
@@ -683,7 +691,7 @@ export default function Board({
         setSelectedIds(new Set());
         setConnectMode(false);
         setConnectFrom(null);
-        setPointerTool((prev) => (prev === "laser" ? "select" : prev));
+        setPointerTool("select");
       } else if (e.key.toLowerCase() === "v" && !e.metaKey && !e.ctrlKey) {
         setPointerTool("select");
       } else if (e.key.toLowerCase() === "h" && !e.metaKey && !e.ctrlKey) {
@@ -1382,9 +1390,10 @@ export default function Board({
   const isSpatial = board.layout === "canvas" || isPages;
 
   const canvasBounds = useMemo(() => {
+    const contents = [...board.nodes, annotationExtent(board.annotations)];
     if (isPages) {
       const count = computePageCount(
-        board.nodes,
+        contents,
         Math.max(renderedPages, board.pageCount || 2),
       );
       return {
@@ -1393,9 +1402,9 @@ export default function Board({
         pageCount: count,
       };
     }
-    const bounds = computeInfiniteCanvasBounds(board.nodes, canvasExtent, { zoom });
+    const bounds = computeInfiniteCanvasBounds(contents, canvasExtent, { zoom });
     return { ...bounds, pageCount: 0 };
-  }, [board.nodes, board.pageCount, isPages, renderedPages, canvasExtent, zoom]);
+  }, [board.nodes, board.annotations, board.pageCount, isPages, renderedPages, canvasExtent, zoom]);
 
   const switchLayout = (nextLayout) => {
     if (nextLayout === board.layout) return;
@@ -1575,6 +1584,12 @@ export default function Board({
     ? board.nodes.find((n) => n.id === expandedExcalidrawId)
     : null;
 
+  const annotationKey = isSpatial ? "annotations" : "gridAnnotations";
+  const boardInk = board[annotationKey] || [];
+  const worldLayer = (annotating || boardInk.length > 0) && <AnnotationLayer className="board-world-ink"
+    settings={annotationTools.settings} items={boardInk} editing={annotating && !spaceDown}
+    onChange={(items, history) => commit(prev => ({ ...prev, [annotationKey]: items }), history)} />;
+
   return (
     <div className="board-root">
       <div className="board-subbar">
@@ -1606,41 +1621,34 @@ export default function Board({
         </div>
 
         <div className="board-controls">
-          {isSpatial ? (
-            <div className="segment" role="group" aria-label={t("Ferramenta do cursor")}>
-              <button
-                type="button"
-                aria-pressed={pointerTool === "select"}
-                title={t("Selecionar área e mover boxes (V)")}
-                onClick={() => setPointerTool("select")}
-              >
-                <MousePointer2 size={13} />
-                {t("Selecionar")}
-              </button>
-              <button
-                type="button"
-                aria-pressed={pointerTool === "pan"}
-                title={t("Arrastar tela / Pan (H, segure Espaço ou arraste com botão direito)")}
-                onClick={() => setPointerTool("pan")}
-              >
-                <Hand size={13} />
-                {t("Mão")}
-              </button>
-              <button
-                type="button"
-                className={"laser-tool-btn" + (pointerTool === "laser" ? " active" : "")}
-                aria-pressed={pointerTool === "laser"}
-                title={t("Laser pointer temporário sobre todo o board (L)")}
-                onClick={() => setPointerTool((prev) => (prev === "laser" ? "select" : "laser"))}
-              >
-                <LaserToolIcon size={13} />
-                {t("Laser")}
-              </button>
-            </div>
-          ) : (
+          <button type="button" className="chip-btn" aria-pressed={annotating} onClick={() => {
+            setConnectMode(false);
+            setEditingId(null);
+            setPointerTool(annotating ? "select" : "annotate");
+          }}><PenTool size={14} />{t("Anotar")}</button>
+          <div className="segment" role="group" aria-label={t("Ferramenta do cursor")}>
             <button
               type="button"
-              className={"chip-btn laser-tool-btn" + (pointerTool === "laser" ? " active" : "")}
+              aria-pressed={pointerTool === "select"}
+              title={t("Selecionar área e mover boxes (V)")}
+              onClick={() => setPointerTool("select")}
+            >
+              <MousePointer2 size={13} />
+              {t("Selecionar")}
+            </button>
+            <button
+              type="button"
+              disabled={!isSpatial}
+              aria-pressed={pointerTool === "pan"}
+              title={t("Arrastar tela / Pan (H, segure Espaço ou arraste com botão direito)")}
+              onClick={() => setPointerTool("pan")}
+            >
+              <Hand size={13} />
+              {t("Mão")}
+            </button>
+            <button
+              type="button"
+              className={"laser-tool-btn" + (pointerTool === "laser" ? " active" : "")}
               aria-pressed={pointerTool === "laser"}
               title={t("Laser pointer temporário sobre todo o board (L)")}
               onClick={() => setPointerTool((prev) => (prev === "laser" ? "select" : "laser"))}
@@ -1648,19 +1656,17 @@ export default function Board({
               <LaserToolIcon size={13} />
               {t("Laser")}
             </button>
-          )}
-
-          {isPages && (
-            <button
-              type="button"
-              className="chip-btn"
-              title={t("Adicionar nova página abaixo")}
-              onClick={addPage}
-            >
-              <Plus size={13} />
-              {t("Nova página")}
-            </button>
-          )}
+          </div>
+          <button
+            type="button"
+            className="chip-btn"
+            title={t("Adicionar nova página abaixo")}
+            disabled={!isPages}
+            onClick={addPage}
+          >
+            <Plus size={13} />
+            {t("Nova página")}
+          </button>
 
           <div className="zoom-group">
             <button
@@ -1835,45 +1841,41 @@ export default function Board({
             )}
           </div>
 
-          {isSpatial && (
-            <>
-              <button
-                type="button"
-                className={"chip-btn" + (connectMode ? " active" : "")}
-                onClick={() => {
-                  setConnectMode((v) => !v);
-                  setConnectFrom(null);
-                }}
-              >
-                <Link2 size={14} />
-                {connectMode
-                  ? connectFrom
-                    ? t("Clique no box de destino…")
-                    : t("Clique no box de origem…")
-                  : t("Conectar boxes")}
-              </button>
-              <button
-                type="button"
-                className={"chip-btn" + (snapToGrid ? " active" : "")}
-                aria-pressed={snapToGrid}
-                title={t("Alinhar automaticamente à grade (20px) ao mover boxes")}
-                onClick={() => setSnapToGrid((v) => !v)}
-              >
-                <Magnet size={13} />
-                {t("Grade")}
-              </button>
-              {needsSeparation && (
-                <button type="button" className="chip-btn" onClick={() =>
-                  commit((prev) => ({
-                    ...prev,
-                    nodes: separateBoxes(prev.nodes, isPages ? PAGE_WIDTH : canvasWidth()),
-                  }))
-                }>
-                  {t("Separar blocos")}
-                </button>
-              )}
-            </>
-          )}
+          <button
+            type="button"
+            disabled={!isSpatial}
+            aria-pressed={connectMode}
+            title={connectMode ? t(connectFrom ? "Clique no box de destino…" : "Clique no box de origem…") : t("Conectar boxes")}
+            className={"chip-btn" + (connectMode ? " active" : "")}
+            onClick={() => {
+              setPointerTool("select");
+              setConnectMode((v) => !v);
+              setConnectFrom(null);
+            }}
+          >
+            <Link2 size={14} />
+            {t("Conectar boxes")}
+          </button>
+          <button
+            type="button"
+            disabled={!isSpatial}
+            className={"chip-btn" + (snapToGrid ? " active" : "")}
+            aria-pressed={snapToGrid}
+            title={t("Alinhar automaticamente à grade (20px) ao mover boxes")}
+            onClick={() => setSnapToGrid((v) => !v)}
+          >
+            <Magnet size={13} />
+            {t("Grade")}
+          </button>
+          <button type="button" className="chip-btn" style={{ visibility: isSpatial && needsSeparation ? "visible" : "hidden" }} onClick={() =>
+            commit((prev) => ({
+              ...prev,
+              nodes: separateBoxes(prev.nodes, isPages ? PAGE_WIDTH : canvasWidth()),
+            }))
+          }>
+            {t("Separar blocos")}
+          </button>
+
           <ZoomControls
             zoom={zoom}
             onStep={stepZoom}
@@ -1898,6 +1900,8 @@ export default function Board({
         </div>
       </div>
 
+      {annotating && <AnnotationToolbar label="Ferramentas de anotação do quadro" controls={annotationTools}
+        undo={undoStack.length ? handleUndo : null} redo={redoStack.length ? handleRedo : null} />}
       <div className="board-body">
         <div
           ref={viewportRef}
@@ -1987,7 +1991,7 @@ export default function Board({
           });
         }}
       >
-        {board.layout === "grid" && board.nodes.length === 0 ? (
+        {board.layout === "grid" && board.nodes.length === 0 && !annotating && !boardInk.length ? (
           <div className="board-empty">
             <h2>{t("Quadro vazio")}</h2>
             <p>
@@ -2027,6 +2031,7 @@ export default function Board({
                 : undefined
             }
           >
+            {worldLayer}
             {board.nodes.map((node) => renderBox(node, true))}
           </div>
         ) : (
@@ -2113,7 +2118,8 @@ export default function Board({
                     );
                   })}
                 </svg>
-                {board.nodes.length === 0 && (
+                {worldLayer}
+                {board.nodes.length === 0 && !annotating && !boardInk.length && (
                   <div className={"board-empty board-empty-floating" + (isPages ? " in-pages" : "")}>
                     <h2>{isPages ? t("Quadro paginado") : t("Quadro infinito")}</h2>
                     <p>
@@ -2492,6 +2498,9 @@ export default function Board({
         </header>
 
         <div className="board-box-body">
+          {(annotating || node.annotations?.length > 0) && <AnnotationLayer className="board-box-ink"
+            settings={annotationTools.settings} items={node.annotations} editing={annotating && !spaceDown}
+            onChange={(items, history = true) => updateNode(node.id, { annotations: items }, history)} />}
           {node.type === "excalidraw" && (
             <div className="box-excalidraw-stage"
               onDoubleClick={node.file ? () => navigate(node.file) : undefined}>

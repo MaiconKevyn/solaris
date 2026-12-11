@@ -1,13 +1,13 @@
 import { useLanguage } from "./useLanguage";
 import { t } from "../desktop/i18n.mjs";
-import React, { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
 import { flushViewState, getViewState, patchViewState } from "./viewState";
 import ZoomControls from "./ZoomControls";
 import { createPdfAutosave } from "./pdfAutosave";
-import { pointsToSmoothPath } from "./pdfAnnotations";
 import { useDocumentWheelZoom } from "./documentWheelZoom";
-import { highlighterOpacity } from "./pdfHighlighter";
+import AnnotationToolbar, { useAnnotationTools } from "./AnnotationToolbar";
+import AnnotationLayer from "./AnnotationLayer";
 import {
   getCachedPageBitmap,
   getCachedPdf,
@@ -16,77 +16,9 @@ import {
   setCachedPdf,
   updateCachedPdfAnnotations,
 } from "./pdfCache";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  Eraser,
-  Highlighter,
-  LayoutGrid,
-  Minus,
-  PenTool,
-  Redo2,
-  Square,
-  Trash2,
-  Type,
-  Undo2,
-  X,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, LayoutGrid } from "lucide-react";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = "solaris://app/pdf.worker.min.mjs";
-
-const PEN_COLORS = [
-  { label: "Preto", value: "#1c1d1a" },
-  { label: "Azul", value: "#1d4ed8" },
-  { label: "Vermelho", value: "#dc2626" },
-  { label: "Verde", value: "#15803d" },
-  { label: "Terracota", value: "#b25b32" },
-];
-
-const HIGHLIGHT_COLORS = [
-  { label: "Amarelo", value: "#facc15" },
-  { label: "Verde", value: "#4ade80" },
-  { label: "Rosa", value: "#f472b6" },
-  { label: "Azul", value: "#38bdf8" },
-  { label: "Laranja", value: "#fb923c" },
-  { label: "Vermelho puro", value: "#ff0000" },
-  { label: "Bordô", value: "#881337" },
-  { label: "Turquesa", value: "#2dd4bf" },
-  { label: "Roxo", value: "#a78bfa" },
-  { label: "Azul Marinho", value: "#1e3a8a" },
-  { label: "Cinza claro", value: "#d3d3d3" },
-];
-
-const PEN_SIZES = [2.2, 4, 6.5];
-const HIGHLIGHT_SIZES = [14, 22, 30];
-
-function pointNearStroke(px, py, item, threshold) {
-  if (item.kind === "rect") {
-    const x1 = Math.min(item.x, item.x + item.w);
-    const x2 = Math.max(item.x, item.x + item.w);
-    const y1 = Math.min(item.y, item.y + item.h);
-    const y2 = Math.max(item.y, item.y + item.h);
-    const pad = threshold;
-    const onVert =
-      (Math.abs(px - x1) <= pad || Math.abs(px - x2) <= pad) &&
-      py >= y1 - pad &&
-      py <= y2 + pad;
-    const onHoriz =
-      (Math.abs(py - y1) <= pad || Math.abs(py - y2) <= pad) &&
-      px >= x1 - pad &&
-      px <= x2 + pad;
-    return onVert || onHoriz;
-  }
-  if (!Array.isArray(item.points)) return false;
-  const tol = Math.max(threshold, (item.width || 4) * 0.75);
-  const tolSq = tol * tol;
-  for (const [x, y] of item.points) {
-    const dx = px - x;
-    const dy = py - y;
-    if (dx * dx + dy * dy <= tolSq) return true;
-  }
-  return false;
-}
 
 const PdfPage = memo(function PdfPage({
   vault,
@@ -98,22 +30,13 @@ const PdfPage = memo(function PdfPage({
   initialNear,
   scrollContainerRef,
   editMode,
-  tool,
-  color,
-  strokeWidth,
-  highlightOpacity,
-  straightHighlight,
+  settings,
   items,
-  onAddItem,
-  onEraseAt,
-  onUpdateText,
-  onDeleteItem,
-  registerCanvas,
+  onChange,
 }) {
   useLanguage();
   const shellRef = useRef(null);
   const canvasRef = useRef(null);
-  const svgRef = useRef(null);
   const computedDims = (() => {
     const bw = metric?.width || 544;
     const bh = metric?.height || 704;
@@ -123,8 +46,6 @@ const PdfPage = memo(function PdfPage({
   })();
   const [dims, setDims] = useState(computedDims);
   const [shouldRender, setShouldRender] = useState(initialNear);
-  const [draft, setDraft] = useState(null);
-  const erasingRef = useRef(false);
 
   useEffect(() => {
     setDims(computedDims);
@@ -173,7 +94,6 @@ const PdfPage = memo(function PdfPage({
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(cachedBmp, 0, 0);
       }
-      registerCanvas(pageNumber, canvas, cssWidth, cssHeight);
       return () => {
         active = false;
       };
@@ -204,7 +124,6 @@ const PdfPage = memo(function PdfPage({
       await renderTask.promise;
       if (active) {
         setCachedPageBitmap(vault, file, pageNumber, zoom, dpr, targetCanvas);
-        registerCanvas(pageNumber, targetCanvas, cssWidth, cssHeight);
       }
     })().catch(() => {});
 
@@ -212,108 +131,9 @@ const PdfPage = memo(function PdfPage({
       active = false;
       renderTask?.cancel?.();
     };
-  }, [vault, file, pdfDoc, pageNumber, zoom, shouldRender, registerCanvas]);
+  }, [vault, file, pdfDoc, pageNumber, zoom, shouldRender]);
 
   const vbHeight = Math.round(1000 * dims.aspect);
-
-  const getCoords = (e) => {
-    const rect = svgRef.current.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * 1000;
-    const y = ((e.clientY - rect.top) / rect.height) * vbHeight;
-    return [Math.max(0, Math.min(1000, x)), Math.max(0, Math.min(vbHeight, y))];
-  };
-
-  const handlePointerDown = (e) => {
-    if (!editMode || e.button !== 0) return;
-    if (e.target.closest(".pdf-text-note")) return;
-    e.preventDefault();
-    const [x, y] = getCoords(e);
-
-    if (tool === "eraser") {
-      erasingRef.current = true;
-      onEraseAt(pageNumber, x, y);
-      return;
-    }
-
-    if (tool === "text") {
-      onAddItem(pageNumber, {
-        id: "ann-" + crypto.randomUUID().slice(0, 8),
-        kind: "text",
-        x,
-        y,
-        color,
-        text: "",
-      });
-      return;
-    }
-
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    if (tool === "rect") {
-      setDraft({
-        id: "ann-" + crypto.randomUUID().slice(0, 8),
-        kind: "rect",
-        x,
-        y,
-        w: 0,
-        h: 0,
-        color,
-        width: strokeWidth,
-      });
-      return;
-    }
-
-    setDraft({
-      id: "ann-" + crypto.randomUUID().slice(0, 8),
-      kind: tool, // "pen" | "highlighter"
-      color,
-      width: strokeWidth,
-      ...(tool === "highlighter" ? { opacity: highlightOpacity } : {}),
-      points: [[x, y]],
-    });
-  };
-
-  const handlePointerMove = (e) => {
-    if (!editMode) return;
-    if (erasingRef.current && tool === "eraser") {
-      const [x, y] = getCoords(e);
-      onEraseAt(pageNumber, x, y);
-      return;
-    }
-    if (!draft) return;
-    const [x, y] = getCoords(e);
-
-    if (draft.kind === "rect") {
-      setDraft((prev) => (prev ? { ...prev, w: x - prev.x, h: y - prev.y } : null));
-      return;
-    }
-
-    setDraft((prev) => {
-      if (!prev) return null;
-      if (prev.kind === "highlighter" && (straightHighlight || e.shiftKey)) {
-        const start = prev.points[0];
-        return { ...prev, points: [start, [x, start[1]]] };
-      }
-      const last = prev.points[prev.points.length - 1];
-      const dx = x - last[0];
-      const dy = y - last[1];
-      if (dx * dx + dy * dy < 3.5) return prev;
-      return { ...prev, points: [...prev.points, [x, y]] };
-    });
-  };
-
-  const handlePointerUp = () => {
-    erasingRef.current = false;
-    if (!draft) return;
-    const finished = draft;
-    setDraft(null);
-    if (finished.kind === "rect") {
-      if (Math.abs(finished.w) < 6 && Math.abs(finished.h) < 6) return;
-    }
-    onAddItem(pageNumber, finished);
-  };
-
-  const allVectorItems = draft ? [...items, draft] : items;
-  const textItems = items.filter((i) => i.kind === "text");
 
   return (
     <div
@@ -323,112 +143,9 @@ const PdfPage = memo(function PdfPage({
       style={{ width: dims.width, height: dims.height }}
     >
       <canvas ref={canvasRef} className="pdf-page-canvas" />
-      <svg
-        ref={svgRef}
-        viewBox={`0 0 1000 ${vbHeight}`}
-        className={
-          "pdf-annot-svg" +
-          (editMode ? ` editing tool-${tool}` : " readonly")
-        }
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-      >
-        {allVectorItems.map((item) => {
-          if (item.kind === "highlighter") {
-            return (
-              <path
-                key={item.id}
-                d={pointsToSmoothPath(item.points)}
-                fill="none"
-                stroke={item.color}
-                strokeWidth={item.width || 22}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                opacity={highlighterOpacity(item.opacity)}
-                style={{ mixBlendMode: "multiply" }}
-              />
-            );
-          }
-          if (item.kind === "pen") {
-            return (
-              <path
-                key={item.id}
-                d={pointsToSmoothPath(item.points)}
-                fill="none"
-                stroke={item.color}
-                strokeWidth={item.width || 3.5}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            );
-          }
-          if (item.kind === "rect") {
-            const rx = Math.min(item.x, item.x + item.w);
-            const ry = Math.min(item.y, item.y + item.h);
-            const rw = Math.abs(item.w);
-            const rh = Math.abs(item.h);
-            return (
-              <rect
-                key={item.id}
-                x={rx}
-                y={ry}
-                width={rw}
-                height={rh}
-                rx="6"
-                fill={item.color}
-                fillOpacity="0.12"
-                stroke={item.color}
-                strokeWidth={item.width || 3}
-              />
-            );
-          }
-          return null;
-        })}
-      </svg>
-
-      {textItems.map((item) => (
-        <div
-          key={item.id}
-          className={"pdf-text-note" + (editMode ? " editable" : "")}
-          style={{
-            left: `${(item.x / 1000) * 100}%`,
-            top: `${(item.y / vbHeight) * 100}%`,
-            borderColor: item.color,
-          }}
-        >
-          {editMode ? (
-            <>
-              <textarea
-                aria-label={t("Anotação de texto no PDF")}
-                autoFocus={!item.text}
-                placeholder={t("Digite uma anotação…")}
-                rows={2}
-                value={item.text}
-                style={{ color: item.color }}
-                onChange={(e) => onUpdateText(pageNumber, item.id, e.target.value)}
-              />
-              <button
-                type="button"
-                className="pdf-note-del"
-                title={t("Remover nota")}
-                aria-label={t("Remover nota")}
-                onClick={() => onDeleteItem(pageNumber, item.id)}
-              >
-                <X size={11} />
-              </button>
-            </>
-          ) : (
-            item.text && (
-              <div className="pdf-note-read" style={{ color: item.color }}>
-                {item.text}
-              </div>
-            )
-          )}
-        </div>
-      ))}
-
+      <AnnotationLayer className="pdf-annot-svg" viewBox={`0 0 1000 ${vbHeight}`} settings={settings}
+        editing={editMode} items={items} onChange={(next, history) => onChange(pageNumber, next, history)}
+        noteLabel="Anotação de texto no PDF" />
       <span className="pdf-page-badge">{pageNumber}</span>
     </div>
   );
@@ -441,7 +158,7 @@ export default function PdfAnnotator({
   editMode: editRequested,
   boards,
   onPinToBoard,
-  onExportAnnotated,
+  exportRef,
   notify,
 }) {
   const savedViewRef = useRef(getViewState(vaultName, file));
@@ -466,27 +183,8 @@ export default function PdfAnnotator({
   const [loading, setLoading] = useState(!cachedPdfInitial);
   const [error, setError] = useState("");
 
-  const [tool, setTool] = useState(initialView?.tool || "pen");
-  const [penColor, setPenColor] = useState(
-    initialView?.penColor || PEN_COLORS[0].value,
-  );
-  const [highlightColor, setHighlightColor] = useState(
-    initialView?.highlightColor || HIGHLIGHT_COLORS[0].value,
-  );
-  const [penSize, setPenSize] = useState(
-    Number.isFinite(initialView?.penSize) ? initialView.penSize : PEN_SIZES[1],
-  );
-  const [highlightSize, setHighlightSize] = useState(
-    Number.isFinite(initialView?.highlightSize)
-      ? initialView.highlightSize
-      : HIGHLIGHT_SIZES[1],
-  );
-  const [highlightOpacity, setHighlightOpacity] = useState(
-    highlighterOpacity(initialView?.highlightOpacity),
-  );
-  const [straightHighlight, setStraightHighlight] = useState(
-    Boolean(initialView?.straightHighlight),
-  );
+  const controls = useAnnotationTools(initialView);
+  const { tool, penColor, highlightColor, penSize, highlightSize, highlightOpacity, straightHighlight } = controls.settings;
 
   const [pagesData, setPagesData] = useState(cachedPdfInitial?.annotations || {});
   const [writable, setWritable] = useState(Boolean(cachedPdfInitial?.autosave));
@@ -500,7 +198,6 @@ export default function PdfAnnotator({
   const scrollRafRef = useRef(null);
   const restoredRef = useRef(false);
   const pendingZoomRatioRef = useRef(null);
-  const canvasesRef = useRef(new Map());
   const autosaveRef = useRef(null);
   const latestPagesRef = useRef({});
   latestPagesRef.current = pagesData;
@@ -568,7 +265,6 @@ export default function PdfAnnotator({
     }
     restoredRef.current = false;
     savedViewRef.current = getViewState(vaultName, file);
-    canvasesRef.current.clear();
 
     const cached = getCachedPdf(vault, file);
     if (cached) {
@@ -725,58 +421,9 @@ export default function PdfAnnotator({
     [scheduleSave],
   );
 
-  const handleAddItem = useCallback(
-    (pageNum, item) => {
-      mutatePages((prev) => ({
-        ...prev,
-        [pageNum]: [...(prev[pageNum] || []), item],
-      }));
-    },
-    [mutatePages],
-  );
-
-  const handleEraseAt = useCallback(
-    (pageNum, x, y) => {
-      setPagesData((prev) => {
-        const list = prev[pageNum] || [];
-        const filtered = list.filter(
-          (item) => item.kind === "text" || !pointNearStroke(x, y, item, 16),
-        );
-        if (filtered.length === list.length) return prev;
-        setUndoStack((u) => [...u.slice(-30), prev]);
-        setRedoStack([]);
-        const next = { ...prev, [pageNum]: filtered };
-        scheduleSave(next);
-        return next;
-      });
-    },
-    [scheduleSave],
-  );
-
-  const handleUpdateText = useCallback(
-    (pageNum, id, text) => {
-      mutatePages(
-        (prev) => ({
-          ...prev,
-          [pageNum]: (prev[pageNum] || []).map((item) =>
-            item.id === id ? { ...item, text } : item,
-          ),
-        }),
-        false,
-      );
-    },
-    [mutatePages],
-  );
-
-  const handleDeleteItem = useCallback(
-    (pageNum, id) => {
-      mutatePages((prev) => ({
-        ...prev,
-        [pageNum]: (prev[pageNum] || []).filter((item) => item.id !== id),
-      }));
-    },
-    [mutatePages],
-  );
+  const changePage = useCallback((page, items, history = true) => {
+    mutatePages(previous => ({ ...previous, [page]: items }), history);
+  }, [mutatePages]);
 
   const handleUndo = useCallback(() => {
     if (!undoStack.length) return;
@@ -814,10 +461,6 @@ export default function PdfAnnotator({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [editMode, handleUndo, handleRedo]);
-
-  const registerCanvas = useCallback((pageNum, canvas, w, h) => {
-    canvasesRef.current.set(pageNum, { canvas, w, h });
-  }, []);
 
   const jumpToPage = (p) => {
     const clamped = Math.max(1, Math.min(numPages, p));
@@ -868,69 +511,12 @@ export default function PdfAnnotator({
     });
   };
 
-  const handleExportAnnotatedPdf = async () => {
-    if (!pdfDoc || !onExportAnnotated) return;
-    await persistNow(latestPagesRef.current);
-    const pageImages = [];
-    for (let p = 1; p <= numPages; p++) {
-      const entry = canvasesRef.current.get(p);
-      if (!entry?.canvas) continue;
-      const bgDataUrl = entry.canvas.toDataURL("image/png");
-      const aspect = entry.h / entry.w;
-      const vbH = Math.round(1000 * aspect);
-      const list = latestPagesRef.current[p] || [];
-      const svgParts = list
-        .map((item) => {
-          if (item.kind === "highlighter") {
-            return `<path d="${pointsToSmoothPath(item.points)}" fill="none" stroke="${item.color}" stroke-width="${item.width || 22}" stroke-linecap="round" stroke-linejoin="round" opacity="${highlighterOpacity(item.opacity)}" style="mix-blend-mode:multiply;" />`;
-          }
-          if (item.kind === "pen") {
-            return `<path d="${pointsToSmoothPath(item.points)}" fill="none" stroke="${item.color}" stroke-width="${item.width || 3.5}" stroke-linecap="round" stroke-linejoin="round" />`;
-          }
-          if (item.kind === "rect") {
-            const rx = Math.min(item.x, item.x + item.w);
-            const ry = Math.min(item.y, item.y + item.h);
-            return `<rect x="${rx}" y="${ry}" width="${Math.abs(item.w)}" height="${Math.abs(item.h)}" rx="6" fill="${item.color}" fill-opacity="0.12" stroke="${item.color}" stroke-width="${item.width || 3}" />`;
-          }
-          if (item.kind === "text" && item.text) {
-            const safe = item.text
-              .replaceAll("&", "&amp;")
-              .replaceAll("<", "&lt;")
-              .replaceAll(">", "&gt;");
-            return `<text x="${item.x}" y="${item.y + 18}" fill="${item.color}" font-size="18" font-family="-apple-system, sans-serif" font-weight="600">${safe}</text>`;
-          }
-          return "";
-        })
-        .join("");
-      pageImages.push(`
-        <div class="pdf-export-page">
-          <img src="${bgDataUrl}" />
-          <svg viewBox="0 0 1000 ${vbH}">${svgParts}</svg>
-        </div>
-      `);
-    }
-    const html = `<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <style>
-    @page { margin: 0; }
-    body { margin: 0; background: #fff; }
-    .pdf-export-page { position: relative; width: 100vw; page-break-after: always; }
-    .pdf-export-page img { display: block; width: 100%; height: auto; }
-    .pdf-export-page svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-  </style>
-</head>
-<body>${pageImages.join("")}</body>
-</html>`;
-    onExportAnnotated(html);
-  };
-
-  const activeColor = tool === "highlighter" ? highlightColor : penColor;
-  const activeColors = tool === "highlighter" ? HIGHLIGHT_COLORS : PEN_COLORS;
-  const activeSize = tool === "highlighter" ? highlightSize : penSize;
-  const activeSizes = tool === "highlighter" ? HIGHLIGHT_SIZES : PEN_SIZES;
-  const opacityPercent = Math.round(highlightOpacity * 100);
+  useImperativeHandle(exportRef, () => async () => {
+    if (!pdfDoc || loading) throw new Error(error || t("Aguarde o PDF terminar de carregar."));
+    const pages = latestPagesRef.current;
+    const { exportAnnotatedPdf } = await import("./exportAnnotatedPdf");
+    return exportAnnotatedPdf(pdfDoc, pages);
+  }, [pdfDoc, loading, error]);
 
   const totalAnnotations = Object.values(pagesData).reduce(
     (sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0),
@@ -939,170 +525,9 @@ export default function PdfAnnotator({
 
   return (
     <div className="pdf-annotator">
-      {/* GoodNotes / Apple Markup Floating Bar — ONLY visible in Edit Mode */}
-      {editMode && (
-        <div
-          className="pdf-markup-bar"
-          role="toolbar"
-          aria-label={t("Ferramentas de anotação de PDF")}
-        >
-          <div className="markup-group">
-            {[
-              ["pen", PenTool, t("Lápis")],
-              ["highlighter", Highlighter, t("Marca-texto")],
-              ["rect", Square, t("Destaque")],
-              ["text", Type, t("Texto")],
-              ["eraser", Eraser, t("Borracha")],
-            ].map(([id, Icon, label]) => (
-              <button
-                key={id}
-                type="button"
-                className={"markup-tool-btn" + (tool === id ? " active" : "")}
-                aria-pressed={tool === id}
-                title={label}
-                onClick={() => setTool(id)}
-              >
-                <Icon size={15} />
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
-
-          {tool !== "eraser" && (
-            <>
-              <div className="markup-sep" />
-              <div className="markup-swatches" role="group" aria-label={t("Cores")}>
-                {activeColors.map((c) => (
-                  <button
-                    key={c.value}
-                    type="button"
-                    className={
-                      "color-swatch" + (activeColor === c.value ? " active" : "")
-                    }
-                    style={{ background: c.value }}
-                    title={t(c.label)}
-                    aria-label={t(c.label)}
-                    aria-pressed={activeColor === c.value}
-                    onClick={() =>
-                      tool === "highlighter"
-                        ? setHighlightColor(c.value)
-                        : setPenColor(c.value)
-                    }
-                  />
-                ))}
-                {tool === "highlighter" && (
-                  <input
-                    className="markup-custom-color"
-                    type="color"
-                    title={t("Escolher cor personalizada")}
-                    aria-label={t("Escolher cor personalizada")}
-                    value={highlightColor}
-                    onChange={(e) => setHighlightColor(e.target.value)}
-                  />
-                )}
-              </div>
-            </>
-          )}
-
-          {(tool === "pen" || tool === "highlighter" || tool === "rect") && (
-            <>
-              <div className="markup-sep" />
-              <div className="markup-sizes" role="group" aria-label={t("Espessura")}>
-                {activeSizes.map((sz, idx) => (
-                  <button
-                    key={sz}
-                    type="button"
-                    className={
-                      "size-dot-btn" + (activeSize === sz ? " active" : "")
-                    }
-                    title={[t("Fino"), t("Médio"), t("Grosso")][idx]}
-                    aria-label={[t("Fino"), t("Médio"), t("Grosso")][idx]}
-                    onClick={() =>
-                      tool === "highlighter" ? setHighlightSize(sz) : setPenSize(sz)
-                    }
-                  >
-                    <span
-                      style={{
-                        width: 5 + idx * 3,
-                        height: 5 + idx * 3,
-                        background: activeColor,
-                      }}
-                    />
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-
-          {tool === "highlighter" && (
-            <label className="markup-opacity">
-              {t("Opacidade")}
-              <input
-                type="range"
-                min={5}
-                max={100}
-                value={opacityPercent}
-                aria-valuetext={opacityPercent + "%"}
-                onChange={(e) => setHighlightOpacity(e.target.valueAsNumber / 100)}
-              />
-              <span aria-hidden="true">{opacityPercent}%</span>
-            </label>
-          )}
-
-          {tool === "highlighter" && (
-            <label className="mini-check" title={t("Mantém o marca-texto perfeitamente reto na horizontal")}>
-              <input
-                type="checkbox"
-                checked={straightHighlight}
-                onChange={(e) => setStraightHighlight(e.target.checked)}
-              />
-              {t("Linha reta")}
-            </label>
-          )}
-
-          <div className="markup-sep" />
-          <div className="markup-group">
-            <button
-              type="button"
-              className="icon"
-              title={t("Desfazer (⌘Z)")}
-              aria-label={t("Desfazer")}
-              disabled={!undoStack.length}
-              onClick={handleUndo}
-            >
-              <Undo2 size={15} />
-            </button>
-            <button
-              type="button"
-              className="icon"
-              title={t("Refazer (⌘⇧Z)")}
-              aria-label={t("Refazer")}
-              disabled={!redoStack.length}
-              onClick={handleRedo}
-            >
-              <Redo2 size={15} />
-            </button>
-            <button
-              type="button"
-              className="icon danger-icon"
-              title={t("Limpar anotações desta página")}
-              aria-label={t("Limpar página")}
-              disabled={!(pagesData[currentPage] || []).length}
-              onClick={clearCurrentPage}
-            >
-              <Trash2 size={15} />
-            </button>
-            <button
-              type="button"
-              className="mini-action-btn"
-              title={t("Salvar uma cópia PDF com as anotações incorporadas no cofre")}
-              onClick={handleExportAnnotatedPdf}
-            >
-              <Download size={12} />{" "}{t("Salvar cópia PDF")}
-            </button>
-          </div>
-        </div>
-      )}
+      {editMode && <AnnotationToolbar controls={controls} label="Ferramentas de anotação de PDF"
+        undo={undoStack.length ? handleUndo : null} redo={redoStack.length ? handleRedo : null}
+        clear={pagesData[currentPage]?.length ? clearCurrentPage : null} />}
 
       {/* Compact PDF Page / Zoom / Pin Bar */}
       <div className="doc-subbar">
@@ -1205,17 +630,9 @@ export default function PdfAnnotator({
               initialNear={Math.abs(p - initialPage) <= 2}
               scrollContainerRef={scrollRef}
               editMode={editMode}
-              tool={tool}
-              color={activeColor}
-              strokeWidth={activeSize}
-              highlightOpacity={highlightOpacity}
-              straightHighlight={straightHighlight}
+              settings={controls.settings}
               items={pagesData[p] || []}
-              onAddItem={handleAddItem}
-              onEraseAt={handleEraseAt}
-              onUpdateText={handleUpdateText}
-              onDeleteItem={handleDeleteItem}
-              registerCanvas={registerCanvas}
+              onChange={changePage}
             />
           ))}
       </div>

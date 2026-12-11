@@ -173,6 +173,7 @@ button svg {
   -webkit-app-region: no-drag;
 }
 .tab-item {
+  border: 1px solid transparent;
   display: flex;
   align-items: center;
   border-radius: 7px;
@@ -186,6 +187,7 @@ button svg {
   border: 1px solid var(--line);
 }
 .tab-trigger {
+  font-weight: 550;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -316,6 +318,10 @@ textarea {
   cursor: pointer;
 }
 .folder-highlight-options {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -343,6 +349,10 @@ textarea {
   padding: 5px 8px;
 }
 .folder-custom-hl-picker {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -3042,3 +3052,85 @@ nav.drag-over-root {
   color-scheme: light;
   outline-offset: -1px;
 }
+
+/* Keep the tool rail, property slots and document origin fixed while changing tools. */
+.pdf-markup-bar {
+  display: block;
+  flex: none;
+  padding: 3px 14px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.markup-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  width: max-content;
+  white-space: nowrap;
+}
+.markup-tool-btn { width: 32px; height: 28px; justify-content: center; padding: 0; }
+.markup-properties { border-top: 1px solid var(--line); }
+.markup-swatches { width: 284px; flex-wrap: nowrap; }
+.markup-custom-color { margin-left: auto; }
+.markup-properties :disabled, .markup-properties label:has(:disabled) { opacity: .5; }
+.markup-properties label:has(:disabled) input { opacity: 1; }
+.annotation-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.annotation-layer.readonly, .annotation-note-host { pointer-events: none; }
+.annotation-layer.editing { touch-action: none; cursor: crosshair; }
+.annotation-layer.editing.tool-text { cursor: text; }
+.annotation-layer.editing.tool-eraser { cursor: cell; }
+.annotation-note-host .pdf-text-note { position: relative; transform: none; }
+.annotation-layer.editing .pdf-text-note { pointer-events: auto; }
+.annotation-note-host textarea { resize: none; }
+.board-box-body, .board-bento, .html-preview-pane { position: relative; }
+.board-bento { min-height: 100%; align-content: start; }
+.board-box-ink { z-index: 5; }
+.html-preview-pane { overflow: hidden; }
+.html-page-stage > .annotation-layer { z-index: 1; }
+dialog[open]:has(.studio-tabs) {
+  display: flex;
+  flex-direction: column;
+  height: min(550px, 90dvh);
+  overflow: hidden;
+}
+.studio-tabs { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.studio-tabs button { font-weight: 550; }
+dialog:has(.studio-tabs) .fields {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  align-content: start;
+  padding: 2px;
+}
+.chip-btn[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--field));
+}
+.board-controls .chip-btn { font-weight: 500; white-space: nowrap; }
+.board-controls .segment button { font-weight: 500; }
+.zoom-group[role="group"] > span { min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
+.pdf-annotator { container-type: inline-size; }
+.pdf-annotator > .doc-subbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.pdf-annotator .doc-subbar-group { min-width: 0; flex-wrap: nowrap; }
+.pdf-annotator .doc-subbar .zoom-group, .doc-subbar button { flex: none; white-space: nowrap; }
+.doc-subbar select { max-width: 20ch; }
+.pdf-annotator .badge-pill { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 660px) {
+  .pdf-annotator > .doc-subbar { grid-template-columns: minmax(0, 1fr); }
+}
+
+.html-annotation-pane { overflow-x: auto; }
+.html-page-stage { position: relative; flex: 1; min-width: 0; display: flex; }
+
+.folder-highlight-options:disabled, .folder-highlight-options:enabled .folder-custom-hl-picker:disabled { opacity: .55; }

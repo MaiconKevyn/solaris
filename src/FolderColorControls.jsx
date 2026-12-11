@@ -99,8 +99,7 @@ export default function FolderColorControls({
           />
         </label>
 
-        {hasHighlight && (
-          <div className="folder-highlight-options">
+        <fieldset className="folder-highlight-options" disabled={!hasHighlight}>
             <div className="folder-option-block">
               <span className="folder-option-label">{t("Estilo do destaque")}</span>
               <div className="segment folder-segment" role="group" aria-label={t("Estilo do destaque")}>
@@ -146,8 +145,7 @@ export default function FolderColorControls({
               </div>
             </div>
 
-            {useCustomColor && (
-              <div className="folder-custom-hl-picker">
+            <fieldset className="folder-custom-hl-picker" disabled={!useCustomColor}>
                 <div className="bg-color-row" role="group" aria-label={t("Cor do destaque da linha")}>
                   {colors.map(([label, color]) => (
                     <button
@@ -172,10 +170,8 @@ export default function FolderColorControls({
                     }
                   />
                 </label>
-              </div>
-            )}
-          </div>
-        )}
+            </fieldset>
+        </fieldset>
       </div>
 
       <button

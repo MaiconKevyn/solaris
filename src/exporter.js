@@ -1,3 +1,5 @@
+import { renderAnnotationSvg } from "./htmlAnnotations";
+import { annotationExtent } from "./annotationGeometry";
 import { getLanguage, t } from "../desktop/i18n.mjs";
 import DOMPurify from "dompurify";
 import { titleFontFamily } from "./BoxTitleSettings";
@@ -183,6 +185,9 @@ export async function buildExportHtml({
     if (!board) {
       return wrapDocument(title, `<p>${t("Quadro inválido.")}</p>`, prefs);
     }
+    const grid = board.layout === "grid";
+    const worldInk = grid ? board.gridAnnotations : board.annotations;
+    const spatialInk = !grid && (worldInk?.length || board.nodes.some(n => n.annotations?.length));
     const cards = [];
     for (const node of board.nodes) {
       let inner = "";
@@ -226,19 +231,35 @@ export async function buildExportHtml({
       }
       const { font, size, align } = node.titleStyle;
       const fullTitle = align !== "left" || size > 16;
+      const position = spatialInk
+        ? ` style="position:absolute;left:${node.x}px;top:${node.y}px;width:${node.width}px;height:${node.height}px"`
+        : "";
       cards.push(`
-        <section class="export-box">
+        <section class="export-box"${position}>
           <div class="export-box-head${fullTitle ? " full-title" : ""}">
             <span class="export-box-title" style="font-family:${titleFontFamily(font)};font-size:${size}px;text-align:${align}">${escapeHtml(node.title)}</span>
             <span class="export-box-type" style="opacity:0.65;text-transform:uppercase;font-size:11px;">${escapeHtml(node.type)}</span>
           </div>
-          <div class="export-box-body">${inner}</div>
+          <div class="export-box-body" style="position:relative">${inner}${renderAnnotationSvg(node.annotations)}</div>
         </section>
       `);
     }
+    let content = `<div class="export-board-grid" style="position:relative">${renderAnnotationSvg(worldInk)}${cards.join("")}</div>`;
+    if (spatialInk) {
+      const extent = annotationExtent(worldInk);
+      for (const node of board.nodes) {
+        extent.width = Math.max(extent.width, node.x + node.width);
+        extent.height = Math.max(extent.height, node.y + node.height);
+      }
+      const width = Math.ceil(extent.width + 16), height = Math.ceil(extent.height + 16);
+      content = `<svg viewBox="0 0 ${width} ${height}" width="100%" xmlns="http://www.w3.org/2000/svg">
+        <foreignObject width="${width}" height="${height}"><div xmlns="http://www.w3.org/1999/xhtml"
+        style="position:relative;isolation:isolate;width:100%;height:100%"><div style="position:absolute;inset:0;z-index:-1">
+        ${renderAnnotationSvg(worldInk)}</div>${cards.join("")}</div></foreignObject></svg>`;
+    }
     return wrapDocument(
       title,
-      `<h1>${escapeHtml(title)}</h1><div class="export-meta">${t("Exportado do Solaris · Quadro Modular")} (${board.nodes.length} boxes)</div><div class="export-board-grid">${cards.join("")}</div>`,
+      `<h1>${escapeHtml(title)}</h1><div class="export-meta">${t("Exportado do Solaris · Quadro Modular")} (${board.nodes.length} boxes)</div>${content}`,
       prefs,
     );
   }

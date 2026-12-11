@@ -20,6 +20,8 @@ import {
 import { pointsToSmoothPath } from "./pdfAnnotations.js";
 import { highlighterOpacity } from "./pdfHighlighter.js";
 
+import { shapePath } from "./annotationGeometry.js";
+
 const VIEW_WIDTH = 1000;
 
 function annotationColor(value) {
@@ -237,6 +239,14 @@ export async function writePdfAnnotationFile(bytes, metrics, pages, { editable =
     for (const item of items) {
       if (item.kind === "highlighter" || item.kind === "pen") paintStroke(overlay, item, height);
       if (item.kind === "rect") paintRectangle(overlay, item, height);
+      if (["ellipse", "line", "arrow"].includes(item.kind)) {
+        const color = annotationColor(item.color);
+        overlay.drawSvgPath(shapePath(item), {
+          x: 0, y: height, borderColor: color, borderWidth: item.width || 3,
+          borderLineCap: LineCapStyle.Round,
+          ...(item.kind === "ellipse" && { color, opacity: 0.12 }),
+        });
+      }
     }
     const notes = items.filter((item) => item.kind === "text" && item.text?.trim());
     await paintNotes(overlayPdf, overlay, notes, height);

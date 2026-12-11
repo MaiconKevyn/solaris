@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as wait } from "node:timers/promises";
+import { degrees, PDFDocument, PDFName, StandardFonts } from "pdf-lib";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
 const profile = await mkdtemp(path.join(tmpdir(), "solaris-desktop-"));
@@ -716,6 +717,96 @@ try {
     assert.ok(top >= 180, `Expected restored PDF scrollTop >= 180, got ${top}`);
   });
 
+  // Export a marked-up PDF through the file picker with distant pages still unrendered.
+  const sourcePdf = await PDFDocument.create();
+  const sourceFont = await sourcePdf.embedFont(StandardFonts.Helvetica);
+  for (let n = 1; n <= 6; n++) {
+    const sheet = sourcePdf.addPage(n === 6 ? [720, 480] : [576, 792]);
+    sheet.drawText("Texto original " + n, { x: 60, y: n === 6 ? 415 : 630, font: sourceFont });
+  }
+  sourcePdf.getPage(5).setCropBox(40, 30, 640, 420);
+  sourcePdf.getPage(5).setRotation(degrees(90));
+  const fixtureName = "Relatório de revisão.pdf";
+  const fixturePath = path.join(vault, fixtureName);
+  const fixtureBytes = await sourcePdf.save();
+  await writeFile(fixturePath, fixtureBytes);
+  await page.evaluate(async (name) => {
+    const activeVault = await window.solaris.current();
+    await window.solaris.saveAnnotations(activeVault.id, name, {
+      pages: {
+        1: [
+          { id: "legacy-highlight", kind: "highlighter", color: "#facc15", width: 22, points: [[80, 60], [200, 60]] },
+        ],
+        6: [
+          { id: "rect", kind: "rect", x: 220, y: 250, w: 580, h: 130, color: "#1d4ed8" },
+          { id: "note", kind: "text", x: 220, y: 430, text: "Revisão com ação\nSegunda linha", color: "#1c1d1a" },
+        ],
+      },
+    });
+  }, fixtureName);
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0].webContents.send("solaris:command", "refresh");
+  });
+  await page.getByRole("button", { name: fixtureName, exact: true }).click();
+  await pdfSvg.waitFor();
+  await page.getByRole("button", { name: "Editar PDF", exact: true }).click();
+  await page.getByRole("button", { name: "Marca-texto", exact: true }).click();
+  assert.equal(await pdfSvg.locator('path[stroke="#facc15"]').getAttribute("opacity"), "0.36");
+  await redHighlighter.click();
+  await opacitySlider.fill("67");
+  const reviewBox = await pdfSvg.boundingBox();
+  await page.mouse.move(reviewBox.x + 65, reviewBox.y + 194);
+  await page.mouse.down();
+  await page.mouse.move(reviewBox.x + 200, reviewBox.y + 194, { steps: 6 });
+  await page.mouse.up();
+  await redStroke.waitFor({ state: "attached" });
+  assert.equal(await page.locator('[data-page="6"] canvas').evaluate(el => el.width), 300);
+  await page.getByRole("button", { name: "Apenas leitura", exact: true }).click();
+  await page.getByRole("status").filter({ hasText: "Anotações salvas no PDF original" }).waitFor();
+  const annotatedOriginal = await readFile(fixturePath);
+  assert.notDeepEqual(annotatedOriginal, Buffer.from(fixtureBytes));
+  const exportPath = path.join(profile, "Revisão exportada.pdf");
+  const exportButton = page.getByRole("button", { name: "Exportar PDF anotado…", exact: true });
+  async function mockPdfDestination(destination) {
+    await app.evaluate(({ dialog }, filename) => {
+      const show = dialog.showSaveDialog;
+      dialog.showSaveDialog = async (_window, options) => {
+        dialog.showSaveDialog = show;
+        if (!options.defaultPath.endsWith("Relatório de revisão (anotado).pdf") ||
+            options.filters[0].extensions[0] !== "pdf") {
+          throw new Error("Unexpected PDF save dialog options");
+        }
+        return filename ? { canceled: false, filePath: filename } : { canceled: true };
+      };
+    }, destination);
+  }
+  await mockPdfDestination(null);
+  await exportButton.click();
+  await exportButton.waitFor();
+  await eventually(async () => assert.equal(await exportButton.isEnabled(), true));
+  await assert.rejects(stat(exportPath), { code: "ENOENT" });
+  await mockPdfDestination(fixturePath);
+  await exportButton.click();
+  await page.getByRole("alert").filter({ hasText: "preservar o PDF original" }).waitFor();
+  await mockPdfDestination(exportPath);
+  await exportButton.click();
+  await page.getByRole("alert").filter({ hasText: "Cópia anotada salva" }).waitFor();
+  assert.deepEqual(await readFile(fixturePath), annotatedOriginal);
+  const exportedPdf = await PDFDocument.load(await readFile(exportPath));
+  assert.equal(exportedPdf.getPageCount(), 6);
+  assert.equal(exportedPdf.getPage(5).getRotation().angle, 90);
+  assert.deepEqual(exportedPdf.getPage(5).getCropBox(), sourcePdf.getPage(5).getCropBox());
+  // The PDF preserves both the legacy default and the custom stroke opacity.
+  const overlays = exportedPdf.getPage(0).node.Resources().lookup(PDFName.of("XObject"));
+  const form = exportedPdf.context.lookup(overlays.values()[0]);
+  const states = form.dict.lookup(PDFName.of("Resources")).lookup(PDFName.of("ExtGState"));
+  const opacities = states.values().map(ref =>
+    exportedPdf.context.lookup(ref).lookup(PDFName.of("CA")).asNumber(),
+  );
+  assert.deepEqual(opacities.sort(), [0.36, 0.67]);
+  assert.ok(exportedPdf.getPage(5).node.Resources().get(PDFName.of("XObject")));
+  await page.getByRole("tab", { name: "Primeiros passos.pdf", exact: true }).click();
+
   // HTML creation & preview
   await page.getByRole("button", { name: "Novo HTML", exact: true }).click();
   await renameTitle(page, "Sem título", "Resumo");
@@ -1309,7 +1400,7 @@ try {
   assert.equal(await iconColor("Projetos"), "rgb(38, 155, 106)");
   assert.equal(await iconColor("Outros"), defaultFolderColor);
   await openFolderColors("Outros");
-  await colorMenu().getByLabel("Cor personalizada").fill("#aa2255");
+  await colorMenu().getByLabel("Cor personalizada", { exact: true }).fill("#aa2255");
   await colorMenu().getByRole("button", { name: "Fechar", exact: true }).click();
   assert.equal(await iconColor("Outros"), "rgb(170, 34, 85)");
   await sidebarEntry("Projetos").click({ button: "right" });
@@ -1336,7 +1427,9 @@ try {
 
   const folderRowEl = name => page.locator(`.entry-row[data-folder="${name}"]`);
   await openFolderColors("Planejamento");
+  const folderDialogBounds = await colorMenu().boundingBox();
   await colorMenu().getByRole("checkbox", { name: /Destacar linha inteira/ }).check();
+  assert.deepEqual(await colorMenu().boundingBox(), folderDialogBounds);
   await colorMenu().getByRole("button", { name: "Tint suave + guia", exact: true }).click();
   await colorMenu().getByRole("button", { name: "Fechar", exact: true }).click();
   await eventually(async () => {
@@ -1351,6 +1444,7 @@ try {
   await openFolderColors("Planejamento");
   await colorMenu().getByRole("button", { name: "Faixa sólida", exact: true }).click();
   await colorMenu().getByRole("button", { name: "Cor própria", exact: true }).click();
+  assert.deepEqual(await colorMenu().boundingBox(), folderDialogBounds);
   await colorMenu().getByRole("button", { name: "Destaque Vermelho", exact: true }).click();
   await colorMenu().getByRole("button", { name: "Fechar", exact: true }).click();
   await eventually(async () => {

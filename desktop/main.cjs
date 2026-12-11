@@ -49,9 +49,20 @@ const descriptor = () => ({
 });
 const send = (command) => win?.webContents.send("solaris:command", command);
 
-// Interactive vault HTML is opaque to the renderer. Send only wheel deltas
-// from the opted-in preview, leaving the iframe sandbox and IPC checks intact.
-const htmlZoomBridge = `<script>
+// Synchronize the sandboxed preview’s scroll position with its annotation layer.
+const htmlZoomBridge = `<style>svg[data-solaris-annotations]{display:none!important}</style><script>
+(() => {
+const reportScroll = () => window.parent.postMessage({
+  type: "solaris:document-scroll", x: window.scrollX, y: window.scrollY
+}, "*");
+window.addEventListener("scroll", reportScroll, {passive: true});
+window.addEventListener("message", (event) => {
+  if (event.source !== window.parent) return;
+  if (event.data?.type === "solaris:read-scroll") reportScroll();
+  if (event.data?.type === "solaris:scroll-by" && Number.isFinite(event.data.x) && Number.isFinite(event.data.y)) {
+    window.scrollBy(event.data.x, event.data.y);
+  }
+});
 window.addEventListener("wheel", (event) => {
   if (!event.metaKey || !event.deltaY || !event.cancelable || event.defaultPrevented) return;
   event.preventDefault();
@@ -61,6 +72,7 @@ window.addEventListener("wheel", (event) => {
     deltaMode: event.deltaMode,
   }, "*");
 }, {capture: true, passive: false});
+})();
 </script>`;
 
 const MIME_TYPES = {
@@ -196,6 +208,39 @@ function registerIPC() {
       throw new Error(t("Conteúdo HTML inválido para gerar PDF."));
     const pdfBuffer = await renderHtmlToPdfBuffer(htmlDocument);
     return vault.writeExport(targetPath, pdfBuffer);
+  });
+  handle("saveAnnotatedPdf", async (name, bytes) => {
+    if (path.extname(name).toLowerCase() !== ".pdf" ||
+        !(bytes instanceof Uint8Array) ||
+        Buffer.from(bytes.subarray(0, 5)).toString() !== "%PDF-") {
+      throw new Error(t("Arquivo PDF inválido."));
+    }
+    const source = await vault.resolve(name);
+    const sourceStat = await fs.stat(source);
+    const { canceled, filePath } = await dialog.showSaveDialog(win, {
+      title: t("Exportar PDF anotado…"),
+      defaultPath: path.join(path.dirname(source), path.parse(source).name + t(" (anotado).pdf")),
+      filters: [{ name: "PDF", extensions: ["pdf"] }],
+    });
+    if (canceled || !filePath) return null;
+    if (path.extname(filePath).toLowerCase() !== ".pdf") {
+      throw new Error(t("Escolha um nome terminado em .pdf."));
+    }
+    const targetStat = await fs.stat(filePath).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    if (path.resolve(filePath) === source ||
+        (targetStat?.dev === sourceStat.dev && targetStat.ino === sourceStat.ino)) {
+      throw new Error(t("Escolha outro nome para preservar o PDF original."));
+    }
+    const staged = path.join(path.dirname(filePath), ".solaris-" + randomUUID());
+    try {
+      await fs.writeFile(staged, bytes, { flag: "wx", mode: 0o600 });
+      await fs.rename(staged, filePath);
+    } finally {
+      await fs.rm(staged, { force: true });
+    }
+    return { name: path.basename(filePath) };
   });
   handle("listSnippets", () => vault.listSnippets());
   handle("saveSnippet", (name, css) => vault.saveSnippet(name, css));

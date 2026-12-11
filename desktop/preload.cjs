@@ -16,6 +16,7 @@ for (const action of [
   "trash",
   "exportHtml",
   "exportPdf",
+  "saveAnnotatedPdf",
   "listSnippets",
   "saveSnippet",
   "deleteSnippet",

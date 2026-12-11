@@ -295,6 +295,7 @@ function App() {
     titleRef = useRef(null),
     noteZoomRef = useRef(null),
     proseWrapRef = useRef(null),
+    annotatedPdfExportRef = useRef(null),
     formatMenuRef = useRef(null),
     session = useRef(null);
 
@@ -803,6 +804,17 @@ function App() {
 
   function openExportModal(targetFile = file) {
     if (!targetFile) return;
+    if (inferKind(entries, targetFile.name) === "pdf") {
+      return run(async () => {
+        const buildPdf = annotatedPdfExportRef.current;
+        if (!buildPdf) throw new Error(t("Aguarde o PDF terminar de carregar."));
+        const bytes = await buildPdf();
+        const saved = await api.saveAnnotatedPdf(vault.id, targetFile.name, bytes);
+        if (!saved) return;
+        setEntries(await api.list(vault.id));
+        notify(t("Cópia anotada salva em ") + saved.name);
+      });
+    }
     const stem = title(targetFile.name);
     setName(stem);
     setFolder(parent(targetFile.name));
@@ -1486,7 +1498,7 @@ function App() {
     [deferredBody],
   );
   const canExport =
-    file && ["note", "board", "drawing", "html"].includes(kind);
+    file && ["note", "board", "drawing", "html", "pdf"].includes(kind);
 
   const paletteCommands = useMemo(
     () => [
@@ -1538,8 +1550,8 @@ function App() {
         ? [
             {
               id: "export-doc",
-              label: t("Exportar arquivo atual para PDF / HTML"),
-              keywords: "salvar pdf html imprimir",
+              label: kind === "pdf" ? t("Exportar PDF anotado…") : t("Exportar arquivo atual para PDF / HTML"),
+              keywords: "salvar pdf html imprimir annotacoes anotações grifos",
               hint: "⌘⇧E",
               icon: Download,
               run: () => openExportModal(),
@@ -2293,10 +2305,11 @@ function App() {
                   <button
                     type="button"
                     className="toolbar-export-btn"
+                    disabled={kind === "pdf" && busy}
                     onClick={() => openExportModal(file)}
                   >
                     <Download size={14} />
-                    {t("Exportar")}
+                    {t(kind === "pdf" ? "Exportar PDF anotado…" : "Exportar")}
                   </button>
                 )}
                 <IconButton
@@ -2550,22 +2563,7 @@ function App() {
                       boards={boardsList}
                       onPinToBoard={pinToBoard}
                       notify={notify}
-                      onExportAnnotated={(htmlDoc) => {
-                        run(async () => {
-                          const dir = parent(file.name);
-                          const stem = leaf(file.name).replace(/\.pdf$/i, "");
-                          const target = dir
-                            ? dir + "/" + stem + t(" (anotado).pdf")
-                            : stem + t(" (anotado).pdf");
-                          const res = await api.exportPdf(
-                            vault.id,
-                            target,
-                            htmlDoc,
-                          );
-                          setEntries(await api.list(vault.id));
-                          notify(t("Cópia anotada salva em ") + res.name);
-                        });
-                      }}
+                      exportRef={annotatedPdfExportRef}
                     />
                   </Suspense>
                 )}
