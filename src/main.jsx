@@ -1338,18 +1338,6 @@ function App() {
     }
   };
   useEffect(() => api.onCommand((cmd) => commands.current(cmd)), []);
-  useEffect(() => {
-    let lastFocusRefresh = 0;
-    const refreshOnFocus = () => {
-      const now = Date.now();
-      if (now - lastFocusRefresh < 3000) return;
-      lastFocusRefresh = now;
-      commands.current("refresh");
-    };
-    window.addEventListener("focus", refreshOnFocus);
-    return () => window.removeEventListener("focus", refreshOnFocus);
-  }, []);
-
   const kind = inferKind(entries, file?.name);
   const adjustMdZoom = (delta) => {
     setMdZoom((previous) => {

@@ -1,3 +1,5 @@
+import YouTubeBox from "./YouTubeBox";
+import { youtubeVideo } from "../desktop/youtube.mjs";
 import AnnotationToolbar, { useAnnotationTools } from "./AnnotationToolbar";
 import { annotationExtent, validAnnotation } from "./annotationGeometry";
 import AnnotationLayer from "./AnnotationLayer";
@@ -43,6 +45,7 @@ import {
   Undo2,
   ZoomIn,
   ZoomOut,
+  Video,
   FileSpreadsheet,
   X,
 } from "lucide-react";
@@ -110,6 +113,7 @@ const BOX_META = {
   image: { label: "Imagem", color: "#0d9488", Icon: ImageIcon },
   pdf: { label: "PDF", color: "#dc2626", Icon: FileSpreadsheet },
   html: { label: "HTML", color: "#059669", Icon: FileCode2 },
+  youtube: { label: "YouTube", color: "#dc2626", Icon: Video },
   mermaid: { label: "Mermaid", color: "#d97706", Icon: GitFork },
 };
 
@@ -139,6 +143,7 @@ function normalizeNode(raw, index) {
     width: Number.isFinite(raw.width) ? raw.width : type === "excalidraw" ? 420 : 320,
     height: Number.isFinite(raw.height) ? raw.height : type === "excalidraw" ? 300 : 240,
     text: typeof raw.text === "string" ? raw.text : "",
+    ...(type === "youtube" && { videoUrl: youtubeVideo(raw.videoUrl)?.link || "" }),
     file: typeof raw.file === "string" ? raw.file : "",
     scene: raw.scene || null,
     backgroundColor: /^#[0-9a-f]{6}$/i.test(raw.backgroundColor) ? raw.backgroundColor : "",
@@ -1020,6 +1025,7 @@ export default function Board({
         file: "",
         text: `<div style="font-family:-apple-system,sans-serif;padding:12px;">\n  <h3 style="margin:0 0 8px;">Widget HTML</h3>\n  <p style="margin:0;opacity:0.8;">${t("Conteúdo HTML embutido neste box do quadro.")}</p>\n</div>`,
       },
+      youtube: { title: "YouTube", width: 480, height: 306 },
       mermaid: {
         title: t("Diagrama {0}", count + 1),
         width: 360,
@@ -1077,7 +1083,7 @@ export default function Board({
     });
     if (!atPoint) newBoxRef.current = id;
     setSelectedIds(new Set([id]));
-    if (type === "markdown" || type === "mermaid") setEditingId(id);
+    if (type === "markdown" || type === "mermaid" || type === "youtube") setEditingId(id);
   };
 
   const updateNode = (id, patch, recordUndo = false) => {
@@ -1997,7 +2003,7 @@ export default function Board({
             <p>
               {t("Adicione boxes independentes de")}{" "}<strong>Excalidraw</strong>,{" "}
               <strong>Markdown</strong>, <strong>{t("Imagem")}</strong>,{" "}
-              <strong>PDF</strong>, <strong>HTML</strong>{" "}{t("ou")}{" "}
+              <strong>PDF</strong>, <strong>HTML</strong>, <strong>YouTube</strong>{" "}{t("ou")}{" "}
               <strong>Mermaid</strong> {t("neste mesmo arquivo.")}
             </p>
             <div className="board-empty-actions">
@@ -2015,6 +2021,9 @@ export default function Board({
               </button>
               <button type="button" className="secondary-btn" onClick={() => addNode("html")}>
                 <FileCode2 size={15} />{" "}{t("+ Box HTML")}
+              </button>
+              <button type="button" className="secondary-btn" onClick={() => addNode("youtube")}>
+                <Video size={15} />{" "}{t("+ Box YouTube")}
               </button>
             </div>
           </div>
@@ -2142,6 +2151,9 @@ export default function Board({
                       </button>
                       <button type="button" className="secondary-btn" onClick={() => addNode("html")}>
                         <FileCode2 size={15} />{" "}{t("+ Box HTML")}
+                      </button>
+                      <button type="button" className="secondary-btn" onClick={() => addNode("youtube")}>
+                        <Video size={15} />{" "}{t("+ Box YouTube")}
                       </button>
                       {!isPages && (
                         <button type="button" className="secondary-btn" onClick={() => switchLayout("pages")}>
@@ -2441,7 +2453,7 @@ export default function Board({
               </button>
             )}
             {(node.type === "markdown" ||
-              node.type === "html" ||
+              node.type === "html" || node.type === "youtube" ||
               node.type === "mermaid") && (
               <button
                 type="button"
@@ -2587,6 +2599,11 @@ export default function Board({
             </div>
           )}
 
+          {node.type === "youtube" && <YouTubeBox key={node.videoUrl + ":" + isEditing} link={node.videoUrl}
+            title={node.title} editing={isEditing} onSave={videoUrl => {
+              updateNode(node.id, { videoUrl }, true);
+              setEditingId(null);
+            }} />}
           {node.type === "pdf" && (
             <div className="box-media-wrap">
               <div className="box-mini-bar">

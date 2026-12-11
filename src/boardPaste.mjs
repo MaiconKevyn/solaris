@@ -1,3 +1,4 @@
+import { youtubeVideo } from "../desktop/youtube.mjs";
 import { t } from "../desktop/i18n.mjs";
 
 const SUPPORTED_IMAGE_MIME_TO_EXT = {
@@ -183,6 +184,9 @@ function unwrapMarkdownEscapes(source) {
 export function detectPastedBoardContent(rawText) {
   const trimmed = String(rawText || "").trim();
   if (!trimmed) return null;
+
+  const video = youtubeVideo(trimmed);
+  if (video) return { type: "youtube", title: "YouTube", videoUrl: video.link, width: 480, height: 306 };
 
   const fenced = /^`{3,}\s*mermaid\s*\r?\n([\s\S]*?)\r?\n`{3,}\s*$/i.exec(trimmed);
   const source = fenced ? fenced[1].trim() : trimmed;

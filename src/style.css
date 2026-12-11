@@ -3134,3 +3134,9 @@ dialog:has(.studio-tabs) .fields {
 .html-page-stage { position: relative; flex: 1; min-width: 0; display: flex; }
 
 .folder-highlight-options:disabled, .folder-highlight-options:enabled .folder-custom-hl-picker:disabled { opacity: .55; }
+.youtube-player { display: block; flex: 1; min-height: 0; width: 100%; border: 0; background: #111; }
+.youtube-link-form { display: grid; align-content: center; gap: 10px; margin: auto; width: min(100%, 380px); padding: 16px; }
+.youtube-link-form label { display: grid; gap: 6px; font-size: 13px; }
+.youtube-link-form input { min-width: 0; padding: 7px 9px; background: var(--field); border: 1px solid var(--line); border-radius: 6px; }
+.youtube-link-form button { justify-self: start; }
+.youtube-link-form [role="alert"] { color: var(--accent); font-size: 12px; }

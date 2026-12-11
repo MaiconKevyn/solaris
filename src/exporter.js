@@ -1,3 +1,4 @@
+import { youtubeVideo } from "../desktop/youtube.mjs";
 import { renderAnnotationSvg } from "./htmlAnnotations";
 import { annotationExtent } from "./annotationGeometry";
 import { getLanguage, t } from "../desktop/i18n.mjs";
@@ -213,6 +214,9 @@ export async function buildExportHtml({
         } catch {
           inner = `<p>${escapeHtml(node.file)}</p>`;
         }
+      } else if (node.type === "youtube") {
+        const video = youtubeVideo(node.videoUrl);
+        if (video) inner = `<a href="${escapeHtml(video.link)}">${escapeHtml(video.link)}</a>`;
       } else if (node.type === "pdf") {
         inner = `<p><strong>${t("PDF vinculado:")}</strong> ${escapeHtml(node.file || t("Nenhum selecionado"))}</p>`;
       } else if (node.type === "html") {

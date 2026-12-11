@@ -11,6 +11,7 @@ O Solaris abre um caderno de exemplo. Clique no nome **Meu caderno** ou pression
 - **Biblioteca.** Crie pastas, procure arquivos pelo nome com **⌘ K** e importe anexos. A importação copia para a pasta do arquivo selecionado ou para a raiz quando nenhum arquivo está selecionado. Nomes existentes são preservados. Arraste um arquivo para outra pasta ou use o menu de contexto para mover, renomear ou excluir. A lista pode ser atualizada na barra lateral.
 - **Aparência.** Use **⌘ ,** para escolher tema, cor de destaque, fonte, tamanho e largura de leitura. O campo de CSS permite alterar a interface inteira. Por exemplo, `.prose h2 { color: var(--accent); }`. As preferências ficam no perfil local do aplicativo.
 - **Gravação.** A edição é salva após uma breve pausa e antes de trocar de arquivo, de cofre ou fechar a janela. **⌘ S** antecipa a gravação. Se o conteúdo em disco divergir da revisão aberta, o Solaris guarda o rascunho em um arquivo irmão com “conflito” no nome.
+- **YouTube no quadro.** Cole um link de vídeo no fundo do quadro ou escolha **Inserir box → YouTube**. Dê play na própria box. O link fica salvo no arquivo do quadro e a reprodução usa internet.
 - **Anotações de PDF.** Traços, marcações e notas de texto são salvos automaticamente no PDF original. O arquivo marcado pode ser aberto em outros leitores, e as marcações continuam editáveis no Solaris.
 
 ## Executar ou gerar o aplicativo

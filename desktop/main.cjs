@@ -19,6 +19,7 @@ const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const { createHash, randomUUID } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
+const { isBoardPlayerRequest, allowVideoRequest } = require("./youtube.mjs");
 const { Vault } = require("./vault.cjs");
 const execFileAsync = promisify(execFile);
 
@@ -518,6 +519,15 @@ function createWindow() {
       plugins: true,
     },
   });
+  // Returning from a player iframe is still inside the same native window.
+  // Only refresh from disk when the application window actually regains focus.
+  let lastFocusRefresh = 0;
+  win.on("focus", () => {
+    const now = Date.now();
+    if (now - lastFocusRefresh < 3000) return;
+    lastFocusRefresh = now;
+    send("refresh");
+  });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event) => event.preventDefault());
   win.on("close", (event) => {
@@ -543,6 +553,9 @@ else
     .then(async () => {
       const dist = path.join(__dirname, "../dist");
       protocol.handle("solaris", async (request) => {
+        if (request.initiatorOrigin?.startsWith("https://") || request.initiatorOrigin?.startsWith("http://")) {
+          return new Response(null, { status: 403 });
+        }
         const url = new URL(request.url);
         if (url.host === "app") {
           const file = path.resolve(
@@ -601,11 +614,20 @@ else
         return new Response(null, { status: 403 });
       });
       session.defaultSession.setPermissionRequestHandler(
-        (_wc, _permission, callback) => callback(false),
+        (wc, permission, callback, details) => callback(permission === "fullscreen" &&
+          wc === win?.webContents && !details.isMainFrame && details.requestingUrl.startsWith("https://www.youtube-nocookie.com/embed/")),
       );
       session.defaultSession.webRequest.onBeforeRequest(
         { urls: ["http://*/*", "https://*/*"] },
-        (_details, callback) => callback({ cancel: true }),
+        (details, callback) => callback({ cancel: details.webContentsId !== win?.webContents.id || !allowVideoRequest(details) }),
+      );
+      session.defaultSession.webRequest.onBeforeSendHeaders(
+        { urls: ["https://www.youtube-nocookie.com/embed/*"] },
+        (details, callback) => {
+          const headers = details.requestHeaders;
+          if (isBoardPlayerRequest(details)) headers.Referer = "https://com.maiconkevyn.solaris/";
+          callback({ requestHeaders: headers });
+        },
       );
       vault = await startVault();
       registerIPC();
