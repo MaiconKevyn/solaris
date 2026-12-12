@@ -16,6 +16,7 @@ import {
   setCachedPdf,
   updateCachedPdfAnnotations,
 } from "./pdfCache";
+import PdfFind from "./PdfFind";
 import { ChevronLeft, ChevronRight, LayoutGrid } from "lucide-react";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = "solaris://app/pdf.worker.min.mjs";
@@ -28,6 +29,7 @@ const PdfPage = memo(function PdfPage({
   metric,
   zoom,
   initialNear,
+  match,
   scrollContainerRef,
   editMode,
   settings,
@@ -53,7 +55,6 @@ const PdfPage = memo(function PdfPage({
 
   // Virtualize PDF page rendering with IntersectionObserver (pre-render 700px ahead)
   useEffect(() => {
-    if (shouldRender) return;
     const el = shellRef.current;
     const root = scrollContainerRef?.current || null;
     if (!el || typeof IntersectionObserver === "undefined") {
@@ -62,19 +63,24 @@ const PdfPage = memo(function PdfPage({
     }
     const io = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setShouldRender(true);
-          io.disconnect();
-        }
+        setShouldRender(entries.at(-1).isIntersecting);
       },
       { root, rootMargin: "700px 0px" },
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [shouldRender, scrollContainerRef]);
+  }, [scrollContainerRef]);
 
   useEffect(() => {
-    if (!shouldRender) return;
+    if (!shouldRender) {
+      const canvas=canvasRef.current;
+      if(canvas && (canvas.width!==300 || canvas.height!==150)){
+        canvas.width=300;
+        canvas.height=150;
+        canvas.style.width=canvas.style.height="";
+      }
+      return;
+    }
     let active = true;
     let renderTask = null;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -143,6 +149,7 @@ const PdfPage = memo(function PdfPage({
       style={{ width: dims.width, height: dims.height }}
     >
       <canvas ref={canvasRef} className="pdf-page-canvas" />
+      {match?.rects.map((rect,i)=><span key={i} className="pdf-search-match" style={rect}/>)}
       <AnnotationLayer className="pdf-annot-svg" viewBox={`0 0 1000 ${vbHeight}`} settings={settings}
         editing={editMode} items={items} onChange={(next, history) => onChange(pageNumber, next, history)}
         noteLabel="Anotação de texto no PDF" />
@@ -174,6 +181,8 @@ export default function PdfAnnotator({
       ? Math.min(cachedPdfInitial.doc.numPages, Number(initialView?.page) || 1)
       : Number(initialView?.page) || 1,
   );
+  const [pageInput,setPageInput]=useState(null);
+  const [match,setMatch]=useState(null);
   const [currentPage, setCurrentPage] = useState(initialPage);
   const [zoom, setZoom] = useState(
     Number.isFinite(initialView?.zoom)
@@ -452,7 +461,7 @@ export default function PdfAnnotator({
     if (!editMode) return;
     const onKey = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
-        if (document.activeElement?.tagName === "TEXTAREA") return;
+        if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
         e.preventDefault();
         if (e.shiftKey) handleRedo();
         else handleUndo();
@@ -462,6 +471,11 @@ export default function PdfAnnotator({
     return () => window.removeEventListener("keydown", onKey);
   }, [editMode, handleUndo, handleRedo]);
 
+  useLayoutEffect(()=>{
+    if (!match) return;
+    const el=scrollRef.current?.querySelector(".pdf-search-match");
+    el?.scrollIntoView({block:"center",inline:"nearest"});
+  },[match]);
   const jumpToPage = (p) => {
     const clamped = Math.max(1, Math.min(numPages, p));
     setCurrentPage(clamped);
@@ -542,9 +556,18 @@ export default function PdfAnnotator({
             >
               <ChevronLeft size={14} />
             </button>
-            <span>
-              {numPages ? t("Pág. {0} / {1}", currentPage, numPages) : "PDF"}
-            </span>
+            <input className="page-jump" aria-label={t("Ir para página")} inputMode="numeric"
+              value={pageInput ?? currentPage} disabled={!numPages} onFocus={e=>e.target.select()}
+              onChange={e=>setPageInput(e.target.value.replace(/\D/g,""))}
+              onKeyDown={e=>{
+                if(e.key==="Enter")e.target.blur();
+                if(e.key==="Escape"){setPageInput(null);e.target.value=String(currentPage);e.target.blur();}
+              }}
+              onBlur={e=>{
+                if (e.target.value) jumpToPage(Number(e.target.value));
+                setPageInput(null);
+              }} />
+            <span>/ {numPages}</span>
             <button
               type="button"
               className="icon"
@@ -563,6 +586,7 @@ export default function PdfAnnotator({
             inLabel={t("Aumentar zoom do PDF")}
           />
 
+          <PdfFind doc={pdfDoc} page={currentPage} onSelect={setMatch}/>
           {(totalAnnotations > 0 || saveState !== "Salvo") && (
             <span className="badge-pill" role="status">
               {totalAnnotations > 0 && (
@@ -627,6 +651,7 @@ export default function PdfAnnotator({
               pageNumber={p}
               metric={pageMetrics[p - 1]}
               zoom={zoom}
+              match={match?.page===p ? match : null}
               initialNear={Math.abs(p - initialPage) <= 2}
               scrollContainerRef={scrollRef}
               editMode={editMode}

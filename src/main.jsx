@@ -5,6 +5,7 @@ import React, {
   Suspense,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -59,6 +60,7 @@ import {
 } from "lucide-react";
 import Preview, { LocalImage, extractOutline, extractTags } from "./Preview";
 import { freePosition } from "./boardLayout.mjs";
+import CanvasReader from "./CanvasReader";
 import Board, { parseBoard } from "./Board";
 import { HtmlViewer, WordViewer } from "./DocumentViewers";
 import { useDocumentWheelZoom } from "./documentWheelZoom";
@@ -71,7 +73,7 @@ import ZoomControls, { clampDocumentZoom } from "./ZoomControls";
 import { buildExportHtml } from "./exporter";
 import { documentSession } from "./document";
 import {
-  deleteViewState,
+  deleteViewState, readSession, writeSession, hasLegacyState, importLegacyState,
   flushViewState,
   getViewState,
   patchViewState,
@@ -82,16 +84,16 @@ import { docReadCache } from "./renderCache";
 import SidebarResizeHandle, { useSidebarWidth } from "./SidebarResizeHandle";
 import FolderColorControls from "./FolderColorControls";
 import {
-  findAncestorProjectGuide,
-  hexToRgba,
   isFolderColor,
   normalizeFolderHighlight,
   readFolderColors,
   readFolderHighlights,
-  resolveFolderHighlight,
   saveFolderColors,
   saveFolderHighlights,
 } from "./sidebarPreferences";
+import VersionHistory from "./VersionHistory";
+import FileTree, { fileIcons, leaf, title } from "./FileTree";
+import { revealLine, toggleTask } from "./noteNavigation";
 import "./style.css";
 
 window.EXCALIDRAW_ASSET_PATH = "solaris://app/";
@@ -99,9 +101,6 @@ const Drawing = lazy(() => import("./Drawing"));
 const PdfAnnotator = lazy(() => import("./PdfAnnotator"));
 const api = window.solaris;
 
-const leaf = (path) => path?.split("/").pop() || "";
-const title = (path) =>
-  leaf(path).replace(/\.(?:md|markdown|excalidraw|sboard|canvas)$/i, "");
 const fileStem = (path) => leaf(path).replace(/\.[^.]+$/, "");
 const parent = (path) => path?.split("/").slice(0, -1).join("/") || "";
 
@@ -134,17 +133,6 @@ function saveBookmarks(vaultName, list) {
     // ignore storage errors
   }
 }
-
-const fileIcons = {
-  folder: Folder,
-  board: LayoutGrid,
-  drawing: PenTool,
-  note: FileText,
-  html: FileCode2,
-  pdf: FileSpreadsheet,
-  word: FileText,
-  attachment: Paperclip,
-};
 
 const types = {
   note: "Nota Markdown",
@@ -234,6 +222,30 @@ function Modal({ heading, close, wide = false, children }) {
   );
 }
 
+function QuickInsert({ children }) {
+  const [expanded, setExpanded] = useState(false);
+  const bar = useRef();
+  useEffect(() => {
+    if (!expanded) return;
+    function dismiss(e) {
+      if (e.key === "Escape" || !bar.current?.contains(e.target)) setExpanded(false);
+    }
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", dismiss);
+    };
+  }, [expanded]);
+  return (
+    <div ref={bar} className="md-quickbar" aria-label={t("Inserção rápida")}>
+      <button className="insert-toggle" type="button" aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}>{t("Inserir…")}</button>
+      <div className="insert-options" onClick={() => setExpanded(false)}>{children}</div>
+    </div>
+  );
+}
+
 function App() {
   const language = useLanguage();
   const sidebarSize = useSidebarWidth();
@@ -252,19 +264,64 @@ function App() {
     [formatMenuOpen, setFormatMenuOpen] = useState(false);
   const [history, setHistory] = useState([]),
     [historyIndex, setHistoryIndex] = useState(-1);
+  const [resume, setResume] = useState(true);
+  const [readyVault, setReadyVault] = useState(null);
   const [bookmarks, setBookmarks] = useState([]);
   const [folderColors, setFolderColors] = useState({});
   const [folderHighlights, setFolderHighlights] = useState({});
   const [selectedFolder, setSelectedFolder] = useState(null);
+  const [retryTrash, setRetryTrash] = useState(null);
+  const [versions,setVersions] = useState(null);
+  const [movePreview,setMovePreview] = useState(null);
+  const [linkPrompt,setLinkPrompt] = useState(null);
+  const [conversion, setConversion] = useState(null);
   const [showInspector, setShowInspector] = useState(false);
+  useEffect(()=>{
+    if (!showInspector || mode!=="split") return;
+    const dismiss = event=>{
+      if(event.key==="Escape" && !event.defaultPrevented && !document.querySelector("dialog[open]")) setShowInspector(false);
+    };
+    window.addEventListener("keydown",dismiss);
+    return ()=>window.removeEventListener("keydown",dismiss);
+  },[mode,showInspector]);
   const [backlinks, setBacklinks] = useState([]);
   const [status, setStatus] = useState("Salvo no Mac"),
-    [notice, notify] = useState("");
+    [alert, setAlert] = useState(null);
+  const notice = alert?.message;
+  const notify = React.useCallback((message, success = false) =>
+    setAlert(message ? { message:String(message).replace(/^Error invoking remote method .*?: Error: /,""), success } : null), []);
+  const tabsRef = useRef();
+  useLayoutEffect(() => {
+    const strip = tabsRef.current;
+    if (!strip) return;
+    function reveal() {
+      const tab = strip.querySelector(".tab-item.active");
+      if (!tab) return;
+      const visible = strip.getBoundingClientRect(), active = tab.getBoundingClientRect();
+      strip.scrollLeft += Math.min(0, active.left - visible.left) || Math.max(0, active.right - visible.right);
+    }
+    const observer = new ResizeObserver(reveal);
+    observer.observe(strip);
+    reveal();
+    return () => observer.disconnect();
+  }, [openTabs, file?.name, language]);
   const [collapsed, collapse] = useState(new Set()),
     [query, search] = useState(""),
     [searchMode, setSearchMode] = useState("name"),
     [contentMatches, setContentMatches] = useState([]),
     [sidebar, showSidebar] = useState(true);
+  const [searchState, setSearchState] = useState(null);
+  const [indexVersion, bumpIndex] = useState(0);
+  useEffect(()=>api.onFilesChanged((id,names)=>{
+    if (id !== scope.current?.id) return;
+    if (names.includes("*")) docReadCache.clearPrefix(id+"::");
+    else for (const name of names) docReadCache.delete(id+"::"+name);
+    bumpIndex(n=>n+1);
+  }),[]);
+  const [hit, setHit] = useState(null);
+  const [resultIndex, setResultIndex] = useState(0);
+  const [limit, setLimit] = useState(60);
+  const [taskUndo, setTaskUndo] = useState(null);
   const [ctxMenu, setCtxMenu] = useState(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [draggedPath, setDraggedPath] = useState(null),
@@ -318,10 +375,10 @@ function App() {
             newName +
             ".",
         );
-        api
-          .list(scope.current.id)
-          .then(setEntries)
-          .catch((e) => notify(e.message));
+        const owner = scope.current;
+        api.list(owner.id)
+          .then(list => { if (owner === scope.current) setEntries(list); })
+          .catch(e => { if (owner === scope.current) notify(e.message); });
       },
     );
   const draft = session.current;
@@ -343,9 +400,9 @@ function App() {
     }
   }
 
-  function load(next, editMode = false, recordHistory = true) {
+  function savePosition() {
     // Save active Markdown scroll position right before leaving current file
-    if (scope.current?.name && file?.name) {
+    if (scope.current?.id === vault?.id && vault && file?.name) {
       const patch = {};
       if (proseWrapRef.current) {
         patch.previewScrollTop = Math.round(proseWrapRef.current.scrollTop);
@@ -355,25 +412,32 @@ function App() {
         patch.cursorPos = editorRef.current.selectionStart ?? 0;
       }
       if (Object.keys(patch).length) {
-        patchViewState(scope.current.name, file.name, patch);
+        patchViewState(scope.current.storageKey, file.name, patch);
       }
     }
-    // Cache flushed current doc in RAM for 0ms return on tab switch
+  }
+
+  function load(next, editMode = false, recordHistory = true) {
+    savePosition();
     const prevDoc = draft.current();
-    if (scope.current?.id && prevDoc?.name && prevDoc.content !== null) {
+    if (prevDoc?.name !== next?.name) setAlert(prev => prev?.success ? null : prev);
+    if (scope.current?.id === vault?.id && prevDoc?.name && prevDoc.name !== next?.name && prevDoc.content !== null) {
       docReadCache.set(`${scope.current.id}::${prevDoc.name}`, {
         doc: { ...prevDoc },
         ts: Date.now(),
       });
     }
+    setHit(null);
+    setLinkPrompt(null);
+    setTaskUndo(null);
     draft.open(next);
     setFile(next && { ...next, viewId: crypto.randomUUID() });
     setBody(next?.content ?? "");
     const savedView =
-      scope.current?.name && next?.name
-        ? getViewState(scope.current.name, next.name)
+      scope.current?.storageKey && next?.name
+        ? getViewState(scope.current.storageKey, next.name)
         : null;
-    if (editMode) {
+    if (editMode || savedView?.mdMode === "edit") {
       setMode("edit");
     } else if (savedView?.mdMode === "split") {
       setMode("split");
@@ -405,12 +469,14 @@ function App() {
   }
 
   async function openFile(fileName, editMode = false, recordHistory = true) {
+    const requestVault = scope.current;
     const cacheKey = `${scope.current.id}::${fileName}`;
     const cached = docReadCache.get(cacheKey);
     if (cached && Date.now() - cached.ts < 8000) {
       load(cached.doc, editMode, recordHistory);
     } else {
-      const next = await api.read(scope.current.id, fileName);
+      const next = await api.read(requestVault.id, fileName);
+      if (scope.current !== requestVault) return;
       docReadCache.set(cacheKey, { doc: next, ts: Date.now() });
       load(next, editMode, recordHistory);
     }
@@ -421,15 +487,19 @@ function App() {
 
   async function loadSnippets(vaultId) {
     try {
-      setSnippets(await api.listSnippets(vaultId));
+      const list = await api.listSnippets(vaultId);
+      if (vaultId === scope.current.id) setSnippets(list);
     } catch {
-      setSnippets([]);
+      if (vaultId === scope.current.id) setSnippets([]);
     }
   }
 
   async function openVault(next) {
     setLanguage(next.language);
     document.documentElement.lang = next.language;
+    setReadyVault(null);
+    load(null, false, false);
+    flushViewState();
     invalidatePdfCache();
     docReadCache.clear();
     scope.current = next;
@@ -439,23 +509,68 @@ function App() {
     setHistory([]);
     setHistoryIndex(-1);
     setSelectedFolder(null);
-    setBookmarks(loadBookmarks(next.name));
+    setBookmarks(loadBookmarks(next.storageKey));
+    setSnippets([]);
+    setRetryTrash(null);
+    setShowInspector(false);
+    setMovePreview(null);
+    setVersions(null);
+    setModal("");
+    setCtxMenu(null);
+    setPaletteOpen(false);
+    setSearchMode("name");
+    setBacklinks([]);
+    notify("");
     setFolderColors(readFolderColors(next.storageKey));
     setFolderHighlights(readFolderHighlights(next.storageKey));
     search("");
     setContentMatches([]);
+    setLimit(60);
+    setResultIndex(0);
     collapse(new Set());
-    load(null, false, false);
     const [files] = await Promise.all([
       api.list(next.id),
       loadSnippets(next.id),
     ]);
+    if (scope.current !== next) return;
     setEntries(files);
-    const first =
+    const restored = readSession(next.storageKey);
+    const paths = new Set(files.filter(e => e.kind !== "folder").map(e => e.name));
+    const dirs = new Set(files.filter(e => e.kind === "folder").map(e => e.name));
+    const tabs = [...new Set((restored.tabs || []).filter(name => paths.has(name)))];
+    const active = tabs.includes(restored.active) ? restored.active : tabs.at(-1);
+    setResume(restored.enabled !== false);
+    setOpenTabs(tabs);
+    const first = (active && {name: active}) ||
       files.find((e) => e.name === "Primeiros passos.md") ||
       files.find((e) => e.kind === "note") ||
       files.find((e) => e.kind !== "folder");
     if (first) await openFile(first.name);
+    if (scope.current !== next) return;
+    collapse(new Set((restored.collapsed || []).filter(name => dirs.has(name))));
+    setReadyVault(next.id);
+  }
+
+  useEffect(() => {
+    if (!vault || readyVault !== vault.id || scope.current?.id !== vault.id) return;
+    writeSession(vault.storageKey, resume, openTabs, file?.name, collapsed);
+  }, [vault, readyVault, resume, openTabs, file?.name, collapsed]);
+
+  useEffect(() => {
+    if (vault && file?.kind !== "folder" && file?.name && /\.(md|markdown)$/i.test(file.name))
+      patchViewState(vault.storageKey, file.name, { mdMode: mode });
+  }, [vault, file?.name, mode]);
+
+  function claimLegacy() {
+    const paths = new Set(entries.map(entry => entry.name));
+    importLegacyState(vault.name, vault.storageKey, paths);
+    const old = loadBookmarks(vault.name).filter(name => paths.has(name));
+    const favorites = [...new Set([...bookmarks, ...old])];
+    saveBookmarks(vault.storageKey, favorites);
+    saveBookmarks(vault.name, []);
+    setBookmarks(favorites);
+    setModal("");
+    notify(t("Preferências importadas. Reabra o arquivo para aplicá-las."), true);
   }
 
   useEffect(() => {
@@ -507,16 +622,16 @@ function App() {
     if (patch.mdAlign !== undefined) setMdAlign(patch.mdAlign);
     if (patch.mdFont !== undefined) setMdFont(patch.mdFont);
     if (patch.mdZoom !== undefined) setMdZoom(patch.mdZoom);
-    if (vault?.name && file?.name) {
-      patchViewState(vault.name, file.name, patch);
+    if (vault?.storageKey && file?.name) {
+      patchViewState(vault.storageKey, file.name, patch);
     }
   }
 
   // Restore saved Markdown scroll & cursor position when opening or switching mode
   useEffect(() => {
-    if (!vault?.name || !file?.name || inferKind(entries, file.name) !== "note")
+    if (!vault?.storageKey || !file?.name || inferKind(entries, file.name) !== "note")
       return;
-    const saved = getViewState(vault.name, file.name);
+    const saved = getViewState(vault.storageKey, file.name);
     if (!saved) return;
     const raf = requestAnimationFrame(() => {
       if (proseWrapRef.current && Number.isFinite(saved.previewScrollTop)) {
@@ -535,7 +650,7 @@ function App() {
       }
     });
     return () => cancelAnimationFrame(raf);
-  }, [vault?.name, file?.viewId, mode]);
+  }, [vault?.storageKey, file?.viewId, mode]);
 
   // Refresh real backlinks whenever active file or inspector changes
   useEffect(() => {
@@ -555,30 +670,52 @@ function App() {
     return () => {
       active = false;
     };
-  }, [vault, file?.name, showInspector, entries]);
+  }, [vault, file?.name, showInspector, entries, indexVersion]);
 
-  // Debounced full-text vault content search
+  const pending = searchState?.query !== query || searchState?.limit !== limit;
   useEffect(() => {
-    if (!vault || searchMode !== "content" || !query.trim()) {
-      setContentMatches([]);
-      return;
-    }
+    setContentMatches([]);
+    setSearchState(null);
+    if (!vault || searchMode !== "content" || !query.trim()) return;
     let active = true;
-    const t = setTimeout(() => {
-      api
-        .searchContent(vault.id, query.trim())
-        .then((res) => {
-          if (active) setContentMatches(res);
-        })
-        .catch(() => {
-          if (active) setContentMatches([]);
-        });
-    }, 180);
+    const timer = setTimeout(async () => {
+      try {
+        const results = await api.searchContent(vault.id, query.trim(), limit+1);
+        if (!active) return;
+        setContentMatches(results.slice(0,limit));
+        setSearchState({query,limit,more:results.length>limit});
+      } catch (error) {
+        if (active) setSearchState({query,limit,error:error.message});
+      }
+    }, 65);
     return () => {
       active = false;
-      clearTimeout(t);
+      clearTimeout(timer);
+      api.cancelSearch(vault.id).catch(()=>{});
     };
-  }, [vault, searchMode, query]);
+  }, [vault, searchMode, query, limit, indexVersion]);
+
+  function chooseHit(match) {
+    if (!match || pending) return;
+    run(async () => {
+      docReadCache.delete(vault.id+"::"+match.name);
+      await openFile(match.name);
+      setHit({...match,term:query.trim()});
+    });
+  }
+  function searchKey(e) {
+    if (searchMode !== "content" || !contentMatches.length || pending) return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      chooseHit(contentMatches[resultIndex]);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const n = contentMatches.length;
+      const next = (resultIndex + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+      setResultIndex(next);
+      document.querySelectorAll(".search-hit")[next]?.scrollIntoView({ block:"nearest" });
+    }
+  }
 
   function choose() {
     run(async () => {
@@ -653,7 +790,19 @@ function App() {
 
   async function applyRenameOrMove(oldPath, targetPath) {
     if (targetPath === oldPath) return;
-    await api.rename(vault.id, oldPath, targetPath);
+    const plan = await api.planMove(vault.id, oldPath, targetPath);
+    if (plan.changes.length || plan.ambiguous) {
+      setMovePreview(plan);
+      setFormError("");
+      setModal("movePreview");
+      return;
+    }
+    await finishMove(plan.id);
+  }
+
+  async function finishMove(id, update=true, undo=false) {
+    const {from:oldPath,to:targetPath,updated:modified} = await api.commitMove(vault.id,id,update,undo);
+    setModal("");
     const updated = await api.list(vault.id);
     setEntries(updated);
     const oldPrefix = oldPath + "/";
@@ -668,7 +817,7 @@ function App() {
     setSelectedFolder((dir) => dir && remap(dir));
     setBookmarks((prev) => {
       const next = prev.map(remap);
-      if (vault) saveBookmarks(vault.name, next);
+      if (vault) saveBookmarks(vault.storageKey, next);
       return next;
     });
     const renamedColors = Object.fromEntries(Object.entries(folderColors).map(([path, color]) => [remap(path), color]));
@@ -680,7 +829,7 @@ function App() {
     setFolderHighlights(renamedHighlights);
     saveFolderHighlights(vault.storageKey, renamedHighlights);
     if (vault) {
-      renameViewState(vault.name, oldPath, targetPath);
+      renameViewState(vault.storageKey, oldPath, targetPath);
       invalidatePdfCache(vault.id, oldPath);
       docReadCache.clearPrefix(`${vault.id}::`);
     }
@@ -691,7 +840,10 @@ function App() {
       setFile((old) => ({ ...old, name: nextName }));
       collapse((old) => new Set([...old].filter((dir) => !nextName.startsWith(dir + "/"))));
     }
-    notify(t("Movido/renomeado para ") + targetPath + ".");
+    if (active && modified.includes(active.name)) {
+      load(await api.read(vault.id,active.name),false,false);
+    }
+    setAlert({message:t("Movido/renomeado para ") + targetPath + ".", success:true, undo:undo ? null : id});
   }
 
   function submitRenameOrMove(e) {
@@ -702,8 +854,8 @@ function App() {
       if (!base || /[/\\]/.test(base) || base.startsWith("."))
         throw new Error(t("Informe um nome válido."));
       const targetPath = folder ? folder + "/" + base : base;
-      await applyRenameOrMove(manageTarget.name, targetPath);
       setModal("");
+      await applyRenameOrMove(manageTarget.name, targetPath);
     });
   }
 
@@ -721,7 +873,14 @@ function App() {
   function trashItem(targetName) {
     run(async () => {
       const prefix = targetName + "/";
-      await api.trash(vault.id, targetName);
+      try {
+        await api.trash(vault.id, targetName);
+      } catch (error) {
+        setModal("");
+        setRetryTrash({ name: targetName, vaultId: vault.id, message: error.message.replace(/^Error invoking remote method [^:]+:[^:]+: Error: /,"") });
+        return;
+      }
+      setRetryTrash(null);
       const updated = await api.list(vault.id);
       setEntries(updated);
       const remainingTabs = openTabs.filter(
@@ -730,7 +889,7 @@ function App() {
       setOpenTabs(remainingTabs);
       setBookmarks((prev) => {
         const next = prev.filter((b) => b !== targetName && !b.startsWith(prefix));
-        if (vault) saveBookmarks(vault.name, next);
+        if (vault) saveBookmarks(vault.storageKey, next);
         return next;
       });
       const remainingColors = Object.fromEntries(
@@ -744,7 +903,7 @@ function App() {
       setFolderHighlights(remainingHighlights);
       saveFolderHighlights(vault.storageKey, remainingHighlights);
       if (vault) {
-        deleteViewState(vault.name, targetName);
+        deleteViewState(vault.storageKey, targetName);
         invalidatePdfCache(vault.id, targetName);
         docReadCache.clearPrefix(`${vault.id}::`);
       }
@@ -756,7 +915,7 @@ function App() {
         }
       }
       setModal("");
-      notify(t("Movido para a Lixeira: ") + targetName);
+      notify(t("Movido para a Lixeira: ") + targetName, true);
     });
   }
 
@@ -765,7 +924,7 @@ function App() {
       const res = await api.duplicate(vault.id, targetName);
       setEntries(await api.list(vault.id));
       await openFile(res.name);
-      notify(t("Duplicado como ") + res.name + ".");
+      notify(t("Duplicado como ") + res.name + ".", true);
     });
   }
 
@@ -776,11 +935,11 @@ function App() {
       const next = exists
         ? prev.filter((b) => b !== targetName)
         : [targetName, ...prev];
-      saveBookmarks(vault.name, next);
+      saveBookmarks(vault.storageKey, next);
       notify(
         exists
           ? t("Removido dos favoritos: ") + leaf(targetName)
-          : t("Adicionado aos favoritos: ") + leaf(targetName),
+          : t("Adicionado aos favoritos: ") + leaf(targetName), true,
       );
       return next;
     });
@@ -789,7 +948,7 @@ function App() {
   function copyText(text, message) {
     navigator.clipboard
       ?.writeText(text)
-      .then(() => notify(message))
+      .then(() => notify(message, true))
       .catch(() => notify(t("Não foi possível copiar para a área de transferência.")));
   }
 
@@ -803,7 +962,7 @@ function App() {
   }
 
   function openExportModal(targetFile = file) {
-    if (!targetFile) return;
+    if (!targetFile || /\.canvas$/i.test(targetFile.name)) return;
     if (inferKind(entries, targetFile.name) === "pdf") {
       return run(async () => {
         const buildPdf = annotatedPdfExportRef.current;
@@ -812,7 +971,7 @@ function App() {
         const saved = await api.saveAnnotatedPdf(vault.id, targetFile.name, bytes);
         if (!saved) return;
         setEntries(await api.list(vault.id));
-        notify(t("Cópia anotada salva em ") + saved.name);
+        notify(t("Cópia anotada salva em ") + saved.name, true);
       });
     }
     const stem = title(targetFile.name);
@@ -835,14 +994,21 @@ function App() {
       const cleanFolder = folder.trim().replace(/^\/+|\/+$/g, "");
       const targetPath = cleanFolder ? cleanFolder + "/" + base : base;
       const currentKind = inferKind(entries, file.name);
-      const proseEl = proseWrapRef.current?.querySelector(".prose") || null;
+      const grid = document.querySelector(".board-bento");
+
       const htmlDoc = await buildExportHtml({
         kind: currentKind,
         name: file.name,
         body,
         vault: vault.id,
         prefs,
-        proseElement: proseEl,
+        entries, exportName:targetPath,
+        format:{pageLayout:mdLayout,textAlign:mdAlign,fontOverride:mdFont},
+        gridFrame: grid && {
+          width:grid.offsetWidth, height:grid.offsetHeight,
+          columns:getComputedStyle(grid).gridTemplateColumns,
+          rows:getComputedStyle(grid).gridTemplateRows,
+        },
       });
       const result =
         exportFormat === "pdf"
@@ -851,7 +1017,7 @@ function App() {
       setEntries(await api.list(vault.id));
       setModal("");
       await openFile(result.name);
-      notify(t("Exportado com sucesso em ") + result.name);
+      notify(t("Exportado com sucesso em ") + result.name, true);
     });
   }
 
@@ -873,15 +1039,21 @@ function App() {
         caption: "",
         allowScripts: false,
       });
-      await api.save(
+      const pinned = await api.save(
         vault.id,
         boardPath,
         JSON.stringify(parsed, null, 2),
         doc.revision,
       );
+      if (pinned.conflict) {
+        setEntries(await api.list(vault.id));
+        await openFile(pinned.name);
+        notify(t("O arquivo mudou no disco. Suas alterações foram salvas em ") + pinned.name);
+        return;
+      }
       docReadCache.delete(`${vault.id}::${boardPath}`);
       await openFile(boardPath);
-      notify(t("\"{0}\" fixado no quadro {1}.", nodeSpec.title, boardPath));
+      notify(t("\"{0}\" fixado no quadro {1}.", nodeSpec.title, boardPath), true);
     });
   }
 
@@ -959,7 +1131,7 @@ function App() {
         collapse(old => new Set([...old].filter(dir => dir !== dest && !dest.startsWith(dir + "/"))));
         const count = droppedFiles.length - errors.length;
         const copied = count === 1 ? t("1 item copiado") : count + t(" itens copiados");
-        notify([copied + t(" para ") + (dest || t("a raiz do cofre")) + ".", ...errors].join(" · "));
+        notify([copied + t(" para ") + (dest || t("a raiz do cofre")) + ".", ...errors].join(" · "), !errors.length);
       } else if (errors.length) {
         notify(errors.join(" · "));
       }
@@ -1061,7 +1233,7 @@ function App() {
       icon: Copy,
       onClick: () => run(async () => {
         await api.copyPath(vault.id, entry.name);
-        notify(t("Caminho completo copiado."));
+        notify(t("Caminho completo copiado."), true);
       }),
     };
 
@@ -1146,7 +1318,7 @@ function App() {
 
     const dir = parent(entry.name);
     const isFav = bookmarks.includes(entry.name);
-    const exportable = ["note", "board", "drawing", "html"].includes(entry.kind);
+    const exportable = !/\.canvas$/i.test(entry.name) && ["note", "board", "drawing", "html"].includes(entry.kind);
     const wikiName = entry.kind === "note" ? title(entry.name) : leaf(entry.name);
 
     setCtxMenu({
@@ -1234,7 +1406,9 @@ function App() {
   }
 
   function edit(text) {
-    if (!lock.current) {
+    if (!lock.current && scope.current?.id === vault?.id && draft.current()?.name === file?.name) {
+      setHit(null);
+      setTaskUndo(null);
       draft.change(text);
       setBody(text);
       if (scope.current?.id && file?.name) {
@@ -1297,6 +1471,12 @@ function App() {
 
   function detectSlashTrigger(value, caret) {
     const before = value.slice(0, caret);
+    const wiki = /\[\[([^\[\]\n|#]*)$/.exec(before);
+    if (wiki) {
+      setSlashMenu({ wiki:true, start:caret-wiki[0].length, end:caret+(value.slice(caret,caret+2)==="]]" ? 2 : 0), query:wiki[1] });
+      setSlashIndex(0);
+      return;
+    }
     const match = /(?:^|\s)\/([a-zA-Z]*)$/.exec(before);
     if (!match) {
       setSlashMenu(null);
@@ -1311,6 +1491,7 @@ function App() {
   const commands = useRef(null);
   commands.current = (cmd) => {
     if (cmd === "close") {
+      savePosition();
       flushViewState();
       run(() => api.closeReady());
       return;
@@ -1342,27 +1523,34 @@ function App() {
   const adjustMdZoom = (delta) => {
     setMdZoom((previous) => {
       const next = clampDocumentZoom(previous + delta);
-      patchViewState(vault?.name, file?.name, { mdZoom: next });
+      patchViewState(vault?.storageKey, file?.name, { mdZoom: next });
       return next;
     });
   };
   useDocumentWheelZoom(noteZoomRef, adjustMdZoom, kind === "note" && Boolean(file));
   const deferredBody = useDeferredValue(body);
-  const visible = useMemo(
-    () =>
-      entries.filter((e) =>
-        query.trim() && searchMode === "name"
-          ? e.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
-          : ![...collapsed].some((dir) => e.name.startsWith(dir + "/")),
-      ),
-    [entries, query, searchMode, collapsed],
-  );
+  useEffect(() => {
+    if (!hit || hit.name !== file?.name || deferredBody !== body) return;
+    const id = requestAnimationFrame(() => revealLine(editorRef.current,proseWrapRef.current,hit,body));
+    return () => { cancelAnimationFrame(id); CSS.highlights.delete("solaris-hit"); };
+  },[hit,file?.viewId,mode,deferredBody,body]);
+  const visible = useMemo(() => {
+    const needle = searchMode === "name" && query.trim().toLocaleLowerCase();
+    if (needle) return entries.filter(e => e.name.toLocaleLowerCase().includes(needle));
+    if (!collapsed.size) return entries;
+    return entries.filter(e => {
+      for (let i = e.name.indexOf("/"); i >= 0; i = e.name.indexOf("/", i + 1)) {
+        if (collapsed.has(e.name.slice(0, i))) return false;
+      }
+      return true;
+    });
+  }, [entries, query, searchMode, collapsed]);
   const validBookmarks = useMemo(
     () => bookmarks.filter((b) => entries.some((e) => e.name === b)),
     [bookmarks, entries],
   );
   const boardsList = useMemo(
-    () => entries.filter((e) => e.kind === "board"),
+    () => entries.filter((e) => e.kind === "board" && /\.sboard$/i.test(e.name)),
     [entries],
   );
   const firstDrawing = useMemo(
@@ -1457,6 +1645,10 @@ function App() {
   const filteredSlashCommands = useMemo(() => {
     if (!slashMenu) return [];
     const q = slashMenu.query.toLocaleLowerCase();
+    if (slashMenu.wiki) return entries.filter(e=>e.kind==="note" && e.name.toLowerCase().includes(q))
+      .slice(0,8).map(({name})=>({
+        id:name, cmd:"[[", label:name, run:range=>insertMarkdownSnippet("[[/"+name+"]]",range),
+      }));
     return slashCommands.filter(
       (item) =>
         !q ||
@@ -1464,7 +1656,10 @@ function App() {
         item.label.toLocaleLowerCase().includes(q) ||
         item.keywords.includes(q),
     );
-  }, [slashMenu, slashCommands]);
+  }, [slashMenu, slashCommands, entries]);
+  useEffect(() => {
+    if (slashMenu) document.querySelector(".slash-item.active")?.scrollIntoView({block:"nearest"});
+  },[slashMenu,slashIndex]);
   const outline = useMemo(
     () => (kind === "note" ? extractOutline(deferredBody) : []),
     [kind, deferredBody],
@@ -1485,8 +1680,9 @@ function App() {
     () => (deferredBody.trim() ? deferredBody.trim().split(/\s+/).length : 0),
     [deferredBody],
   );
+  const legacyCanvas = /\.canvas$/i.test(file?.name || "");
   const canExport =
-    file && ["note", "board", "drawing", "html", "pdf"].includes(kind);
+    file && !legacyCanvas && ["note", "board", "drawing", "html", "pdf"].includes(kind);
 
   const paletteCommands = useMemo(
     () => [
@@ -1685,7 +1881,7 @@ function App() {
           </div>
 
           {openTabs.length > 0 ? (
-            <div className="tab-strip" role="tablist" aria-label={t("Abas abertas")}>
+            <div ref={tabsRef} className="tab-strip" role="tablist" aria-label={t("Abas abertas")}>
               {openTabs.map((tabName) => {
                 const tabKind = inferKind(entries, tabName);
                 const TabIcon = fileIcons[tabKind] || FileText;
@@ -1705,7 +1901,7 @@ function App() {
                     >
                       <TabIcon size={13} />
                       <span>
-                        {["note", "drawing", "board"].includes(tabKind)
+                        {["note", "drawing", "board"].includes(tabKind) && !/\.canvas$/i.test(tabName)
                           ? title(tabName)
                           : leaf(tabName)}
                       </span>
@@ -1750,7 +1946,7 @@ function App() {
             <SolarisLogo size={30} className="brand-logo" />
             Solaris
           </div>
-          <button className="vault" onClick={choose} disabled={busy || !vault}>
+          <button className="vault" data-vault-id={readyVault} onClick={choose} disabled={busy || !vault}>
             <BookOpen />
             <span>{vault?.name || t("Abrindo cofre")}</span>
             <ChevronsUpDown />
@@ -1767,7 +1963,8 @@ function App() {
                     : t("Buscar arquivos")
                 }
                 value={query}
-                onChange={(e) => search(e.target.value)}
+                onKeyDown={searchKey}
+                onChange={(e) => { search(e.target.value); setLimit(60); setResultIndex(0); }}
               />
               <kbd>⌘ K</kbd>
             </div>
@@ -1775,14 +1972,14 @@ function App() {
               <button
                 type="button"
                 className={searchMode === "name" ? "active" : ""}
-                onClick={() => setSearchMode("name")}
+                onClick={() => { setSearchMode("name"); input.current?.focus(); }}
               >
                 {t("Nome")}
               </button>
               <button
                 type="button"
                 className={searchMode === "content" ? "active" : ""}
-                onClick={() => setSearchMode("content")}
+                onClick={() => { setSearchMode("content"); input.current?.focus(); }}
               >
                 {t("Conteúdo")}
               </button>
@@ -1891,14 +2088,16 @@ function App() {
           >
             {searchMode === "content" && query.trim() ? (
               <div className="content-search-results">
-                {contentMatches.map((m) => {
+                {pending && <p role="status" className="hint">{t("Buscando…")}</p>}
+                {!pending && contentMatches.map((m,i) => {
                   const Icon = fileIcons[m.kind] || FileText;
                   return (
                     <button
                       key={m.name + ":" + m.line}
                       type="button"
                       className={"search-hit kind-" + m.kind}
-                      onClick={() => navigate(m.name)}
+                      aria-current={i === resultIndex}
+                      onClick={() => chooseHit(m)}
                     >
                       <div className="search-hit-title">
                         <Icon className="sidebar-file-icon" size={13} />
@@ -1909,136 +2108,21 @@ function App() {
                     </button>
                   );
                 })}
-                {!contentMatches.length && (
+                {!pending && searchState?.more && <button className="more-results" onClick={() => setLimit(limit+60)}>
+                  {t("Exibindo {0} arquivos · Carregar mais",limit)}</button>}
+                {!pending && searchState?.error && <p role="alert">{searchState.error}</p>}
+                {!pending && !searchState?.error && !contentMatches.length && (
                   <p className="hint">{t("Nenhum trecho encontrado no cofre.")}</p>
                 )}
               </div>
             ) : (
               <>
-                {visible.map((entry) => {
-                  const Icon = fileIcons[entry.kind] || Paperclip,
-                    dir = entry.kind === "folder";
-                  const displayLabel = query
-                    ? entry.name
-                    : dir || ["attachment", "pdf", "html"].includes(entry.kind)
-                      ? leaf(entry.name)
-                      : title(entry.name);
-                  const isFolderSelected = dir && selectedFolder === entry.name;
-                  const folderHl = dir
-                    ? resolveFolderHighlight(entry.name, folderColors, folderHighlights, prefs.accent)
-                    : null;
-                  const projectGuide = !query
-                    ? findAncestorProjectGuide(entry.name, folderColors, folderHighlights, prefs.accent)
-                    : null;
-                  const rowStyle = folderHl
-                    ? folderHl.style === "solid"
-                      ? {
-                          "--folder-hl-color": folderHl.color,
-                          "--folder-hl-bg": folderHl.color,
-                          "--folder-hl-fg": folderHl.foreground,
-                        }
-                      : {
-                          "--folder-hl-color": folderHl.color,
-                          "--folder-hl-bg": hexToRgba(folderHl.color, dark ? 0.22 : 0.14),
-                        }
-                    : undefined;
-                  const iconStyle = dir
-                    ? folderHl?.style === "solid"
-                      ? { color: folderHl.foreground }
-                      : Object.hasOwn(folderColors, entry.name)
-                        ? { color: folderColors[entry.name] }
-                        : undefined
-                    : undefined;
-                  return (
-                    <div
-                      key={entry.name}
-                      draggable={!busy}
-                      onDragStart={(e) => {
-                        setDraggedPath(entry.name);
-                        e.dataTransfer.effectAllowed = "copyMove";
-                        e.dataTransfer.setData("text/plain", entry.name);
-                        e.dataTransfer.setData(
-                          "application/x-solaris-entry",
-                          JSON.stringify({ name: entry.name, kind: entry.kind }),
-                        );
-                      }}
-                      onDragEnd={() => {
-                        setDraggedPath(null);
-                        setDragOverTarget(null);
-                      }}
-                      data-folder={dir ? entry.name : undefined}
-                      data-folder-highlight={folderHl ? folderHl.style : undefined}
-                      data-project-guide={projectGuide ? "true" : undefined}
-                      style={rowStyle}
-                      className={
-                        "entry-row" +
-                        (file?.name === entry.name ? " active" : "") +
-                        (isFolderSelected ? " folder-selected" : "") +
-                        (folderHl ? " folder-hl-" + folderHl.style : "") +
-                        (dragOverTarget === entry.name ? " drag-over" : "")
-                      }
-                      onContextMenu={(e) => openEntryContextMenu(e, entry)}
-                    >
-                      {projectGuide && (
-                        <span
-                          className="entry-project-guide"
-                          aria-hidden="true"
-                          style={{
-                            left: 14 + Math.min(8, projectGuide.depth) * 12,
-                            backgroundColor: hexToRgba(projectGuide.color, dark ? 0.62 : 0.5),
-                          }}
-                        />
-                      )}
-                      <button
-                        disabled={busy}
-                        title={entry.name}
-                        className={
-                          "entry kind-" +
-                          entry.kind +
-                          (file?.name === entry.name ? " active" : "")
-                        }
-                        style={{
-                          paddingLeft:
-                            10 +
-                            (query
-                              ? 0
-                              : Math.min(8, entry.name.split("/").length - 1)) *
-                              12,
-                        }}
-                        onClick={() => {
-                          if (dir) {
-                            setSelectedFolder(entry.name);
-                            collapse((old) => {
-                              const next = new Set(old);
-                              if (!next.delete(entry.name)) next.add(entry.name);
-                              return next;
-                            });
-                          } else {
-                            navigate(entry.name);
-                          }
-                        }}
-                      >
-                        {dir &&
-                          (collapsed.has(entry.name) ? (
-                            <ChevronRight size={12} />
-                          ) : (
-                            <ChevronDown size={12} />
-                          ))}
-                        <Icon className="sidebar-file-icon" size={15} style={iconStyle} />
-                        <span>{displayLabel}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="entry-more"
-                        title={t("Ações de ") + leaf(entry.name)}
-                        aria-label={t("Ações de ") + entry.name}
-                        onClick={(e) => openEntryContextMenu(e, entry)}
-                      >
-                        <MoreHorizontal size={14} />
-                      </button>
-                    </div>
-                  );
-                })}
+                <FileTree visible={visible} active={file?.name} query={query} selectedFolder={selectedFolder}
+                  folderColors={folderColors} folderHighlights={folderHighlights} accent={prefs.accent} dark={dark}
+                  draggedPath={draggedPath} dragOverTarget={dragOverTarget} busy={busy} collapsed={collapsed}
+                  navigate={navigate} openEntryContextMenu={openEntryContextMenu} language={language}
+                  setDraggedPath={setDraggedPath} setDragOverTarget={setDragOverTarget}
+                  collapse={collapse} setSelectedFolder={setSelectedFolder} />
                 {!visible.length && (
                   <p className="hint">
                     {query ? t("Nenhum arquivo encontrado.") : t("Cofre vazio.")}
@@ -2063,9 +2147,33 @@ function App() {
       )}
 
       <main>
+        {retryTrash?.vaultId === vault?.id && retryTrash && (
+          <div className="notice" role="alert">
+            <span>{retryTrash.message}</span>
+            <button type="button" onClick={() => trashItem(retryTrash.name)} disabled={busy}>{t("Tentar novamente")}</button>
+            <IconButton label={t("Dispensar aviso")} onClick={() => setRetryTrash(null)}><X /></IconButton>
+          </div>
+        )}
+        {linkPrompt && <div className="notice link-prompt" role="status">
+          {linkPrompt.missing ? <>
+            <span>{t("Nota ausente · {0}",linkPrompt.missing)}</span>
+            <button className="primary" disabled={busy} onClick={() => run(async () => {
+              const doc = await api.createLinkedNote(vault.id,linkPrompt.missing);
+              setEntries(await api.list(vault.id));
+              search("");
+              load(doc,true);
+              requestAnimationFrame(()=>editorRef.current?.focus());
+            })}>{t("Criar nota")}</button>
+          </> : <>
+            <span>{t("Escolha o destino")}</span>
+            {linkPrompt.choices.map(name => <button key={name} onClick={()=>navigate(name)}>{name}</button>)}
+          </>}
+          <IconButton label={t("Fechar")} onClick={()=>setLinkPrompt(null)}><X /></IconButton>
+        </div>}
         {notice && (
           <div className="notice" role="alert">
             <span>{notice}</span>
+            {alert.undo && <button disabled={busy} onClick={() => run(() => finishMove(alert.undo,true,true))}>{t("Desfazer mudança")}</button>}
             <IconButton label={t("Dispensar aviso")} onClick={() => notify("")}>
               <X />
             </IconButton>
@@ -2100,8 +2208,8 @@ function App() {
                       aria-pressed={!pdfEditMode}
                       onClick={() => {
                         setPdfEditMode(false);
-                        if (vault?.name && file?.name) {
-                          patchViewState(vault.name, file.name, {
+                        if (vault?.storageKey && file?.name) {
+                          patchViewState(vault.storageKey, file.name, {
                             pdfEditMode: false,
                           });
                         }
@@ -2117,8 +2225,8 @@ function App() {
                       aria-pressed={pdfEditMode}
                       onClick={() => {
                         setPdfEditMode(true);
-                        if (vault?.name && file?.name) {
-                          patchViewState(vault.name, file.name, {
+                        if (vault?.storageKey && file?.name) {
+                          patchViewState(vault.storageKey, file.name, {
                             pdfEditMode: true,
                           });
                         }
@@ -2251,9 +2359,11 @@ function App() {
                           key={key}
                           aria-pressed={mode === key}
                           onClick={() => {
+                            savePosition();
                             setMode(key);
-                            if (vault?.name && file?.name) {
-                              patchViewState(vault.name, file.name, {
+                            if (key !== "read") requestAnimationFrame(()=>editorRef.current?.focus());
+                            if (vault?.storageKey && file?.name) {
+                              patchViewState(vault.storageKey, file.name, {
                                 mdMode: key,
                               });
                             }
@@ -2293,6 +2403,7 @@ function App() {
                   <button
                     type="button"
                     className="toolbar-export-btn"
+                    title={t(kind === "pdf" ? "Exportar PDF anotado…" : "Exportar")}
                     disabled={kind === "pdf" && busy}
                     onClick={() => openExportModal(file)}
                   >
@@ -2309,8 +2420,10 @@ function App() {
               </div>
             </div>
 
-            <div className="workspace-row">
+            <div className={"workspace-row" + (kind === "note" && mode === "split" ? " is-split" : "")}>
               <div className="workspace-main">
+                {taskUndo && body === taskUndo.next && <button className="undo-task"
+                  onClick={() => edit(taskUndo.source)}>{t("Desfazer tarefa")}</button>}
                 {kind === "note" && (
                   <div
                     className={"note-split mode-" + mode}
@@ -2319,7 +2432,7 @@ function App() {
                   >
                     {(mode === "edit" || mode === "split") && (
                       <div className="editor-pane">
-                        <div className="md-quickbar" aria-label={t("Inserção rápida")}>
+                        <QuickInsert key={file.name}>
                           <button
                             type="button"
                             onClick={() => openCodeBoxModal("sh")}
@@ -2366,6 +2479,7 @@ function App() {
                           </button>
                           <button
                             type="button"
+                            className="quick-diagram"
                             onClick={() =>
                               insertMarkdownSnippet(
                                 "\n" + t("```mermaid\nflowchart LR\n  A[Ideia] --> B[Nota]\n```\n"),
@@ -2382,7 +2496,7 @@ function App() {
                           >
                             + Excalidraw
                           </button>
-                        </div>
+                        </QuickInsert>
                         {slashMenu && filteredSlashCommands.length > 0 && (
                           <div
                             className="slash-menu"
@@ -2423,8 +2537,8 @@ function App() {
                           spellCheck={false}
                           value={body}
                           onScroll={(e) => {
-                            if (vault?.name && file?.name) {
-                              patchViewState(vault.name, file.name, {
+                            if (vault?.storageKey && file?.name) {
+                              patchViewState(vault.storageKey, file.name, {
                                 editorScrollTop: Math.round(
                                   e.currentTarget.scrollTop,
                                 ),
@@ -2474,8 +2588,8 @@ function App() {
                         key={file.name + "-" + mode}
                         ref={proseWrapRef}
                         onScroll={(e) => {
-                          if (vault?.name && file?.name) {
-                            patchViewState(vault.name, file.name, {
+                          if (vault?.storageKey && file?.name) {
+                            patchViewState(vault.storageKey, file.name, {
                               previewScrollTop: Math.round(
                                 e.currentTarget.scrollTop,
                               ),
@@ -2485,6 +2599,15 @@ function App() {
                       >
                         <Preview
                           text={deferredBody}
+                          hit={hit}
+                          onMissing={setLinkPrompt}
+                          onTask={(line, source) => {
+                            if (busy || source !== body) return;
+                            const next = toggleTask(source,line);
+                            if (next === source) return;
+                            edit(next);
+                            setTaskUndo({source,next});
+                          }}
                           file={file.name}
                           vault={vault.id}
                           entries={entries}
@@ -2500,13 +2623,16 @@ function App() {
                   </div>
                 )}
 
-                {kind === "board" && (
+                {legacyCanvas && <CanvasReader content={file.content} busy={busy}
+                  convert={(warnings) => { setConversion(warnings); setModal("convert"); }} />}
+                {kind === "board" && !legacyCanvas && (
                   <Board
+                    onMissing={setLinkPrompt}
                     key={file.viewId}
                     initial={file.content}
                     file={file.name}
                     vault={vault.id}
-                    vaultName={vault.name}
+                    vaultName={vault.storageKey}
                     entries={entries}
                     draggedEntry={
                       draggedPath
@@ -2521,7 +2647,8 @@ function App() {
                     onVaultChange={async () => {
                       if (!vault) return;
                       try {
-                        setEntries(await api.list(vault.id));
+                        const list = await api.list(vault.id);
+                        if (vault.id === scope.current?.id) setEntries(list);
                       } catch {}
                     }}
                   />
@@ -2545,7 +2672,7 @@ function App() {
                     <PdfAnnotator
                       key={file.viewId}
                       vault={vault.id}
-                      vaultName={vault.name}
+                      vaultName={vault.storageKey}
                       file={file.name}
                       editMode={pdfEditMode}
                       boards={boardsList}
@@ -2561,7 +2688,7 @@ function App() {
                     key={file.viewId}
                     revision={draft.current()?.revision}
                     vault={vault.id}
-                    vaultName={vault.name}
+                    vaultName={vault.storageKey}
                     body={body}
                     busy={busy}
                     edit={edit}
@@ -2572,7 +2699,7 @@ function App() {
                 )}
 
                 {kind === "word" && (
-                  <WordViewer key={file.viewId} vault={vault.id} vaultName={vault.name} file={file.name} />
+                  <WordViewer key={file.viewId} vault={vault.id} vaultName={vault.storageKey} file={file.name} />
                 )}
 
                 {kind === "attachment" && (
@@ -2593,6 +2720,7 @@ function App() {
 
               {showInspector && (
                 <aside className="inspector" aria-label={t("Índice e Backlinks")}>
+                  <button className="close-index" onClick={() => setShowInspector(false)}>{t("Fechar índice")}</button>
                   {kind === "note" && (
                     <>
                       <div className="inspector-section">
@@ -2676,6 +2804,11 @@ function App() {
                 <Check size={14} />
                 {t(status)}
               </span>
+              {(kind==="note" || (kind==="board" && !legacyCanvas)) &&
+                <button className="versions" disabled={busy} onClick={()=>run(async()=>{
+                  setVersions(await api.historyList(vault.id,draft.current().name));
+                  setModal("versions");
+                })}>{t("Histórico local")}</button>}
               <span>
                 {kind === "note"
                   ? wordCount + (wordCount === 1 ? t(" palavra") : t(" palavras"))
@@ -2729,6 +2862,10 @@ function App() {
         <AppearanceStudio
           language={language}
           changeLanguage={changeLanguage}
+          resume={resume}
+          setResume={setResume}
+          claimLegacy={vault && !/^[a-f0-9]{64}$/.test(vault.name) &&
+            (hasLegacyState(vault.name) || loadBookmarks(vault.name).length) ? claimLegacy : null}
           prefs={prefs}
           update={setPrefs}
           snippets={snippets}
@@ -2743,6 +2880,51 @@ function App() {
           close={() => setModal("")}
           Modal={Modal}
         />
+      )}
+
+      {modal === "versions" && versions && <VersionHistory name={file.name} current={body}
+        vault={vault.id} initial={versions} busy={busy} close={()=>setModal("")} Modal={Modal}
+        restore={async id=>{
+          const copy=await api.historyRestore(vault.id,file.name,id);
+          await run(async()=>{
+            setEntries(await api.list(vault.id));
+            await openFile(copy.name);
+            setModal("");
+          });
+        }}/>}
+      {modal === "movePreview" && movePreview && (
+        <Modal heading={t("Revisar referências")} close={()=>setModal("")}>
+          <div className="fields">
+            <strong>{movePreview.from} → {movePreview.to}</strong>
+            {movePreview.ambiguous > 0 && <p>{t("{0} link(s) ambíguo(s) serão preservados.",movePreview.ambiguous)}</p>}
+            <div className="move-changes">{movePreview.changes.map(change=>
+              <section key={change.name}><strong>{change.name}</strong>
+                {change.examples.map(([a,b],i)=><div key={i}>{a} → {b}</div>)}
+              </section>)}</div>
+            <button className="primary" disabled={busy}
+              onClick={()=>run(()=>finishMove(movePreview.id))}>{t("Mover e atualizar links")}</button>
+            <button disabled={busy} onClick={()=>run(()=>finishMove(movePreview.id,false))}>{t("Mover sem atualizar")}</button>
+            <button disabled={busy} onClick={()=>setModal("")}>{t("Cancelar")}</button>
+            {formError && <p role="alert">{formError}</p>}
+          </div>
+        </Modal>
+      )}
+      {modal === "convert" && (
+        <Modal heading={t("Criar cópia .sboard")} close={() => setModal("")}>
+          <div className="fields">
+            <p>{t("O original será preservado.")}</p>
+            {conversion.length > 0 && <ul>{conversion.map(item => <li key={item}>{item}</li>)}</ul>}
+            <button className="primary" disabled={busy} onClick={() => run(async () => {
+              const copy = await api.convertCanvas(vault.id, file.name, file.revision);
+              setEntries(await api.list(vault.id));
+              await openFile(copy.name);
+              setModal("");
+              notify([t("Cópia criada: {0}", copy.name), ...copy.warnings].join(" · "),true);
+            })}>{t("Criar cópia")}</button>
+            <button onClick={() => setModal("")}>{t("Cancelar")}</button>
+            {formError && <p role="alert">{formError}</p>}
+          </div>
+        </Modal>
       )}
 
       {modal === "folder" && (

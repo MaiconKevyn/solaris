@@ -2,6 +2,7 @@ import { useLanguage } from "./useLanguage";
 import { t } from "../desktop/i18n.mjs";
 import React, { memo, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
+import { resolveHref } from "../desktop/links.mjs";
 import remarkGfm from "remark-gfm";
 import DOMPurify from "dompurify";
 import { Check, Code2, Copy, ExternalLink, GitFork, LayoutGrid, PenTool } from "lucide-react";
@@ -59,7 +60,7 @@ export function extractTags(markdown) {
 
 const SPACER_TOKEN = "\u2060";
 
-function preserveExtraBlankLines(raw) {
+function preserveExtraBlankLines(raw, sourceLines) {
   const lines = String(raw || "").split(/\r?\n/);
   const out = [];
   let fenceChar = null;
@@ -90,10 +91,12 @@ function preserveExtraBlankLines(raw) {
       flushBlanks(true);
       fenceChar = fenceMatch[1][0];
       fenceLen = fenceMatch[1].length;
+      sourceLines[out.length + 1] = i + 1;
       out.push(line);
       continue;
     }
     if (fenceChar) {
+      sourceLines[out.length + 1] = i + 1;
       out.push(line);
       const closeMatch = new RegExp(`^\\s*${fenceChar}{${fenceLen},}\\s*$`).exec(line);
       if (closeMatch) {
@@ -106,6 +109,7 @@ function preserveExtraBlankLines(raw) {
       if (out.length > 0) blankRun++;
     } else {
       flushBlanks(true);
+      sourceLines[out.length + 1] = i + 1;
       out.push(line);
     }
   }
@@ -242,6 +246,7 @@ export const LocalImage = memo(function LocalImage({ vault, name, alt }) {
   }
   return (
     <img
+      data-local-image={name}
       src={vaultImageUrl(vault, name)}
       alt={alt || name}
       loading="lazy"
@@ -253,25 +258,27 @@ export const LocalImage = memo(function LocalImage({ vault, name, alt }) {
 
 function BoardEmbedCard({ vault, name, navigate }) {
   const [info, setInfo] = useState(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
     if (!name) return;
     window.solaris
       .read(vault, name)
       .then((res) => {
-        if (!active || !res?.content) return;
+        if (!active) return;
+        if (!res?.content) { setFailed(true); return; }
         const parsed = JSON.parse(res.content);
         const nodes = Array.isArray(parsed.nodes) ? parsed.nodes : [];
         setInfo({ count: nodes.length, titles: nodes.slice(0, 4).map((n) => n.title || n.type) });
       })
-      .catch(() => {});
+      .catch(() => { if(active) setFailed(true); });
     return () => {
       active = false;
     };
   }, [vault, name]);
 
   return (
-    <figure className="embed-card">
+    failed ? <p role="alert">{t("Quadro inválido.")}</p> : <figure className="embed-card">
       <figcaption>
         <span>
           <LayoutGrid size={14} /> {name}
@@ -280,7 +287,7 @@ function BoardEmbedCard({ vault, name, navigate }) {
           <ExternalLink size={12} />{" "}{t("Abrir quadro")}
         </button>
       </figcaption>
-      <div className="embed-board-summary">
+      <div className="embed-board-summary" data-embed-loading={!info || undefined}>
         {info ? (
           <>
             <strong>{info.count} {info.count === 1 ? "box" : "boxes"}{" "}{t("no quadro")}</strong>
@@ -301,41 +308,7 @@ function BoardEmbedCard({ vault, name, navigate }) {
 }
 
 export function resolveLink(href, file, entries) {
-  const isEmbed = href?.startsWith("./__embed__/");
-  const wiki = isEmbed || href?.startsWith("./__wiki__/");
-  const raw = isEmbed ? href.slice(12) : wiki ? href.slice(11) : href || "";
-  let target;
-  try {
-    target = decodeURIComponent(raw).split("#")[0];
-  } catch {
-    return;
-  }
-  if (!target || /^(?:[a-z]+:|\/\/)/i.test(target)) return;
-  const folder = (file || "").split("/").slice(0, -1);
-  const path = target.startsWith("/") ? [] : [...folder];
-  for (const part of target.split("/")) {
-    if (part === "..") {
-      if (!path.length) return;
-      path.pop();
-    } else if (part && part !== ".") path.push(part);
-  }
-  const candidates = [path.join("/"), target];
-  if (wiki) {
-    candidates.push(
-      ...candidates.map((p) => p + ".md"),
-      ...candidates.map((p) => p + ".sboard"),
-      ...candidates.map((p) => p + ".excalidraw"),
-    );
-  }
-  const files = entries.filter((e) => e.kind !== "folder");
-  for (const candidate of candidates)
-    if (files.some((e) => e.name === candidate)) return candidate;
-  if (wiki) {
-    const matches = files.filter((e) =>
-      candidates.includes(e.name.split("/").pop()),
-    );
-    if (matches.length === 1) return matches[0].name;
-  }
+  return resolveHref(href,file,entries).name;
 }
 
 function textFromChildren(children) {
@@ -510,13 +483,35 @@ const Preview = memo(function Preview({
   entries,
   navigate,
   notify,
+  onTask, onMissing, hit,
   compact = false,
   pageLayout = "centered",
   textAlign = "left",
   fontOverride = "",
 }) {
   useLanguage();
-  const preparedText = preserveExtraBlankLines(text);
+  const sourceLines = [];
+  const preparedText = preserveExtraBlankLines(text, sourceLines);
+  function annotate() {
+    return root => {
+      function visit(node, taskLine) {
+        if (node.tagName === "li") taskLine = sourceLines[node.position?.start.line];
+        if (node.tagName === "input" && node.properties.type === "checkbox" && taskLine)
+          node.properties["data-task-line"] = taskLine;
+        let matched = false;
+        for (const child of node.children || []) if (visit(child, taskLine)) matched = true;
+        if (!matched && hit && node.type === "element" && node.position &&
+            /^(?:p|li|pre|blockquote|td|th|h[1-6])$/.test(node.tagName) &&
+            sourceLines[node.position.start.line] <= hit.line &&
+            sourceLines[node.position.end.line] >= hit.line) {
+          node.properties["data-search-line"] = hit.line;
+          return true;
+        }
+        return matched;
+      }
+      visit(root);
+    };
+  }
   const articleStyle = {};
   if (textAlign && textAlign !== "left") articleStyle.textAlign = textAlign;
   if (fontOverride) {
@@ -537,22 +532,30 @@ const Preview = memo(function Preview({
     >
       <Markdown
         remarkPlugins={[remarkGfm, wikiLinks, softLineBreaks]}
+        rehypePlugins={[annotate]}
         components={{
-          p({ children }) {
+          input({node, checked, ...props}) {
+            const line = node.properties["data-task-line"];
+            const enabled = Boolean(onTask && line && props.type === "checkbox");
+            return <input {...props} checked={Boolean(checked)} disabled={!enabled}
+              aria-label={t("Tarefa na linha {0}",line)}
+              onChange={enabled ? () => onTask(line, text) : undefined} />;
+          },
+          p({ children,node }) {
             const raw = textFromChildren(children);
             if (raw === SPACER_TOKEN) {
               return <div className="md-spacer" aria-hidden="true" />;
             }
-            return <p>{children}</p>;
+            return <p {...node.properties}>{children}</p>;
           },
-          h1({ children }) {
-            return <h1 id={"h-" + slugify(textFromChildren(children))}>{children}</h1>;
+          h1({ children,node }) {
+            return <h1 {...node.properties} id={"h-" + slugify(textFromChildren(children))}>{children}</h1>;
           },
-          h2({ children }) {
-            return <h2 id={"h-" + slugify(textFromChildren(children))}>{children}</h2>;
+          h2({ children,node }) {
+            return <h2 {...node.properties} id={"h-" + slugify(textFromChildren(children))}>{children}</h2>;
           },
-          h3({ children }) {
-            return <h3 id={"h-" + slugify(textFromChildren(children))}>{children}</h3>;
+          h3({ children,node }) {
+            return <h3 {...node.properties} id={"h-" + slugify(textFromChildren(children))}>{children}</h3>;
           },
           blockquote({ children }) {
             const raw = textFromChildren(children).trim();
@@ -568,15 +571,15 @@ const Preview = memo(function Preview({
             }
             return <blockquote>{children}</blockquote>;
           },
-          pre({ children }) {
+          pre({ children,node }) {
             const child = React.Children.toArray(children)[0];
             const className = child?.props?.className || "";
             const rawCode = String(child?.props?.children ?? "").replace(/\n$/, "");
             if (className === "language-mermaid") {
-              return <Diagram source={rawCode} dark={dark} />;
+              return <div {...node.properties}><Diagram source={rawCode} dark={dark} /></div>;
             }
             const langMatch = /language-([^\s]+)/.exec(className);
-            return <CodeBox code={rawCode} language={langMatch?.[1] || ""} />;
+            return <div {...node.properties}><CodeBox code={rawCode} language={langMatch?.[1] || ""} /></div>;
           },
           code({ className, children }) {
             if (className && className.startsWith("language-")) {
@@ -632,8 +635,9 @@ const Preview = memo(function Preview({
                       .catch((e) => notify(e.message));
                     return;
                   }
-                  const name = resolveLink(href, file, entries);
-                  if (name) navigate(name);
+                  const dest = resolveHref(href, file, entries);
+                  if (dest.name) navigate(dest.name);
+                  else if (onMissing && (dest.choices || dest.missing)) onMissing(dest);
                   else notify(t("Destino ausente ou ambíguo no cofre."));
                 }}
               >

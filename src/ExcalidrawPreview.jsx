@@ -185,7 +185,7 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
   }
 
   return (
-    <div className="excalidraw-preview-wrap">
+    <div className="excalidraw-preview-wrap" data-embed-loading={status === "loading" || undefined}>
       <div
         ref={hostRef}
         title={interactive && allowQuickEdit ? t("Dois cliques no texto para corrigir. Clique na forma ou use o botão direito para mudar as cores.") : undefined}

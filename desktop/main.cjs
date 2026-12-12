@@ -40,6 +40,15 @@ protocol.registerSchemesAsPrivileged([
 let vault,
   win,
   allowClose = false;
+const { History } = require("./history.cjs");
+function openNotebook(root) {
+  const notebook = new Vault(root);
+  notebook.history = new History(app.getPath("userData"),root);
+  notebook.index.onChange = names => {
+    if (win && !win.isDestroyed() && notebook === vault) win.webContents.send("solaris:index",notebook.id,names);
+  };
+  return notebook;
+}
 const configPath = () => path.join(app.getPath("userData"), "vault.json");
 const languagePath = () => path.join(app.getPath("userData"), "language");
 const descriptor = () => ({
@@ -101,7 +110,7 @@ async function startVault() {
   try {
     saved = JSON.parse(await fs.readFile(configPath(), "utf8")).root;
     if ((await fs.stat(saved)).isDirectory())
-      return new Vault(await fs.realpath(saved));
+      return openNotebook(await fs.realpath(saved));
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
@@ -116,7 +125,7 @@ async function startVault() {
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
   }
-  return new Vault(root);
+  return openNotebook(await fs.realpath(root));
 }
 
 async function renderHtmlToPdfBuffer(htmlDocument) {
@@ -179,24 +188,52 @@ function registerIPC() {
     await fs.readdir(root);
     await fs.writeFile(configPath() + ".tmp", JSON.stringify({ root }));
     await fs.rename(configPath() + ".tmp", configPath());
-    vault = new Vault(root);
+    vault.index.stop();
+    vault = openNotebook(root);
     return descriptor();
   });
-  handle("list", () => vault.list());
+  handle("list", async () => {
+    const owner = vault;
+    const entries = await owner.list();
+    owner.index.start(entries);
+    return entries;
+  });
   handle("read", (name) => vault.read(name));
   handle("save", (...args) => vault.save(...args));
   handle("create", (...args) => vault.create(...args));
   handle("createUntitled", (folder, kind) => vault.createUntitled(folder, kind));
+  const { planMove, commitMove } = require("./moves.cjs");
+  function serialized(action) {
+    return (...args) => {
+      const owner=vault;
+      const task=owner.queue.then(()=>action(owner,...args));
+      owner.queue=task.catch(()=>{});
+      return task;
+    };
+  }
+  handle("historyList",serialized((v,name,opts)=>v.history.list(name,opts)));
+  handle("historyRead",serialized((v,name,id)=>v.history.read(name,id)));
+  handle("historyRestore",serialized(async(v,name,id)=>{
+    const content = await v.history.read(name,id);
+    const parts=path.parse(name);
+    return v.createCopy(path.join(parts.dir,parts.name+t(" (restaurada)")+parts.ext),content);
+  }));
+  handle("planMove", (from,to) => planMove(vault,from,to));
+  handle("commitMove", serialized(commitMove));
+  handle("createLinkedNote", name => vault.createLinkedNote(name));
   handle("rename", (oldName, newName) => vault.rename(oldName, newName));
+  handle("convertCanvas", (name, base) => vault.convertCanvas(name, base));
   handle("duplicate", (name) => vault.duplicate(name));
-  handle("searchContent", (query) => vault.searchContent(query));
+  handle("searchContent", (query, limit) => vault.searchContent(query, limit));
+  handle("cancelSearch", () => { vault.index.version++; });
   handle("backlinks", (name) => vault.backlinks(name));
   handle("trash", async (name) => {
     const target = await vault.resolve(name);
     try {
       await shell.trashItem(target);
+      vault.index.changed(name);
     } catch {
-      await vault.remove(name);
+      throw new Error(t("Não foi possível mover {0} para a Lixeira. O Solaris cancelou a exclusão.", name));
     }
   });
   handle("exportHtml", async (targetPath, htmlDocument) => {

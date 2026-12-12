@@ -66,6 +66,7 @@ export function patchViewState(vaultName, filePath, patch, immediate = false) {
       .slice(0, keys.length - MAX_ENTRIES_PER_VAULT)
       .forEach((k) => delete bucket[k]);
   }
+  dirty = true;
   if (immediate) flushViewState();
   else scheduleFlush();
 }
@@ -89,7 +90,10 @@ export function renameViewState(vaultName, oldPath, newPath) {
       changed = true;
     }
   }
-  if (changed) flushViewState();
+  if (changed) {
+    dirty = true;
+    flushViewState();
+  }
 }
 
 export function deleteViewState(vaultName, targetPath) {
@@ -105,5 +109,52 @@ export function deleteViewState(vaultName, targetPath) {
       changed = true;
     }
   }
-  if (changed) flushViewState();
+  if (changed) {
+    dirty = true;
+    flushViewState();
+  }
+}
+
+// Legacy profiles stored view hints by folder name. An explicit association
+// avoids silently sharing positions between unrelated folders called "Notes".
+export function hasLegacyState(name) {
+  return Object.hasOwn(readAll(), name) && !/^[a-f0-9]{64}$/.test(name);
+}
+
+export function importLegacyState(name, key, paths) {
+  const all = readAll();
+  if (!hasLegacyState(name)) return;
+  const bucket = (all[key] ||= {});
+  for (const [file, state] of Object.entries(all[name])) {
+    if (!paths.has(file) || !state || typeof state !== "object") continue;
+    // Never transfer permission to run HTML or write PDFs.
+    const { allowScripts, pdfEditMode, ...view } = state;
+    bucket[file] = { ...view, ...bucket[file] };
+  }
+  delete all[name];
+  dirty = true;
+  flushViewState();
+}
+
+export function readSession(key) {
+  try {
+    const data = JSON.parse(localStorage.getItem("solaris:session:" + key));
+    if (data?.enabled === false) return { enabled: false };
+    if (Array.isArray(data?.tabs) && Array.isArray(data?.collapsed))
+      return data;
+  } catch {}
+  return {};
+}
+
+export function writeSession(key, enabled, tabs, active, collapsed) {
+  try {
+    localStorage.setItem(
+      "solaris:session:" + key,
+      JSON.stringify(
+        enabled
+          ? { enabled, tabs, active, collapsed: [...collapsed] }
+          : { enabled },
+      ),
+    );
+  } catch {}
 }

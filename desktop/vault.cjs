@@ -1,4 +1,6 @@
 const { getLanguage, t } = require("./i18n.mjs");
+const { canvasPreview } = require("./canvas.mjs");
+const { SearchIndex } = require("./search-index.cjs");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
@@ -104,6 +106,7 @@ class Vault {
     this.root = root;
     this.id = randomUUID();
     this.queue = Promise.resolve();
+    this.index = new SearchIndex(this);
   }
 
   // Walk each existing component. A symlink inside a vault must never grant access outside it.
@@ -324,7 +327,7 @@ class Vault {
     const valid =
       (kind === "note" && isNote(name)) ||
       (kind === "drawing" && isDrawing(name)) ||
-      (kind === "board" && isBoard(name)) ||
+      (kind === "board" && /\.sboard$/i.test(name)) ||
       (kind === "html" && isHtml(name));
     if (!valid) throw new Error(t("Extensão inválida."));
     const stem = path.parse(name).name;
@@ -337,6 +340,15 @@ class Vault {
             ? emptyHtml(stem)
             : blankNote ? "" : "# " + stem + "\n\n";
     await fs.writeFile(await this.resolve(name, true), body, { flag: "wx" });
+    this.index.changed(name);
+  }
+
+  async createLinkedNote(name) {
+    if (!isNote(name)) throw new Error(t("Arquivo inválido."));
+    const dir = path.posix.dirname(name);
+    if (dir !== ".") await this.ensureFolder(dir);
+    await this.create(name,"note");
+    return this.read(name);
   }
 
   async rename(oldName, newName) {
@@ -359,6 +371,7 @@ class Vault {
       if (!spellingChange) throw new Error(t("Já existe um item com esse nome no destino."));
     }
     await fs.rename(src, dest);
+    this.index.changed(oldName, newName);
     if (isPdf(oldName) && isPdf(newName)) {
       const oldSidecar = await this.annotationPath(oldName, false);
       if (oldSidecar) {
@@ -375,6 +388,31 @@ class Vault {
   async remove(name) {
     const target = await this.resolve(name);
     await fs.rm(target, { recursive: true });
+    this.index.changed(name);
+  }
+
+  async createCopy(name, content) {
+    const { dir, name: stem, ext } = path.posix.parse(name);
+    if (!isNote(name) && !/\.sboard$/i.test(name)) throw new Error(t("Arquivo inválido."));
+    for (let i = 1; ; i++) {
+      const candidate = path.posix.join(dir, stem + (i === 1 ? "" : " " + i) + ext);
+      try {
+        await fs.writeFile(await this.resolve(candidate, true), content, { flag: "wx", mode: 0o600 });
+        this.index.changed(candidate);
+        return { name: candidate };
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+      }
+    }
+  }
+
+  async convertCanvas(name, base) {
+    if (!/\.canvas$/i.test(name)) throw new Error(t("Arquivo Canvas inválido."));
+    const doc = await this.read(name);
+    if (doc.revision !== base) throw new Error(t("Arquivo alterado. Atualize o cofre."));
+    const { board, warnings } = canvasPreview(doc.content);
+    const copied = await this.createCopy(name.replace(/\.canvas$/i, ".sboard"), JSON.stringify(board, null, 2));
+    return { ...copied, warnings };
   }
 
   async duplicate(name) {
@@ -397,6 +435,7 @@ class Vault {
       if (!exists) {
         copyName = candidate;
         await fs.copyFile(src, dest, fs.constants.COPYFILE_EXCL);
+        this.index.changed(copyName);
         break;
       }
       n++;
@@ -404,95 +443,12 @@ class Vault {
     return { name: copyName };
   }
 
-  async searchContent(query) {
-    const needle = String(query || "").trim().toLocaleLowerCase();
-    if (!needle) return [];
-    const entries = await this.list();
-    const results = [];
-    for (const entry of entries) {
-      if (!isEditable(entry.name) || isDrawing(entry.name)) continue;
-      try {
-        const text = await fs.readFile(await this.resolve(entry.name), "utf8");
-        const lines = text.split(/\r?\n/);
-        for (let i = 0; i < lines.length; i++) {
-          if (lines[i].toLocaleLowerCase().includes(needle)) {
-            results.push({
-              name: entry.name,
-              kind: entry.kind,
-              line: i + 1,
-              snippet: lines[i].trim().slice(0, 140),
-            });
-            break;
-          }
-        }
-      } catch {
-        // skip unreadable files
-      }
-      if (results.length >= 60) break;
-    }
-    return results;
+  searchContent(query, limit) {
+    return this.index.search(query, limit);
   }
 
-  async backlinks(targetName) {
-    if (!targetName) return [];
-    const stem = path.posix.parse(targetName).name.toLocaleLowerCase();
-    const leafName = path.posix.basename(targetName).toLocaleLowerCase();
-    const fullLower = targetName.toLocaleLowerCase();
-    const entries = await this.list();
-    const hits = [];
-
-    for (const entry of entries) {
-      if (entry.name === targetName) continue;
-      if (!isNote(entry.name) && !isBoard(entry.name)) continue;
-      try {
-        const text = await fs.readFile(await this.resolve(entry.name), "utf8");
-        if (isBoard(entry.name)) {
-          if (
-            text.toLocaleLowerCase().includes(fullLower) ||
-            text.toLocaleLowerCase().includes(`[[${stem}`) ||
-            text.toLocaleLowerCase().includes(`"${leafName}"`)
-          ) {
-            hits.push({
-              name: entry.name,
-              kind: entry.kind,
-              snippet: t("Referenciado em um box do quadro"),
-            });
-          }
-          continue;
-        }
-        const lines = text.split(/\r?\n/);
-        for (const line of lines) {
-          let matched = false;
-          for (const m of line.matchAll(/!?\[\[([^\]|#\n]+)/g)) {
-            const ref = m[1].trim().toLocaleLowerCase();
-            if (
-              ref === stem ||
-              ref === leafName ||
-              ref === fullLower ||
-              ref + ".md" === fullLower ||
-              ref + ".md" === leafName
-            ) {
-              matched = true;
-              break;
-            }
-          }
-          if (!matched && line.toLocaleLowerCase().includes(leafName)) {
-            if (/\]\([^)]+\)/.test(line)) matched = true;
-          }
-          if (matched) {
-            hits.push({
-              name: entry.name,
-              kind: entry.kind,
-              snippet: line.trim().slice(0, 120),
-            });
-            break;
-          }
-        }
-      } catch {
-        // ignore unreadable
-      }
-    }
-    return hits;
+  backlinks(targetName) {
+    return this.index.backlinks(targetName);
   }
 
   async writeExport(name, data, overwrite = false) {
@@ -701,7 +657,8 @@ class Vault {
     return this.writeWithRevision(name, content, base);
   }
 
-  async writeWithRevision(name, content, base) {
+  async writeWithRevision(name, content, base, strict = false) {
+    if (/\.canvas$/i.test(name)) throw new Error(t("Canvas somente leitura"));
     const target = await this.resolve(name, true);
     const staged = path.join(path.dirname(target), ".solaris-" + randomUUID());
     try {
@@ -719,6 +676,7 @@ class Vault {
         return null;
       }) : null;
       if (!current || revision(current) !== base) {
+        if (strict) throw new Error(t("Arquivo alterado. Atualize o cofre."));
         const { dir, name: stem, ext } = path.parse(name);
         const copy = path.join(
           dir,
@@ -727,7 +685,14 @@ class Vault {
         await fs.link(staged, await this.resolve(copy, true));
         return { name: copy, revision: revision(content), conflict: true };
       }
+      const archived = await this.history?.save(name,current);
+      if (this.history && (isNote(name) || isBoard(name))) {
+        const latest = await fs.readFile(await this.resolve(name));
+        if (revision(latest) !== base) throw new Error(t("Arquivo alterado. Atualize o cofre."));
+      }
       await fs.rename(staged, target);
+      this.index.changed(name);
+      if (archived === false) return { name, revision:revision(content), historyFull:true };
       return { name, revision: revision(content) };
     } finally {
       await fs.rm(staged, { force: true });

@@ -2,7 +2,7 @@ import { _electron as electron } from "playwright-core";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, writeFile, rm, stat } from "node:fs/promises";
+import { realpath, mkdtemp, mkdir, readFile, writeFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { degrees, PDFDocument, PDFName, StandardFonts } from "pdf-lib";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
-const profile = await mkdtemp(path.join(tmpdir(), "solaris-desktop-"));
+const profile = await mkdtemp(path.join(await realpath(tmpdir()), "solaris-desktop-"));
 const vault = path.join(profile, "Meu caderno");
 let app;
 const failures = [];

@@ -9,9 +9,13 @@ for (const action of [
   "save",
   "create",
   "createUntitled",
+  "historyList", "historyRead", "historyRestore",
+  "planMove", "commitMove", "createLinkedNote",
   "rename",
+  "convertCanvas",
   "duplicate",
   "searchContent",
+  "cancelSearch",
   "backlinks",
   "trash",
   "exportHtml",
@@ -41,6 +45,11 @@ for (const action of [
 api.importDroppedFiles = (vaultId, folder, files) => {
   const paths = Array.from(files, file => webUtils.getPathForFile(file));
   return ipcRenderer.invoke("solaris:importDroppedFiles", vaultId, folder, paths);
+};
+api.onFilesChanged = callback => {
+  const listener = (_, id, names) => callback(id,names);
+  ipcRenderer.on("solaris:index",listener);
+  return () => ipcRenderer.removeListener("solaris:index",listener);
 };
 api.onCommand = (callback) => {
   const listener = (_, command) => callback(command);

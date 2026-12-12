@@ -314,3 +314,10 @@ export function alignNodes(nodes, selectedSet, mode) {
 
   return nodes.map((n) => updated.get(n.id) || n);
 }
+
+export function edgePath(a,b) {
+  const ax=a.x+a.width/2, ay=a.y+a.height/2;
+  const bx=b.x+b.width/2, by=b.y+b.height/2;
+  const mx=(ax+bx)/2;
+  return "M "+ax+" "+ay+" C "+mx+" "+ay+", "+mx+" "+by+", "+bx+" "+by;
+}

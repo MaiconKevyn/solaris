@@ -50,6 +50,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  edgePath,
   PAGE_GAP,
   PAGE_HEIGHT,
   PAGE_PAD,
@@ -392,6 +393,7 @@ export default function Board({
   change,
   navigate,
   notify,
+  onMissing,
   onVaultChange,
 }) {
   const parsedInitial = useMemo(() => parseBoard(initial), [initial]);
@@ -427,6 +429,35 @@ export default function Board({
   const [currentPage, setCurrentPage] = useState(1);
 
   const viewportRef = useRef(null);
+  const [nearby,setNearby] = useState(null);
+  const mediaSeen = useRef(new Set());
+  const virtual = board?.nodes.length > 20;
+  // Keep the frames in the layout. Only instantiate expensive viewers near the viewport.
+  useLayoutEffect(()=>{
+    const root=viewportRef.current;
+    if(!virtual || !root) { setNearby(null); return; }
+    const elements=[...root.querySelectorAll(".board-box[data-node-id]")];
+    const visible=new Set();
+    function mark(el,near) {
+      const id=el.dataset.nodeId;
+      if(near) {
+        visible.add(id);
+        if(el.dataset.type==="youtube" || el.dataset.type==="html") mediaSeen.current.add(id);
+      } else visible.delete(id);
+    }
+    const rect=root.getBoundingClientRect();
+    for(const el of elements) {
+      const box=el.getBoundingClientRect();
+      mark(el,box.left<rect.right+90 && box.right>rect.left-90 && box.top<rect.bottom+90 && box.bottom>rect.top-90);
+    }
+    setNearby(new Set(visible));
+    const observer=new IntersectionObserver(entries=>{
+      for(const e of entries) mark(e.target,e.isIntersecting);
+      setNearby(old => old?.size===visible.size && [...visible].every(id=>old.has(id)) ? old : new Set(visible));
+    },{root,rootMargin:"90px"});
+    elements.forEach(el=>observer.observe(el));
+    return ()=>observer.disconnect();
+  },[virtual,board?.nodes.length,board?.layout]);
   const stageRef = useRef(null);
   const innerRef = useRef(null);
   const canvasExtentRef = useRef(canvasExtent);
@@ -833,7 +864,7 @@ export default function Board({
   const newBoxRef = useRef(null);
   const needsSeparation = useMemo(() => hasOverlap(board?.nodes || []), [board?.nodes]);
   const canvasWidth = () => (viewportRef.current?.clientWidth || 1100) / zoom;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!newBoxRef.current) return;
     viewportRef.current?.querySelector(".board-box.selected")?.scrollIntoView({
       block: "nearest", inline: "nearest",
@@ -1301,7 +1332,7 @@ export default function Board({
       image: t("Imagem colada no quadro!"),
       markdown: t("Nota colada no quadro!"),
     };
-    notify?.(labelMap[content.type] || t("Bloco colado no quadro!"));
+    notify?.(labelMap[content.type] || t("Bloco colado no quadro!"), true);
   };
 
   const handleNodeMouseDown = (e, nodeId) => {
@@ -1526,7 +1557,7 @@ export default function Board({
       newBoxRef.current = createdIds[createdIds.length - 1];
       setSelectedIds(new Set(createdIds));
       setEditingId(null);
-      notify?.(t("Arquivo HTML adicionado ao quadro!"));
+      notify?.(t("Arquivo HTML adicionado ao quadro!"), true);
     }
   };
 
@@ -1627,7 +1658,7 @@ export default function Board({
         </div>
 
         <div className="board-controls">
-          <button type="button" className="chip-btn" aria-pressed={annotating} onClick={() => {
+          <button title={t("Anotar")} type="button" className="chip-btn" aria-pressed={annotating} onClick={() => {
             setConnectMode(false);
             setEditingId(null);
             setPointerTool(annotating ? "select" : "annotate");
@@ -1873,7 +1904,7 @@ export default function Board({
             <Magnet size={13} />
             {t("Grade")}
           </button>
-          <button type="button" className="chip-btn" style={{ visibility: isSpatial && needsSeparation ? "visible" : "hidden" }} onClick={() =>
+          <button type="button" className="chip-btn" style={{ display: isSpatial && needsSeparation ? undefined : "none" }} onClick={() =>
             commit((prev) => ({
               ...prev,
               nodes: separateBoxes(prev.nodes, isPages ? PAGE_WIDTH : canvasWidth()),
@@ -2103,12 +2134,7 @@ export default function Board({
                     const a = board.nodes.find((n) => n.id === edge.fromNode);
                     const b = board.nodes.find((n) => n.id === edge.toNode);
                     if (!a || !b) return null;
-                    const ax = a.x + a.width / 2;
-                    const ay = a.y + a.height / 2;
-                    const bx = b.x + b.width / 2;
-                    const by = b.y + b.height / 2;
-                    const mx = (ax + bx) / 2;
-                    const d = `M ${ax} ${ay} C ${mx} ${ay}, ${mx} ${by}, ${bx} ${by}`;
+                    const d = edgePath(a,b);
                     return (
                       <g key={edge.id} className="board-edge-group">
                         <path
@@ -2266,7 +2292,7 @@ export default function Board({
         </div>
       )}
 
-      {/* Floating Bottom-Right Zoom HUD */}
+      <div className="board-footer">
       <div
         className="board-zoom-hud"
         role="group"
@@ -2315,7 +2341,7 @@ export default function Board({
         </button>
       </div>
 
-      {/* Floating Bottom Dock */}
+
       <div className="board-dock" role="toolbar" aria-label={t("Adicionar box ao quadro")}>
         <span className="dock-label">{t("Inserir box:")}</span>
         {Object.entries(BOX_META).map(([type, meta]) => {
@@ -2325,6 +2351,7 @@ export default function Board({
               key={type}
               type="button"
               className="dock-btn"
+              title={t(meta.label)}
               onClick={() => addNode(type)}
             >
               <Icon size={14} style={{ color: meta.color }} />
@@ -2333,6 +2360,8 @@ export default function Board({
           );
         })}
       </div>
+      </div>
+
       </div>
 
       {/* Expanded Full-Screen Excalidraw Box Editor Modal */}
@@ -2392,6 +2421,17 @@ export default function Board({
     const isEditing = editingId === node.id;
     const isConnectSource = connectFrom === node.id;
     const boxDark = node.backgroundColor ? isDarkHex(node.backgroundColor) : dark;
+    const frameStyle = {
+      "--box-bg": node.backgroundColor || undefined,
+      ...(isGrid
+        ? { minHeight: Math.max(220, Math.min(node.height, 360)) }
+        : { position: "absolute", left: node.x, top: node.y, width: node.width, height: node.height }),
+    };
+    if (virtual && !isSelected && !isEditing && !nearby?.has(node.id) &&
+        !mediaSeen.current.has(node.id) && expandedExcalidrawId !== node.id) {
+      return <section key={node.id} className="board-box" data-node-id={node.id}
+        data-type={node.type} style={frameStyle} data-deferred="" />;
+    }
     const easyGrabBody = !isGrid && (isMultiSelected || zoom < 0.75);
 
     return (
@@ -2404,13 +2444,10 @@ export default function Board({
           (easyGrabBody ? " overview-grab" : "") +
           (isConnectSource ? " connect-source" : "")
         }
+        data-node-id={node.id}
+        data-type={node.type}
         data-colored={node.backgroundColor ? (boxDark ? "dark" : "light") : undefined}
-        style={{
-          "--box-bg": node.backgroundColor || undefined,
-          ...(isGrid
-            ? { minHeight: Math.max(220, Math.min(node.height, 360)) }
-            : { position: "absolute", left: node.x, top: node.y, width: node.width, height: node.height }),
-        }}
+        style={frameStyle}
         onMouseDown={(e) => {
           handleNodeMouseDown(e, node.id);
           if (easyGrabBody) startBoxDrag(e, node, isMultiSelected);
@@ -2564,6 +2601,7 @@ export default function Board({
                     dark={boxDark}
                     navigate={navigate}
                     notify={notify}
+                    onMissing={onMissing}
                     compact
                   />
                 </div>

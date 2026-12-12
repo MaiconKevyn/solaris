@@ -2,7 +2,25 @@
 // rendered page bitmaps, and annotations so switching tabs is instantaneous.
 
 const MAX_CACHED_PDFS = 6;
-const MAX_BITMAPS_PER_PDF = 24;
+const BITMAP_BUDGET = 48 * 1024 * 1024;
+const bytes = (canvas) => canvas.width * canvas.height * 4;
+function release(map, key) {
+  const canvas = map.get(key);
+  if (!canvas) return;
+  canvas.width = canvas.height = 0;
+  map.delete(key);
+}
+function trim() {
+  let total = 0;
+  for (const entry of pdfStore.values())
+    for (const bmp of entry.bitmaps.values()) total += bytes(bmp);
+  for (const entry of pdfStore.values())
+    for (const [key, bmp] of entry.bitmaps) {
+      if (total <= BITMAP_BUDGET) return;
+      total -= bytes(bmp);
+      release(entry.bitmaps, key);
+    }
+}
 
 // Map<key, { doc, loadingTask, metrics, annotations, bitmaps: Map<string, HTMLCanvasElement> }>
 const pdfStore = new Map();
@@ -24,7 +42,7 @@ function evictPdfByKey(key) {
   const entry = pdfStore.get(key);
   if (!entry) return;
   pdfStore.delete(key);
-  entry.bitmaps?.clear();
+  for (const key of entry.bitmaps.keys()) release(entry.bitmaps, key);
   try {
     Promise.resolve(entry.doc?.destroy?.()).catch(() => {});
   } catch {
@@ -92,18 +110,16 @@ export function setCachedPageBitmap(
   if (!entry || !sourceCanvas || !sourceCanvas.width || !sourceCanvas.height)
     return;
   const bKey = `${pageNumber}@${zoom.toFixed(2)}@${dpr.toFixed(2)}`;
+  if (bytes(sourceCanvas) > BITMAP_BUDGET) return;
   const copy = document.createElement("canvas");
   copy.width = sourceCanvas.width;
   copy.height = sourceCanvas.height;
   const ctx = copy.getContext("2d");
   if (!ctx) return;
   ctx.drawImage(sourceCanvas, 0, 0);
-  entry.bitmaps.delete(bKey);
+  release(entry.bitmaps, bKey);
   entry.bitmaps.set(bKey, copy);
-  while (entry.bitmaps.size > MAX_BITMAPS_PER_PDF) {
-    const oldest = entry.bitmaps.keys().next().value;
-    entry.bitmaps.delete(oldest);
-  }
+  trim();
 }
 
 export function invalidatePdfCache(vaultId, filePath = null) {

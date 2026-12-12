@@ -15,6 +15,11 @@ try {
     await readFile("node_modules/electron/package.json", "utf8"),
   );
   await cp("desktop", path.join(stage, "desktop"), { recursive: true });
+  // Package the same Markdown parser used by the desktop index without shipping node_modules.
+  const { rolldown } = await import("rolldown");
+  const parser = await rolldown({ input:"desktop/markdown.mjs", platform:"node" });
+  await parser.write({ file:path.join(stage, "desktop/markdown.mjs"), format:"es" });
+  await parser.close();
   await cp("dist", path.join(stage, "dist"), { recursive: true });
   await writeFile(
     path.join(stage, "package.json"),

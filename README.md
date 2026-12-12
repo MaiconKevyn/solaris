@@ -14,6 +14,15 @@ O Solaris abre um caderno de exemplo. Clique no nome **Meu caderno** ou pression
 - **YouTube no quadro.** Cole um link de vídeo no fundo do quadro ou escolha **Inserir box → YouTube**. Dê play na própria box. O link fica salvo no arquivo do quadro e a reprodução usa internet.
 - **Anotações de PDF.** Traços, marcações e notas de texto são salvos automaticamente no PDF original. O arquivo marcado pode ser aberto em outros leitores, e as marcações continuam editáveis no Solaris.
 
+## Escrever e retomar
+
+- **Notas.** Em Ler ou Dividido, clique na caixa de uma tarefa para concluí-la. Use **Desfazer tarefa** logo depois ou clique de novo. No editor estreito, **Inserir…** reúne os comandos de formatação. Mermaid continua disponível diretamente. Abra o índice pela barra da nota. Quando a janela é estreita, o painel cobre a prévia e pode ser fechado com Esc.
+- **Busca.** Clique em **Conteúdo** e digite o trecho. Use as setas e Enter ou clique no resultado para abrir a nota na linha encontrada. A lista começa com até 60 arquivos. A indexação ocorre no Mac ao abrir o cofre e acompanha mudanças locais. A primeira busca pode aguardar o índice. A busca de texto dos PDFs fica no leitor.
+- **Referências.** Digite `[[` para sugerir destinos. Um link ausente permite criar a nota, inclusive em subpastas. Havendo homônimos, escolha pelo caminho. Para um destino inequívoco use `[[/Projetos/Índice.md|Índice do projeto]]`. Quando houver referências ao mover ou renomear, revise os trechos e escolha se quer atualizar os links. Use **Desfazer mudança** no aviso para reverter a última operação antes de continuar a edição.
+- **Quadros.** Arquivos `.canvas` abrem em leitura. Revise as diferenças e use **Criar cópia .sboard** para editar. Grupos e links do Canvas são representados como texto. A cópia de trabalho tem nome próprio. As saídas HTML e PDF guardam o layout e as anotações do quadro. Vídeos aparecem como links.
+- **PDF.** Digite o número da página e pressione Enter. Abra **⌘ F** ou a lupa para procurar texto selecionável. Enter avança e ⇧ Enter volta. Esc fecha a busca. Páginas digitalizadas sem camada de texto precisam de OCR externo para permitir a pesquisa.
+- **Sessão.** Em **Configurações**, escolha **Retomar sessão neste cofre** para guardar abas, arquivo ativo, modo e pastas recolhidas. A preferência vem ativada. A primeira abertura carrega o conteúdo da aba ativa. Favoritos e posição de leitura são separados pelo caminho completo da pasta. Para importar preferências antigas guardadas apenas pelo nome, confirme manualmente em qual pasta aplicá-las.
+
 ## Executar ou gerar o aplicativo
 
 Use **⌘ + rolagem para cima** para ampliar e **⌘ + rolagem para baixo** para reduzir o zoom em Markdown, PDF, HTML e na prévia de arquivos Word (`.doc` e `.docx`). A prévia do Word é somente para leitura.
@@ -39,11 +48,17 @@ O pacote usa assinatura ad hoc para uso local. O repositório contém o código,
 ```sh
 npm test
 npm run test:app
+npm run test:review
 ```
 
 A segunda suíte abre o aplicativo em um perfil temporário. Ela testa o percurso entre a interface e os arquivos, incluindo desenho, Mermaid, importação e fechamento com edições pendentes. Para validar um pacote pronto, defina `SOLARIS_BINARY` como o caminho absoluto do executável dentro de `Solaris.app/Contents/MacOS` e rode `node tests/desktop.mjs`.
 
+A suíte `test:review` cobre a revisão 0.3.0 em perfis temporários e usa os comandos `pdftotext` e `pdftoppm` do Poppler. Para repetir as medições no pacote arm64, rode `npm run package:mac` e `bash design-plans/validacao/verificar.sh`. O teste manualmente acionado `node tests/native-trash.mjs` cria uma nota descartável e a envia para a Lixeira real do Mac. As demais verificações da Lixeira usam simulações.
+
 ## Sincronização e backup
+
+**Histórico local.** Antes de gravar uma nota Markdown ou um quadro `.sboard`, o Solaris guarda a versão anterior em `versions` dentro da pasta de dados do aplicativo neste Mac, separada por cofre. O histórico mantém conteúdo em texto local, inclusive de arquivos que venham a ser apagados. Abra **Histórico local** no rodapé para comparar versões e restaurar como cópia com nome novo, sem substituir o arquivo aberto. A retenção padrão é de 30 dias e 100 MB por cofre, ajustável no painel. O aplicativo remove as versões mais antigas ao aplicar os limites. Se uma versão exceder a cota individualmente, o Solaris avisa que salvou sem arquivar aquela versão. Renomear a pasta raiz do cofre muda sua identificação. Mantenha um backup independente para falhas do disco, exclusões, alterações externas e arquivos fora do histórico.
+
 
 Para uso pessoal, é possível selecionar um cofre no iCloud Drive e deixar o macOS sincronizar os arquivos. Mantenha a pasta baixada no Mac para uso offline. Uma cópia versionada independente permite restaurar uma nota após uma exclusão propagada pelo sincronizador. O Time Machine atende a esse caso com um disco externo. [iCloud Drive](https://support.apple.com/en-us/108922) · [Time Machine](https://support.apple.com/en-us/104984)
 

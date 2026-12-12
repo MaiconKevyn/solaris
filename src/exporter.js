@@ -4,6 +4,13 @@ import { annotationExtent } from "./annotationGeometry";
 import { getLanguage, t } from "../desktop/i18n.mjs";
 import DOMPurify from "dompurify";
 import { titleFontFamily } from "./BoxTitleSettings";
+import { renderNoteExport } from "./renderNoteExport";
+import {
+  PAGE_WIDTH,
+  PAGE_HEIGHT,
+  PAGE_STRIDE,
+  edgePath,
+} from "./boardLayout.mjs";
 import { parseBoard } from "./Board";
 
 function escapeHtml(text) {
@@ -12,70 +19,6 @@ function escapeHtml(text) {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
-}
-
-function simpleMarkdownToHtml(md) {
-  const lines = String(md || "").split("\n");
-  const out = [];
-  let inCode = false;
-  let codeBuf = [];
-  let inList = false;
-
-  const closeList = () => {
-    if (inList) {
-      out.push("</ul>");
-      inList = false;
-    }
-  };
-  const inline = (s) =>
-    escapeHtml(s)
-      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-      .replace(/\*([^*]+)\*/g, "<em>$1</em>")
-      .replace(/`([^`]+)`/g, "<code>$1</code>");
-
-  for (const line of lines) {
-    if (line.trim().startsWith("```")) {
-      closeList();
-      if (inCode) {
-        out.push(`<pre><code>${escapeHtml(codeBuf.join("\n"))}</code></pre>`);
-        codeBuf = [];
-        inCode = false;
-      } else {
-        inCode = true;
-      }
-      continue;
-    }
-    if (inCode) {
-      codeBuf.push(line);
-      continue;
-    }
-    if (/^###\s+/.test(line)) {
-      closeList();
-      out.push(`<h3>${inline(line.replace(/^###\s+/, ""))}</h3>`);
-    } else if (/^##\s+/.test(line)) {
-      closeList();
-      out.push(`<h2>${inline(line.replace(/^##\s+/, ""))}</h2>`);
-    } else if (/^#\s+/.test(line)) {
-      closeList();
-      out.push(`<h1>${inline(line.replace(/^#\s+/, ""))}</h1>`);
-    } else if (/^[-*]\s+/.test(line)) {
-      if (!inList) {
-        out.push("<ul>");
-        inList = true;
-      }
-      out.push(`<li>${inline(line.replace(/^[-*]\s+/, ""))}</li>`);
-    } else if (/^>\s*/.test(line)) {
-      closeList();
-      out.push(`<blockquote>${inline(line.replace(/^>\s*/, ""))}</blockquote>`);
-    } else if (!line.trim()) {
-      closeList();
-    } else {
-      closeList();
-      out.push(`<p>${inline(line)}</p>`);
-    }
-  }
-  closeList();
-  return out.join("\n");
 }
 
 function wrapDocument(title, bodyHtml, prefs) {
@@ -112,13 +55,29 @@ function wrapDocument(title, bodyHtml, prefs) {
     table { border-collapse: collapse; width: 100%; margin: 14px 0; }
     th, td { border: 1px solid #deded4; padding: 6px 10px; text-align: left; }
     img, svg { max-width: 100%; height: auto; }
-    .export-board-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 20px; }
-    .export-box { border: 1px solid #deded4; border-radius: 12px; background: #ffffff; overflow: hidden; break-inside: avoid; }
+    .export-board-grid { display: grid; grid-template-columns: repeat(var(--columns,2), minmax(0,1fr)); gap: 16px; padding: 20px; }
+    .diagram { margin: 12px 0; text-align:center; break-inside:avoid; }
+    .export-scene { display:block; margin:10px auto; overflow:hidden; }
+    .export-scene + .export-scene { break-before:page; }
+    .export-box { display:flex; flex-direction:column; border: 1px solid #deded4; border-radius: 12px; background: #ffffff; overflow: hidden; break-inside: avoid; }
     .export-box-head { padding: 10px 14px; background: #f3f2ec; border-bottom: 1px solid #deded4; font-family: -apple-system, sans-serif; font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; }
     .export-box-head.full-title { display: grid; }
     .export-box-head.full-title .export-box-title { grid-row: 2; overflow-wrap: anywhere; }
     .export-box-head.full-title .export-box-type { justify-self: end; }
-    .export-box-body { padding: 14px; font-size: 14px; }
+    .export-box-body { padding: 12px; font-size: 13.5px; flex:1; min-height:0; overflow:hidden; }
+    .export-box-body[data-type="markdown"] { padding: 55px 14px 12px; }
+    .export-box-body .prose { font: 13.5px/1.5 Georgia, serif; overflow-wrap:anywhere; }
+    .export-box-body .prose :is(h1,h2,h3) { line-height:1.18; text-wrap:balance; }
+    .export-box-body .prose h1 { font-size:1.4em; font-weight:500; margin:0 0 .44em; }
+    .export-box-body .prose h2 { font-size:1.38em; margin:1.3em 0 .35em; font-weight:600; border:0; padding:0; }
+    .export-box-body .prose p { margin:.58em 0; text-wrap:pretty; }
+    .export-box-body .prose { display:flow-root; }
+    .export-box-body img { object-fit:contain; }
+    .export-box-body svg[data-solaris-annotations] { max-width:none; }
+    .export-scene .export-box-head { min-height:32px; align-items:center; padding:4px 10px; }
+    .md-spacer { height:1em; }
+    .task-list-item { list-style:none; }
+    @media print { .export-scene { max-height: 235mm; break-inside:avoid; } }
     .export-meta { font-family: -apple-system, sans-serif; font-size: 12px; color: #62645c; margin-bottom: 24px; }
     .callout { border-left: 4px solid var(--accent); background: #f5f4ee; padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 12px 0; }
     @media print { body { background: #ffffff; padding: 12px; } }
@@ -158,12 +117,20 @@ export async function buildExportHtml({
   body,
   vault,
   prefs,
-  proseElement,
+  entries,
+  exportName,
+  format,
+  gridFrame,
 }) {
-  const title = name.split("/").pop().replace(/\.[^.]+$/, "");
+  const title = name
+    .split("/")
+    .pop()
+    .replace(/\.[^.]+$/, "");
 
   if (kind === "html") {
-    return body || wrapDocument(title, `<p>${t("Documento vazio.")}</p>`, prefs);
+    return (
+      body || wrapDocument(title, `<p>${t("Documento vazio.")}</p>`, prefs)
+    );
   }
 
   if (kind === "drawing") {
@@ -188,7 +155,7 @@ export async function buildExportHtml({
     }
     const grid = board.layout === "grid";
     const worldInk = grid ? board.gridAnnotations : board.annotations;
-    const spatialInk = !grid && (worldInk?.length || board.nodes.some(n => n.annotations?.length));
+    const paged = board.layout === "pages";
     const cards = [];
     for (const node of board.nodes) {
       let inner = "";
@@ -204,7 +171,13 @@ export async function buildExportHtml({
         }
         inner = await sceneToCleanSvg(scene);
       } else if (node.type === "markdown") {
-        inner = simpleMarkdownToHtml(node.text);
+        inner = await renderNoteExport({
+          body: node.text,
+          name,
+          vault,
+          entries,
+          exportName,
+        });
       } else if (node.type === "image" && node.file) {
         try {
           const dataUrl = await window.solaris.image(vault, node.file);
@@ -216,7 +189,8 @@ export async function buildExportHtml({
         }
       } else if (node.type === "youtube") {
         const video = youtubeVideo(node.videoUrl);
-        if (video) inner = `<a href="${escapeHtml(video.link)}">${escapeHtml(video.link)}</a>`;
+        if (video)
+          inner = `<p>${t("Vídeo externo")}</p><a href="${escapeHtml(video.link)}">${escapeHtml(video.link)}</a>`;
       } else if (node.type === "pdf") {
         inner = `<p><strong>${t("PDF vinculado:")}</strong> ${escapeHtml(node.file || t("Nenhum selecionado"))}</p>`;
       } else if (node.type === "html") {
@@ -231,35 +205,86 @@ export async function buildExportHtml({
         }
         inner = DOMPurify.sanitize(htmlSrc);
       } else if (node.type === "mermaid") {
-        inner = `<pre><code>${escapeHtml(node.text)}</code></pre>`;
+        inner = await renderNoteExport({
+          body: "~~~mermaid\n" + node.text + "\n~~~",
+          name,
+          vault,
+          entries,
+          exportName,
+        });
       }
       const { font, size, align } = node.titleStyle;
       const fullTitle = align !== "left" || size > 16;
-      const position = spatialInk
+      const position = !grid
         ? ` style="position:absolute;left:${node.x}px;top:${node.y}px;width:${node.width}px;height:${node.height}px"`
-        : "";
+        : ` style="min-height:${Math.max(220, Math.min(node.height, 360))}px"`;
       cards.push(`
         <section class="export-box"${position}>
           <div class="export-box-head${fullTitle ? " full-title" : ""}">
             <span class="export-box-title" style="font-family:${titleFontFamily(font)};font-size:${size}px;text-align:${align}">${escapeHtml(node.title)}</span>
             <span class="export-box-type" style="opacity:0.65;text-transform:uppercase;font-size:11px;">${escapeHtml(node.type)}</span>
           </div>
-          <div class="export-box-body" style="position:relative">${inner}${renderAnnotationSvg(node.annotations)}</div>
+          <div class="export-box-body" data-type="${escapeHtml(node.type)}" style="position:relative;background:${node.backgroundColor || "#fff"}"><div style="zoom:${node.markdownZoom || (node.type === "mermaid" ? node.diagramZoom : 1)}">${inner}</div>${renderAnnotationSvg(node.annotations)}</div>
         </section>
       `);
     }
-    let content = `<div class="export-board-grid" style="position:relative">${renderAnnotationSvg(worldInk)}${cards.join("")}</div>`;
-    if (spatialInk) {
+    let content;
+    if (grid) {
+      const extent = annotationExtent(worldInk);
+      const width = Math.max(gridFrame?.width || 720, extent.width);
+      const height = Math.max(gridFrame?.height || 360, extent.height);
+      const tracks = gridFrame
+        ? "grid-template-columns:" +
+          gridFrame.columns +
+          ";grid-template-rows:" +
+          gridFrame.rows
+        : "";
+      content = `<svg class="export-scene" data-layout="grid" viewBox="0 0 ${width} ${height}" width="100%" xmlns="http://www.w3.org/2000/svg">
+        <foreignObject width="${width}" height="${height}"><div xmlns="http://www.w3.org/1999/xhtml"
+          class="export-board-grid" style="position:relative;isolation:isolate;${tracks}">
+          <div style="position:absolute;inset:0;z-index:-1">${renderAnnotationSvg(worldInk)}</div>
+          ${cards.join("")}</div></foreignObject></svg>`;
+    } else {
       const extent = annotationExtent(worldInk);
       for (const node of board.nodes) {
         extent.width = Math.max(extent.width, node.x + node.width);
         extent.height = Math.max(extent.height, node.y + node.height);
       }
-      const width = Math.ceil(extent.width + 16), height = Math.ceil(extent.height + 16);
-      content = `<svg viewBox="0 0 ${width} ${height}" width="100%" xmlns="http://www.w3.org/2000/svg">
-        <foreignObject width="${width}" height="${height}"><div xmlns="http://www.w3.org/1999/xhtml"
-        style="position:relative;isolation:isolate;width:100%;height:100%"><div style="position:absolute;inset:0;z-index:-1">
-        ${renderAnnotationSvg(worldInk)}</div>${cards.join("")}</div></foreignObject></svg>`;
+      const width = paged
+        ? Math.max(PAGE_WIDTH, extent.width)
+        : Math.ceil(extent.width + 16);
+      const height = paged ? PAGE_HEIGHT : Math.ceil(extent.height + 16);
+      const count = paged
+        ? Math.max(
+            1,
+            board.pageCount || 1,
+            Math.ceil(extent.height / PAGE_STRIDE),
+          )
+        : 1;
+      const nodes = new Map(board.nodes.map((n) => [n.id, n]));
+      const links = board.edges
+        .map((edge) => {
+          const a = nodes.get(edge.fromNode),
+            b = nodes.get(edge.toNode);
+          if (!a || !b) return "";
+          return `<path class="export-edge" d="${edgePath(a, b)}" stroke="var(--accent)" stroke-width="2" stroke-dasharray="5 4" fill="none"><title>${escapeHtml(edge.label || "")}</title></path>`;
+        })
+        .join("");
+      const worldHeight = paged ? count * PAGE_STRIDE : height;
+      content = Array.from({ length: count }, (_, page) => {
+        const top = page * PAGE_STRIDE;
+        const relevant = cards.filter(
+          (_, i) =>
+            board.nodes[i].y < top + height &&
+            board.nodes[i].y + board.nodes[i].height > top,
+        );
+        return `<svg class="export-scene" data-layout="${board.layout}" viewBox="0 ${top} ${width} ${height}" width="100%" xmlns="http://www.w3.org/2000/svg">
+          <rect x="0" y="${top}" width="${width}" height="${height}" fill="#faf9f5"/>
+          ${links}
+          <foreignObject width="${width}" height="${worldHeight}"><div xmlns="http://www.w3.org/1999/xhtml"
+            style="position:relative;isolation:isolate;width:100%;height:100%"><div style="position:absolute;inset:0;z-index:-1">
+            ${renderAnnotationSvg(worldInk)}</div>${relevant.join("")}</div></foreignObject></svg>`;
+      }).join("");
     }
     return wrapDocument(
       title,
@@ -268,12 +293,13 @@ export async function buildExportHtml({
     );
   }
 
-  // Markdown note
-  let proseHtml = "";
-  if (proseElement) {
-    proseHtml = proseElement.innerHTML;
-  } else {
-    proseHtml = simpleMarkdownToHtml(body);
-  }
+  const proseHtml = await renderNoteExport({
+    body,
+    name,
+    entries,
+    vault,
+    exportName,
+    format,
+  });
   return wrapDocument(title, proseHtml, prefs);
 }

@@ -27,6 +27,7 @@ export const defaultAppearance = {
 export default function AppearanceStudio({
   language,
   changeLanguage,
+  resume, setResume, claimLegacy,
   prefs,
   update,
   snippets,
@@ -140,6 +141,13 @@ export default function AppearanceStudio({
 
       {tab === "visual" && (
         <div className="fields">
+          <label>
+            {t("Retomar sessão neste cofre")}
+            <input type="checkbox" checked={resume} onChange={e => setResume(e.target.checked)} />
+          </label>
+          {claimLegacy && <button type="button" onClick={claimLegacy}>
+            {t("Confirmo que os favoritos e ajustes antigos deste nome pertencem a esta pasta. Importar.")}
+          </button>}
           <div className="preset-grid">
             {PRESETS.map((p) => (
               <button

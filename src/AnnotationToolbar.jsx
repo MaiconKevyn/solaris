@@ -97,12 +97,12 @@ export default function AnnotationToolbar({ controls, label, undo, redo, clear }
               onClick={() => update(sizeKey, size)}><span style={{ width: 5 + 3*i, height: 5 + 3*i, background: color }} /></button>;
           })}
         </div>
-        <label className="markup-opacity">{t("Opacidade")}
+        <label className="markup-opacity" title={t("Opacidade")}>{t("Opacidade")}
           <input type="range" min="5" max="100" disabled={!highlight} aria-label={t("Opacidade")} value={percent}
             aria-valuetext={percent + "%"} onChange={e => update("highlightOpacity", e.target.valueAsNumber / 100)} />
           <span aria-hidden="true">{percent}%</span>
         </label>
-        <label className="mini-check"><input type="checkbox" disabled={!highlight} checked={straightHighlight}
+        <label className="mini-check" title={t("Linha reta")}><input type="checkbox" disabled={!highlight} checked={straightHighlight}
           onChange={e => update("straightHighlight", e.target.checked)} />{t("Linha reta")}</label>
       </div>
     </div>
