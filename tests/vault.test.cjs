@@ -52,6 +52,11 @@ test("criação imediata reserva nomes por pasta e por extensão", async (t) => 
   assert.equal((await v.read(notes[0])).content, "");
   assert.deepEqual(await v.read(original.name), original);
   assert.equal(await v.createUntitled("100", "board"), "100/Sem título.sboard");
+  for (const layout of ["canvas", "grid"]) {
+    const path = await v.createUntitled("100", "board", layout);
+    assert.ok(path.startsWith("100/") && path.endsWith(".sboard"));
+    assert.equal(JSON.parse((await v.read(path)).content).layout, layout);
+  }
   assert.equal(await v.createUntitled("", "note"), "Sem título.md");
 });
 

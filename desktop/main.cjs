@@ -201,7 +201,7 @@ function registerIPC() {
   handle("read", (name) => vault.read(name));
   handle("save", (...args) => vault.save(...args));
   handle("create", (...args) => vault.create(...args));
-  handle("createUntitled", (folder, kind) => vault.createUntitled(folder, kind));
+  handle("createUntitled", (folder, kind, layout) => vault.createUntitled(folder, kind, layout));
   const { planMove, commitMove } = require("./moves.cjs");
   function serialized(action) {
     return (...args) => {

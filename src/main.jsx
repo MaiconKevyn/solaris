@@ -36,6 +36,7 @@ import {
   FolderOpen,
   FolderPlus,
   LayoutGrid,
+  Workflow,
   Link2,
   ListTree,
   Lock,
@@ -62,6 +63,7 @@ import Preview, { LocalImage, extractOutline, extractTags } from "./Preview";
 import { freePosition } from "./boardLayout.mjs";
 import CanvasReader from "./CanvasReader";
 import Board, { parseBoard } from "./Board";
+import { measureGridBoxes } from "./connections.mjs";
 import { HtmlViewer, WordViewer } from "./DocumentViewers";
 import { useDocumentWheelZoom } from "./documentWheelZoom";
 import { flushPdfAutosaves } from "./pdfAutosave";
@@ -96,6 +98,7 @@ import FileTree, { fileIcons, leaf, title } from "./FileTree";
 import { revealLine, toggleTask } from "./noteNavigation";
 import "./style.css";
 import "./study.css";
+import "./freeCanvas.css";
 
 window.EXCALIDRAW_ASSET_PATH = "solaris://app/";
 const Drawing = lazy(() => import("./Drawing"));
@@ -313,6 +316,9 @@ function App() {
     [sidebar, showSidebar] = useState(true);
   // The study and map workspaces borrow the file column while they are active.
   const [workspace,setWorkspace] = useState("");
+  const [canvasHeader, setCanvasHeader] = useState(null);
+  const [canvasOptions, setCanvasOptions] = useState(null);
+  const [freeCanvas, setFreeCanvas] = useState(false);
   const [filesInWorkspace,setFilesInWorkspace] = useState(false);
   const filesVisible = workspace ? filesInWorkspace : sidebar;
   const toggleFiles = workspace ? setFilesInWorkspace : showSidebar;
@@ -796,7 +802,14 @@ function App() {
     return parent(file?.name);
   }
 
-  function newItem(kind, targetFolder = defaultTargetFolder()) {
+  function boardChoices(folder) {
+    return [
+      { label: t("Novo Canvas"), icon: Workflow, onClick: () => newItem("board", folder, "canvas") },
+      { label: t("Novo Board"), icon: LayoutGrid, onClick: () => newItem("board", folder, "grid") },
+    ];
+  }
+
+  function newItem(kind, targetFolder = defaultTargetFolder(), layout) {
     if (kind === "folder") {
       setName("");
       setFolder(targetFolder);
@@ -805,7 +818,8 @@ function App() {
       return;
     }
     run(async () => {
-      const path = await api.createUntitled(vault.id, targetFolder, kind);
+      const path = await api.createUntitled(vault.id, targetFolder, kind, layout);
+      if (layout === "canvas") patchViewState(vault.storageKey, path, { navigation: true });
       setEntries(await api.list(vault.id));
       search("");
       await openFile(path, kind === "note");
@@ -1075,6 +1089,8 @@ function App() {
         entries, exportName:targetPath,
         format:{pageLayout:mdLayout,textAlign:mdAlign,fontOverride:mdFont},
         gridFrame: grid && {
+          boxes: measureGridBoxes(grid),
+          gap: getComputedStyle(grid).gap,
           width:grid.offsetWidth, height:grid.offsetHeight,
           columns:getComputedStyle(grid).gridTemplateColumns,
           rows:getComputedStyle(grid).gridTemplateRows,
@@ -1275,7 +1291,7 @@ function App() {
         items: [
           { type: "header", label: t("Criar na raiz do cofre") },
           { label: t("Nova nota (.md)"), icon: FileText, onClick: () => newItem("note", "") },
-          { label: t("Novo quadro (.sboard)"), icon: LayoutGrid, onClick: () => newItem("board", "") },
+          ...boardChoices(""),
           { label: t("Novo desenho (.excalidraw)"), icon: PenTool, onClick: () => newItem("drawing", "") },
           { label: t("Novo HTML (.html)"), icon: FileCode2, onClick: () => newItem("html", "") },
           { label: t("Nova pasta"), icon: FolderPlus, onClick: () => newItem("folder", "") },
@@ -1320,11 +1336,7 @@ function App() {
             icon: FileText,
             onClick: () => newItem("note", entry.name),
           },
-          {
-            label: t("Novo quadro (.sboard)"),
-            icon: LayoutGrid,
-            onClick: () => newItem("board", entry.name),
-          },
+          ...boardChoices(entry.name),
           {
             label: t("Novo desenho (.excalidraw)"),
             icon: PenTool,
@@ -1413,11 +1425,7 @@ function App() {
           icon: FilePlus2,
           onClick: () => newItem("note", dir),
         },
-        {
-          label: t("Novo quadro (.sboard)"),
-          icon: LayoutGrid,
-          onClick: () => newItem("board", dir),
-        },
+        ...boardChoices(dir),
         {
           label: t("Novo desenho (.excalidraw)"),
           icon: PenTool,
@@ -1904,10 +1912,21 @@ function App() {
   );
 
   const isBookmarked = file?.name ? bookmarks.includes(file.name) : false;
+  const canvasActive = freeCanvas && kind === "board" && !legacyCanvas && !!file;
+  const showVersions = () => run(async () => {
+    setVersions(await api.historyList(vault.id, draft.current().name));
+    setModal("versions");
+  });
+  const titleField = file && <FileTitle key={file.name} path={file.name} disabled={busy}
+    rename={renameFromTitle} inputRef={titleRef} />;
+  function canvasMenu(event, items) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    setCtxMenu({ x: rect.left, y: rect.bottom + 4, items });
+  }
 
   return (
     <div
-      className={"app" + (!filesVisible ? " folded" : "") + (workspace ? " focused-"+workspace : "")}
+      className={"app" + (canvasActive ? " free-canvas" : "") + (!filesVisible ? " folded" : "") + (workspace ? " focused-"+workspace : "")}
       style={{
         "--accent": workspace==="map" ? "#9b7bff" : prefs.accent,
         "--sidebar-width": sidebarSize.width + "px",
@@ -1925,7 +1944,7 @@ function App() {
     >
       <style>{activeSnippetsCss + "\n" + (prefs.css || "")}</style>
       <div className="titlebar">
-        <div className="chrome-left">{workspace && <SolarisLogo size={23}/>}Solaris</div>
+        <div className="chrome-left">{(workspace || canvasActive) && <SolarisLogo size={23}/>}Solaris</div>
         <div className="titlebar-right">
           <IconButton
             label={t("Alternar barra lateral")}
@@ -1951,6 +1970,25 @@ function App() {
             </IconButton>
           </div>
 
+          {canvasActive && !filesVisible && <div className="canvas-path">
+            <span>{leaf(parent(file.name)) || vault.name}</span>
+            <span>/</span>{titleField}
+            <IconButton label={t("Visualização e abas")} popovertarget="canvas-views">
+              <ChevronDown size={15}/>
+            </IconButton>
+            <div id="canvas-views" popover="auto" className="canvas-views">
+              {!workspace && <div ref={setCanvasOptions}/>}
+              <strong>{t("Abas abertas")}</strong>
+              {openTabs.map(name => <button key={name} type="button" title={name}
+                aria-current={name === file.name} onClick={e=>{
+                  e.currentTarget.parentElement.hidePopover();
+                  if (name !== file.name) navigate(name);
+                }}>
+                {name===file.name ? <Check size={14}/> : <FileText size={14}/>}
+                <span>{name}</span>
+              </button>)}
+            </div>
+          </div>}
           {openTabs.length > 0 ? (
             <div ref={tabsRef} className="tab-strip" role="tablist" aria-label={t("Abas abertas")}>
               {openTabs.map((tabName) => {
@@ -1962,7 +2000,10 @@ function App() {
                     key={tabName}
                     className={"tab-item" + (active ? " active" : "")}
                   >
-                    <button
+                    {active && canvasActive && filesVisible ?
+                      <div className="tab-trigger" role="tab" aria-selected="true"
+                        aria-label={title(tabName)} title={tabName}><TabIcon size={14}/>{titleField}</div>
+                    : <button
                       type="button"
                       role="tab"
                       aria-selected={active}
@@ -1976,7 +2017,7 @@ function App() {
                           ? title(tabName)
                           : leaf(tabName)}
                       </span>
-                    </button>
+                    </button>}
                     <button
                       type="button"
                       className="tab-close"
@@ -2001,12 +2042,28 @@ function App() {
             </div>
           )}
 
-          <IconButton
+          <div ref={setCanvasHeader} className="canvas-header" />
+          {canvasActive ? <>
+            <button className="canvas-save" aria-label={t("Histórico local")} title={t(status)}
+              onClick={showVersions} disabled={busy}>
+              {status === "Salvo no Mac" && <Check size={16}/>}
+              <span>{t(status === "Salvo no Mac" ? "Salvo" : status)}</span>
+            </button>
+            <IconButton label={t("Exportar")} onClick={()=>openExportModal(file)}><Upload size={18}/></IconButton>
+            <IconButton label={t("Mais opções do canvas")} onClick={e=>canvasMenu(e,[
+              {label:t("Título do arquivo"),icon:Pencil,onClick:()=>titleRef.current?.focus()},
+              {label:t(isBookmarked ? "Remover dos favoritos" : "Adicionar aos favoritos"),icon:Star,onClick:()=>toggleBookmark(file.name)},
+              {label:t("Alternar índice e backlinks"),icon:ListTree,onClick:()=>setShowInspector(v=>!v)},
+              {label:t("Mostrar arquivo no Finder"),icon:FolderOpen,onClick:()=>run(()=>api.reveal(vault.id,file.name))},
+              {label:t("Paleta de comandos (⌘P)"),icon:Command,onClick:()=>setPaletteOpen(true)},
+              {label:t("Fechar aba ")+leaf(file.name),icon:X,onClick:()=>closeTab(file.name)},
+            ])}><MoreHorizontal size={19}/></IconButton>
+          </> : <IconButton
             label={t("Paleta de comandos (⌘P)")}
             onClick={() => setPaletteOpen(true)}
           >
             <Command />
-          </IconButton>
+          </IconButton>}
         </div>
       </div>
 
@@ -2252,17 +2309,11 @@ function App() {
         )}
         {file ? (
           <>
-            <div className="toolbar">
+            {!canvasActive && <div className="toolbar">
               <div className="type">
                 {React.createElement(fileIcons[kind] || Paperclip, { size: 15 })}
                 <span>{t(types[kind] || "Anexo")}</span>
-                <FileTitle
-                  key={file.name}
-                  path={file.name}
-                  disabled={busy}
-                  rename={renameFromTitle}
-                  inputRef={titleRef}
-                />
+                {titleField}
               </div>
               <div className="actions">
                 {kind === "pdf" && (
@@ -2489,7 +2540,7 @@ function App() {
                   <FolderOpen />
                 </IconButton>
               </div>
-            </div>
+            </div>}
 
             <div className={"workspace-row" + (kind === "note" && mode === "split" ? " is-split" : "")}>
               <div className="workspace-main">
@@ -2698,6 +2749,7 @@ function App() {
                   convert={(warnings) => { setConversion(warnings); setModal("convert"); }} />}
                 {kind === "board" && !legacyCanvas && (
                   <Board
+                    canvasHeader={canvasHeader} canvasOptions={canvasOptions} setFreeCanvas={setFreeCanvas}
                     setWorkspace={setWorkspace}
                     onSource={revealSource}
                     onMissing={setLinkPrompt}
@@ -2891,22 +2943,19 @@ function App() {
               )}
             </div>
 
-            <footer>
+            {!canvasActive && <footer>
               <span>
                 <Check size={14} />
                 {t(status)}
               </span>
               {(kind==="note" || (kind==="board" && !legacyCanvas)) &&
-                <button className="versions" disabled={busy} onClick={()=>run(async()=>{
-                  setVersions(await api.historyList(vault.id,draft.current().name));
-                  setModal("versions");
-                })}>{t("Histórico local")}</button>}
+                <button className="versions" disabled={busy} onClick={showVersions}>{t("Histórico local")}</button>}
               <span>
                 {kind === "note"
                   ? wordCount + (wordCount === 1 ? t(" palavra") : t(" palavras"))
                   : types[kind]}
               </span>
-            </footer>
+            </footer>}
           </>
         ) : (
           <div className="empty">

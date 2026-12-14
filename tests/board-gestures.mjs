@@ -51,7 +51,7 @@ await withApp(async (c) => {
         await c.btn("+ Box Excalidraw").click();
         await p
           .locator(".board-dock")
-          .getByText("Markdown", { exact: true })
+          .getByRole("button", { name: "Markdown", exact: true })
           .click();
         if (sideBySide) await c.size(w, h);
         const md = boxes.nth(1);

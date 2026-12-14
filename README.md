@@ -16,6 +16,11 @@ O Solaris abre um caderno de exemplo. Clique no nome **Meu caderno** ou pression
 
 ## Estudar com o PDF e o quadro
 
+- Clique com o botão direito em uma pasta e escolha **Novo Canvas** para começar no Canvas Livre com navegação ou **Novo Board** para começar na Grade Bento. Os dois usam o formato `.sboard`. Você pode alternar entre Canvas Livre, Grade Bento e Páginas no mesmo arquivo.
+- Em **Selecionar**, passe o mouse sobre um box e arraste um dos quatro pontos até outro box. Solte em uma área vazia para criar um box já conectado. Também é possível clicar em **Conectar boxes** e escolher a origem e o destino.
+- Clique na linha ou no texto da conexão para editar o rótulo, o traçado, as setas, a cor e a espessura ou para excluir a conexão.
+- A barra à esquerda do **Canvas Livre** permite selecionar, mover a tela, conectar boxes, anotar e apagar traços. Para ampliar o espaço, recolha a barra de arquivos. A seta ao lado do título abre as opções de visualização e as abas.
+- Selecione uma nota para ver a barra de formatação. Para editar um trecho, dê dois cliques na nota e selecione o texto. Clique nas caixas de tarefa para marcá-las na prévia. Passe o mouse pelo cabeçalho do box para ver as ações.
 - No **Canvas Livre** de um arquivo `.sboard`, clique em **Navegar** para abrir o mapa escuro e buscar blocos. Selecione blocos com **Shift + clique** e use **Área** para agrupá-los. Clique no nome da área para enquadrá-la ou arraste no minimapa para mudar a região visível. Fechar a navegação restaura o tema do caderno.
 - Use **Post-it** na barra inferior para escrever, mover e colorir uma nota. No painel **Lado a lado**, o post-it do cabeçalho também guarda a página atual do PDF.
 - No PDF, clique em **Anotações** e em **Nota na página** para escrever ao lado do documento. As notas e os grifos são gravados no PDF original. Arraste o divisor para ajustar a largura.

@@ -314,18 +314,3 @@ export function alignNodes(nodes, selectedSet, mode) {
 
   return nodes.map((n) => updated.get(n.id) || n);
 }
-
-// Stop at the target border so the arrow remains visible underneath the card.
-export function edgePath(a, b) {
-  const ax = a.x + a.width / 2, ay = a.y + a.height / 2;
-  const bx = b.x + b.width / 2, by = b.y + b.height / 2;
-  const dx = bx - ax, dy = by - ay;
-  if (Math.abs(dx) - (a.width+b.width)/2 >= Math.abs(dy) - (a.height+b.height)/2) {
-    const x = ax + Math.sign(dx)*a.width/2, end = bx - Math.sign(dx)*(b.width/2+3);
-    const mid = (x+end)/2;
-    return "M "+x+" "+ay+" C "+mid+" "+ay+", "+mid+" "+by+", "+end+" "+by;
-  }
-  const y = ay + Math.sign(dy)*a.height/2, end = by - Math.sign(dy)*(b.height/2+3);
-  const mid = (y+end)/2;
-  return "M "+ax+" "+y+" C "+ax+" "+mid+", "+bx+" "+mid+", "+bx+" "+end;
-}

@@ -29,13 +29,13 @@ const emptyDrawing = () =>
     2,
   );
 
-const emptyBoard = (title = t("Quadro")) =>
+const emptyBoard = (title = t("Quadro"), layout = "canvas") =>
   JSON.stringify(
     {
       version: 1,
       type: "solaris-board",
       title,
-      layout: "canvas",
+      layout: layout === "grid" ? "grid" : "canvas",
       nodes: [],
       edges: [],
     },
@@ -303,7 +303,7 @@ class Vault {
     }
   }
 
-  async createUntitled(folder, kind) {
+  async createUntitled(folder, kind, layout) {
     const extensions = { note: ".md", drawing: ".excalidraw", board: ".sboard", html: ".html" };
     if (!Object.hasOwn(extensions, kind)) throw new Error(t("Tipo de arquivo inválido."));
     for (let index = 1; ; index++) {
@@ -311,7 +311,7 @@ class Vault {
       const base = stem + extensions[kind];
       const name = folder ? folder + "/" + base : base;
       try {
-        await this.create(name, kind, { blankNote: true });
+        await this.create(name, kind, { blankNote: true, layout });
         return name;
       } catch (error) {
         if (error.code !== "EEXIST") throw error;
@@ -319,7 +319,7 @@ class Vault {
     }
   }
 
-  async create(name, kind, { blankNote = false } = {}) {
+  async create(name, kind, { blankNote = false, layout } = {}) {
     if (kind === "folder") {
       await fs.mkdir(await this.resolve(name, true));
       return;
@@ -335,7 +335,7 @@ class Vault {
       kind === "drawing"
         ? emptyDrawing()
         : kind === "board"
-          ? emptyBoard(stem)
+          ? emptyBoard(stem, layout)
           : kind === "html"
             ? emptyHtml(stem)
             : blankNote ? "" : "# " + stem + "\n\n";

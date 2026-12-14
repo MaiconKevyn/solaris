@@ -79,7 +79,7 @@ await withApp(async (c) => {
           nodes,
           layout,
           edges: [
-            { id: "ab", fromNode: "a", toNode: "b", label: "VINCULO-X9" },
+            { id: "ab", fromNode: "a", toNode: "b", label: "VINCULO-X9", color: "#168759", direction: "both", dashed: true },
           ],
           [layout === "grid" ? "gridAnnotations" : "annotations"]: marks.map(
             (m) => ({
@@ -161,11 +161,11 @@ await withApp(async (c) => {
       );
       assert.ok(html.includes("Vídeo externo"));
       for (const text of ["Pesquisa.pdf · p. 3", "Trecho de estudo", "Conferir a fonte"]) assert.ok(html.includes(text));
+      for (const value of ["VINCULO-X9", 'class="export-edge"', "#168759", "marker-start", "marker-end", "stroke-dasharray:7 5"])
+        assert.ok(html.includes(value), value);
       if (layout !== "grid")
         for (const s of [
           "left:470px",
-          "VINCULO-X9",
-          'class="export-edge"',
           "zoom:1.15",
         ])
           assert.ok(html.includes(s), s);
@@ -173,7 +173,7 @@ await withApp(async (c) => {
       if (layout === "grid")
         assert.match(html, /grid-template-columns:\d+(?:\.\d+)?px/);
       const pdf = await output(stem + ".sboard", stem, "pdf");
-      for (const s of [...titles, "Vídeo externo"])
+      for (const s of [...titles, "Vídeo externo","VINCULO-X9"])
         assert.ok(pdf.includes(s), pdf);
       console.log("14", stem);
     }

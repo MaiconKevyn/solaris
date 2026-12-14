@@ -174,7 +174,7 @@ export function CanvasMap({ viewport, nodes, areas, zoom, selected }) {
       setView({
         x: el.scrollLeft / zoom,
         y: el.scrollTop / zoom,
-        width: el.clientWidth / zoom,
+        width: (el.clientWidth - parseFloat(getComputedStyle(el).paddingLeft)) / zoom,
         height: el.clientHeight / zoom,
       });
     const observer = new ResizeObserver(refresh);

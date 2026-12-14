@@ -1,3 +1,8 @@
+import { toggleTask } from "./noteNavigation";
+import { createPortal } from "react-dom";
+import { CanvasTools, CanvasFormat } from "./CanvasTools";
+import { newEdge, normalizeEdge } from "./connections.mjs";
+import { ConnectionLayer, ConnectionPorts, ConnectionPopup } from "./BoardConnections";
 import { CanvasNavigation, CanvasMap, AreaFrames, canvasAreas, bounds } from "./CanvasNavigation";
 import { StickyNote, PanelLeft, Map as MapIcon } from "lucide-react";
 import YouTubeBox from "./YouTubeBox";
@@ -52,7 +57,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  edgePath,
   PAGE_GAP,
   PAGE_HEIGHT,
   PAGE_PAD,
@@ -248,7 +252,7 @@ function isDarkHex(hex) {
   return 0.299 * r + 0.587 * g + 0.114 * b < 135;
 }
 
-export function buildBoardBgStyle(bg, fallbackPattern, systemDark, scale = 1) {
+export function buildBoardBgStyle(bg, fallbackPattern, systemDark, scale = 1, dotSize = 1.4) {
   const pattern = bg?.pattern || fallbackPattern || "dots";
   const color = bg?.color || "";
   const baseSpacing = Math.max(12, Math.min(48, Number(bg?.spacing) || 22));
@@ -269,7 +273,7 @@ export function buildBoardBgStyle(bg, fallbackPattern, systemDark, scale = 1) {
   if (pattern === "plain") {
     style.backgroundImage = "none";
   } else if (pattern === "dots") {
-    style.backgroundImage = `radial-gradient(circle, ${ink} 1.4px, transparent 1.4px)`;
+    style.backgroundImage = `radial-gradient(circle, ${ink} ${dotSize}px, transparent ${dotSize}px)`;
     style.backgroundSize = `${spacing}px ${spacing}px`;
   } else if (pattern === "grid") {
     style.backgroundImage = `linear-gradient(to right, ${ink} 1px, transparent 1px), linear-gradient(to bottom, ${ink} 1px, transparent 1px)`;
@@ -294,12 +298,7 @@ export function parseBoard(rawContent) {
     const edges = Array.isArray(parsed.edges)
       ? parsed.edges
           .filter((e) => e && e.fromNode && e.toNode)
-          .map((e, i) => ({
-            id: e.id || "edge-" + i,
-            fromNode: e.fromNode,
-            toNode: e.toNode,
-            label: e.label || "",
-          }))
+          .map(normalizeEdge)
       : [];
     const rawBg = parsed.background && typeof parsed.background === "object"
       ? parsed.background
@@ -407,6 +406,9 @@ export default function Board({
   onVaultChange,
   onSource,
   setWorkspace,
+  canvasHeader,
+  canvasOptions,
+  setFreeCanvas,
   companion = false,
   insertRef,
 }) {
@@ -419,7 +421,14 @@ export default function Board({
   const areas = useMemo(()=>canvasAreas(board?.nodes || []),[board?.nodes]);
   const [navigation,setNavigation] = useState(()=>!companion && (savedBoardView.current?.navigation ?? !!areas.length));
   const [areaDraft,setAreaDraft] = useState(null);
-  const [mapOpen,setMapOpen] = useState(()=>!companion && (savedBoardView.current?.mapOpen ?? true));
+  const [mapOpen,setMapOpen] = useState(()=>!companion && (savedBoardView.current?.mapOpen ?? navigation));
+  const freeCanvas = !companion && board?.layout === "canvas";
+  const dockMenuId = useId();
+  useLayoutEffect(() => {
+    if (!freeCanvas) return;
+    setFreeCanvas?.(true);
+    return () => setFreeCanvas?.(false);
+  }, [freeCanvas, setFreeCanvas]);
   const inMap = !companion && navigation && board?.layout === "canvas";
   useLayoutEffect(()=>{
     if (!inMap) return;
@@ -429,11 +438,25 @@ export default function Board({
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [editingId, setEditingId] = useState(null);
   const [expandedExcalidrawId, setExpandedExcalidrawId] = useState(null);
+  const [linkDrag, setLinkDrag] = useState(null);
+  const [connectionPopup, setConnectionPopup] = useState(null);
+  const closeConnection = useCallback(() => setConnectionPopup(null), []);
   const [connectMode, setConnectMode] = useState(false);
   const [connectFrom, setConnectFrom] = useState(null);
-  const [pointerTool, setPointerTool] = useState("select"); // "select" | "pan"
+  const [pointerTool, setPointerTool] = useState("select");
   const annotationTools = useAnnotationTools();
   const annotating = pointerTool === "annotate";
+  function chooseTool(tool) {
+    setConnectMode(tool === "connect");
+    setConnectFrom(null);
+    setLinkDrag(null);
+    closeConnection();
+    if (tool !== "select") setEditingId(null);
+    if (tool === "annotate" || tool === "eraser") {
+      annotationTools.update("tool", tool === "eraser" ? "eraser" : "pen");
+      setPointerTool("annotate");
+    } else setPointerTool(tool === "connect" ? "select" : tool);
+  }
   const [snapToGrid, setSnapToGrid] = useState(false);
   const [marquee, setMarquee] = useState(null); // { x1, y1, x2, y2 }
   const [undoStack, setUndoStack] = useState([]);
@@ -578,6 +601,10 @@ export default function Board({
 
   const clampZoom = (z) => Math.max(0.25, Math.min(3, +z.toFixed(3)));
 
+  // The floating rail occupies a fixed screen inset outside the scaled canvas.
+  const canvasInset = useCallback(() => boardRef.current?.layout === "canvas"
+    ? stageRef.current?.offsetLeft || 0 : 0, []);
+
   const zoomAt = useCallback((nextZoomRaw, clientX, clientY) => {
     const vp = viewportRef.current;
     const prevZoom = zoomRef.current;
@@ -585,8 +612,8 @@ export default function Board({
     if (Math.abs(nextZoom - prevZoom) < 0.001) return;
     if (vp) {
       const rect = vp.getBoundingClientRect();
-      const offsetX =
-        typeof clientX === "number" ? clientX - rect.left : rect.width / 2;
+      const inset = canvasInset();
+      const offsetX = typeof clientX === "number" ? clientX - rect.left - inset : (rect.width - inset) / 2;
       const offsetY =
         typeof clientY === "number" ? clientY - rect.top : rect.height / 2;
       pendingZoomAnchorRef.current = {
@@ -598,7 +625,7 @@ export default function Board({
       };
     }
     setZoom(nextZoom);
-  }, []);
+  }, [canvasInset]);
 
   const stepZoom = useCallback(
     (delta) => {
@@ -626,22 +653,23 @@ export default function Board({
       maxX = Math.max(maxX, n.x + n.width);
       maxY = Math.max(maxY, n.y + n.height);
     }
+    const width = vp.clientWidth - canvasInset();
     const pad = 48;
     const contentW = Math.max(200, maxX - minX + pad * 2);
     const contentH = Math.max(200, maxY - minY + pad * 2);
     const fitZoom = clampZoom(
-      Math.min(vp.clientWidth / contentW, (vp.clientHeight - 64) / contentH, 1.25),
+      Math.min(width / contentW, (vp.clientHeight - 64) / contentH, 1.25),
     );
     const centerX = (minX + maxX) / 2;
     const centerY = (minY + maxY) / 2;
     if (fitZoom === zoomRef.current) {
-      vp.scrollTo(centerX*fitZoom-vp.clientWidth/2, centerY*fitZoom-(vp.clientHeight-40)/2);
+      vp.scrollTo(centerX*fitZoom-width/2, centerY*fitZoom-(vp.clientHeight-40)/2);
       return;
     }
     pendingZoomAnchorRef.current = {
       worldX: centerX,
       worldY: centerY,
-      offsetX: vp.clientWidth / 2,
+      offsetX: width / 2,
       offsetY: (vp.clientHeight - 40) / 2,
       nextZoom: fitZoom,
     };
@@ -750,6 +778,7 @@ export default function Board({
         }
       }
 
+      if (e.key === "Escape") setLinkDrag(null);
       if (typing) return;
 
       if (e.shiftKey && e.key === "!") {
@@ -761,11 +790,13 @@ export default function Board({
         setConnectFrom(null);
         setPointerTool("select");
       } else if (e.key.toLowerCase() === "v" && !e.metaKey && !e.ctrlKey) {
-        setPointerTool("select");
+        chooseTool("select");
       } else if (e.key.toLowerCase() === "h" && !e.metaKey && !e.ctrlKey) {
-        setPointerTool("pan");
+        chooseTool("pan");
       } else if (e.key.toLowerCase() === "l" && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
+        setConnectFrom(null);
+        setConnectMode(false);
         setPointerTool((prev) => (prev === "laser" ? "select" : "laser"));
       } else if (
         (e.key === "Backspace" || e.key === "Delete") &&
@@ -896,7 +927,7 @@ export default function Board({
   }, [vaultName, file, zoom]);
   const newBoxRef = useRef(null);
   const needsSeparation = useMemo(() => hasOverlap(board?.nodes || []), [board?.nodes]);
-  const canvasWidth = () => (viewportRef.current?.clientWidth || 1100) / zoom;
+  const canvasWidth = () => ((viewportRef.current?.clientWidth || 1100) - canvasInset()) / zoom;
   useLayoutEffect(() => {
     if (!newBoxRef.current) return;
     viewportRef.current?.querySelector(".board-box.selected")?.scrollIntoView({
@@ -1054,7 +1085,8 @@ export default function Board({
   const pdfEntries = entries.filter((e) => e.kind === "pdf");
   const htmlEntries = entries.filter((e) => e.kind === "html");
 
-  const addNode = (type, atPoint = null, spec = {}) => {
+  const addNode = (type, atPoint = null, spec = {}, origin = null) => {
+    if (freeCanvas) chooseTool("select");
     const count = board.nodes.length;
     const defaults = {
       sticky: { title: t("Post-it"), width: 265, height: 205, backgroundColor: "#fff0aa" },
@@ -1146,13 +1178,16 @@ export default function Board({
       return {
         ...prev,
         nodes: [...prev.nodes, placed],
+        edges: origin && prev.nodes.some(n => n.id === origin.id)
+          ? [...prev.edges, newEdge(origin.id, id, origin.side)]
+          : prev.edges,
       };
     });
     if (companion && type === "sticky" && board.layout === "canvas" && vp) {
       const scale = Math.min(1,(vp.clientWidth-40)/node.width,(vp.clientHeight-24)/node.height);
       if (scale < zoom) setZoom(clampZoom(scale));
     }
-    if (!atPoint) newBoxRef.current = id;
+    if (!atPoint || origin) newBoxRef.current = id;
     setSelectedIds(new Set([id]));
     if (type === "sticky") {
       setPointerTool("select");
@@ -1380,35 +1415,26 @@ export default function Board({
     notify?.(labelMap[content.type] || t("Bloco colado no quadro!"), true);
   };
 
+  const connectNodes = (from, to, fromSide, toSide) => {
+    setConnectFrom(null);
+    setConnectMode(false);
+    if (from === to || board.edges.some(edge =>
+      (edge.fromNode === from && edge.toNode === to) ||
+      (edge.fromNode === to && edge.toNode === from))) return;
+    const edge = newEdge(from, to, fromSide, toSide);
+    commit(prev => ({ ...prev, edges: [...prev.edges, edge] }));
+  };
+
   const handleNodeMouseDown = (e, nodeId) => {
     if (connectMode) {
+      e.preventDefault();
       e.stopPropagation();
       setSelectedIds(new Set([nodeId]));
       if (!connectFrom) {
         setConnectFrom(nodeId);
         return;
       }
-      if (connectFrom !== nodeId) {
-        const exists = board.edges.some(
-          (edge) => edge.fromNode === connectFrom && edge.toNode === nodeId,
-        );
-        if (!exists) {
-          commit((prev) => ({
-            ...prev,
-            edges: [
-              ...prev.edges,
-              {
-                id: "edge-" + crypto.randomUUID().slice(0, 8),
-                fromNode: connectFrom,
-                toNode: nodeId,
-                label: "",
-              },
-            ],
-          }));
-        }
-      }
-      setConnectFrom(null);
-      setConnectMode(false);
+      connectNodes(connectFrom, nodeId);
       return;
     }
 
@@ -1472,14 +1498,16 @@ export default function Board({
   const showNav = value => {
     setNavigation(value);
     if (!value) setAreaDraft(null);
+    if (getViewState(vaultName, file)?.mapOpen === undefined) setMapOpen(value);
     if (!companion) patchViewState(vaultName,file,{navigation:value});
   };
   function focusNodes(nodes) {
     const vp = viewportRef.current;
     const box = bounds(nodes);
-    const nextZoom = clampZoom(Math.min(1.2, vp.clientWidth/(box.width+60), vp.clientHeight/(box.height+110)));
+    const width = vp.clientWidth - canvasInset();
+    const nextZoom = clampZoom(Math.min(1.2, width/(box.width+60), vp.clientHeight/(box.height+110)));
     const worldX = box.x+box.width/2, worldY = box.y+box.height/2;
-    const offsetX = vp.clientWidth/2, offsetY = vp.clientHeight/2;
+    const offsetX = width/2, offsetY = vp.clientHeight/2;
     setSelectedIds(new Set(nodes.map(n=>n.id)));
     if (nextZoom === zoom) vp.scrollTo(worldX*zoom-offsetX,worldY*zoom-offsetY);
     else {
@@ -1509,7 +1537,15 @@ export default function Board({
   }, [board.nodes, board.annotations, board.pageCount, isPages, renderedPages, canvasExtent, zoom]);
 
   const switchLayout = (nextLayout) => {
-    if (nextLayout === board.layout) return;
+    canvasOptions?.closest("[popover]")?.hidePopover();
+    if (nextLayout === board.layout) {
+      if (inMap) showNav(false);
+      return;
+    }
+    setConnectMode(false);
+    setConnectFrom(null);
+    setLinkDrag(null);
+    closeConnection();
     if (nextLayout === "pages") {
       commit((prev) => {
         const fitted = fitNodesIntoPages(prev.nodes, PAGE_WIDTH);
@@ -1553,6 +1589,7 @@ export default function Board({
     boardBg,
     dark,
     board.layout === "canvas" ? zoom : 1,
+    freeCanvas ? 1 : 1.4,
   );
   const pageSheetBgStyle = buildBoardBgStyle(board.background, boardBg, dark, 1);
 
@@ -1686,22 +1723,57 @@ export default function Board({
     ? board.nodes.find((n) => n.id === expandedExcalidrawId)
     : null;
 
+  const selectedNote = freeCanvas && selectedIds.size === 1 && !connectMode && !linkDrag &&
+    pointerTool === "select" && board.nodes.find(n => selectedIds.has(n.id) && n.type === "markdown");
+  const canConnect = pointerTool === "select" && !spaceDown;
+  const selectedEdge = board.edges.find(edge => edge.id === connectionPopup?.id);
+  const edgeLayer = (board.edges.length > 0 || linkDrag) && (
+    <ConnectionLayer board={board} drag={linkDrag} active={selectedEdge?.id}
+      edit={(id,e) => {
+        setSelectedIds(new Set());
+        setConnectionPopup({
+          id, x: e.clientX, y: e.clientY,
+          accent: getComputedStyle(e.currentTarget).getPropertyValue("--connector-color").trim() || getComputedStyle(e.currentTarget).getPropertyValue("--accent").trim(),
+        });
+      }} />
+  );
   const annotationKey = isSpatial ? "annotations" : "gridAnnotations";
   const boardInk = board[annotationKey] || [];
   const worldLayer = (annotating || boardInk.length > 0) && <AnnotationLayer className="board-world-ink"
     settings={annotationTools.settings} items={boardInk} editing={annotating && !spaceDown}
     onChange={(items, history) => commit(prev => ({ ...prev, [annotationKey]: items }), history)} />;
 
-  return (
-    <div className={"board-root"+(isCanvas?" canvas-mode":"")+(companion?" companion":"")}
-      ref={rootRef} tabIndex={-1} onMouseDownCapture={e=>{
-        if (companion && !e.target.closest("input,textarea,button,select")) rootRef.current.focus({preventScroll:true});
-      }}>
-      <div className="board-subbar">
+  const historyButtons = (
+    <div className="zoom-group">
+      <button
+        type="button"
+        className="icon"
+        title={t("Desfazer (⌘Z)")}
+        aria-label={t("Desfazer no board")}
+        disabled={!undoStack.length}
+        onClick={handleUndo}
+      >
+        <Undo2 size={14} />
+      </button>
+      <button
+        type="button"
+        className="icon"
+        title={t("Refazer (⌘⇧Z)")}
+        aria-label={t("Refazer no board")}
+        disabled={!redoStack.length}
+        onClick={handleRedo}
+      >
+        <Redo2 size={14} />
+      </button>
+    </div>
+  );
+  const subbar = (
+      <div className={"board-subbar" + (freeCanvas ? " canvas-subbar" : "")}>
         <div className="segment">
           <button
             type="button"
             aria-pressed={board.layout === "canvas"}
+            title={t("Canvas Livre")}
             onClick={() => switchLayout("canvas")}
           >
             <Grid2x2 size={14} />
@@ -1710,6 +1782,7 @@ export default function Board({
           <button
             type="button"
             aria-pressed={board.layout === "pages"}
+            title={t("Páginas")}
             onClick={() => switchLayout("pages")}
           >
             <Files size={14} />
@@ -1718,6 +1791,7 @@ export default function Board({
           <button
             type="button"
             aria-pressed={board.layout === "grid"}
+            title={t("Grade Bento")}
             onClick={() => switchLayout("grid")}
           >
             <LayoutGrid size={14} />
@@ -1732,13 +1806,13 @@ export default function Board({
             <button className="icon" aria-label={t("Minimapa")} title={t("Minimapa")} aria-pressed={mapOpen}
               onClick={()=>{setMapOpen(!mapOpen);if(!companion)patchViewState(vaultName,file,{mapOpen:!mapOpen})}}><MapIcon size={15}/></button>
           </>}
-          <button title={t("Anotar")} type="button" className="chip-btn board-annotate" aria-pressed={annotating} onClick={() => {
+          {!freeCanvas && <button title={t("Anotar")} type="button" className="chip-btn board-annotate" aria-pressed={annotating} onClick={() => {
             setConnectMode(false);
             setEditingId(null);
             setPointerTool(annotating ? "select" : "annotate");
-          }}><PenTool size={14} />{t("Anotar")}</button>
+          }}><PenTool size={14} />{t("Anotar")}</button>}
           <div className="segment" role="group" aria-label={t("Ferramenta do cursor")}>
-            <button
+            {!freeCanvas && <><button
               type="button"
               aria-pressed={pointerTool === "select"}
               title={t("Selecionar área e mover boxes (V)")}
@@ -1756,13 +1830,13 @@ export default function Board({
             >
               <Hand size={13} />
               {t("Mão")}
-            </button>
+            </button></>}
             <button
               type="button"
               className={"laser-tool-btn" + (pointerTool === "laser" ? " active" : "")}
               aria-pressed={pointerTool === "laser"}
               title={t("Laser pointer temporário sobre todo o board (L)")}
-              onClick={() => setPointerTool((prev) => (prev === "laser" ? "select" : "laser"))}
+              onClick={() => chooseTool(pointerTool === "laser" ? "select" : "laser")}
             >
               <LaserToolIcon size={13} />
               {t("Laser")}
@@ -1780,28 +1854,7 @@ export default function Board({
             {t("Nova página")}
           </button>
 
-          <div className="zoom-group">
-            <button
-              type="button"
-              className="icon"
-              title={t("Desfazer (⌘Z)")}
-              aria-label={t("Desfazer no board")}
-              disabled={!undoStack.length}
-              onClick={handleUndo}
-            >
-              <Undo2 size={14} />
-            </button>
-            <button
-              type="button"
-              className="icon"
-              title={t("Refazer (⌘⇧Z)")}
-              aria-label={t("Refazer no board")}
-              disabled={!redoStack.length}
-              onClick={handleRedo}
-            >
-              <Redo2 size={14} />
-            </button>
-          </div>
+          {!freeCanvas && historyButtons}
 
           <div className="bg-picker-wrap" ref={bgMenuRef}>
             <button
@@ -1953,9 +2006,8 @@ export default function Board({
             )}
           </div>
 
-          <button
+          {!freeCanvas && <button
             type="button"
-            disabled={!isSpatial}
             aria-pressed={connectMode}
             title={connectMode ? t(connectFrom ? "Clique no box de destino…" : "Clique no box de origem…") : t("Conectar boxes")}
             className={"chip-btn" + (connectMode ? " active" : "")}
@@ -1967,7 +2019,7 @@ export default function Board({
           >
             <Link2 size={14} />
             {t("Conectar boxes")}
-          </button>
+          </button>}
           <button
             type="button"
             disabled={!isSpatial}
@@ -1979,7 +2031,7 @@ export default function Board({
             <Magnet size={13} />
             {t("Grade")}
           </button>
-          <button type="button" className="chip-btn" style={{ display: isSpatial && needsSeparation ? undefined : "none" }} onClick={() =>
+          <button type="button" className="chip-btn separate-boxes" style={{ display: isSpatial && needsSeparation ? undefined : "none" }} onClick={() =>
             commit((prev) => ({
               ...prev,
               nodes: separateBoxes(prev.nodes, isPages ? PAGE_WIDTH : canvasWidth()),
@@ -1988,7 +2040,7 @@ export default function Board({
             {t("Separar blocos")}
           </button>
 
-          <ZoomControls
+          {!freeCanvas && <ZoomControls
             zoom={zoom}
             onStep={stepZoom}
             onReset={() => zoomAt(1)}
@@ -2008,9 +2060,20 @@ export default function Board({
             >
               <Maximize size={13} />
             </button>
-          </ZoomControls>
+          </ZoomControls>}
         </div>
       </div>
+  );
+
+  return (
+    <div className={"board-root"+(isCanvas?" canvas-mode":"")+(companion?" companion":"")}
+      ref={rootRef} tabIndex={-1} onMouseDownCapture={e=>{
+        if (companion && !e.target.closest("input,textarea,button,select")) rootRef.current.focus({preventScroll:true});
+      }}>
+      {freeCanvas && canvasHeader ? <>
+        {createPortal(subbar, canvasOptions || canvasHeader)}
+        {createPortal(historyButtons, canvasHeader)}
+      </> : subbar}
 
       {annotating && <AnnotationToolbar label="Ferramentas de anotação do quadro" controls={annotationTools}
         undo={undoStack.length ? handleUndo : null} redo={redoStack.length ? handleRedo : null} />}
@@ -2021,11 +2084,34 @@ export default function Board({
           commit(prev=>({...prev,nodes:prev.nodes.map(n=>ids.has(n.id)?{...n,area}:n)}));
         }}/>}
       <div className="board-body">
+        {freeCanvas && <CanvasTools choose={chooseTool} connecting={connectFrom}
+          active={connectMode ? "connect" : annotating && annotationTools.settings.tool === "eraser" ? "eraser" : pointerTool} />}
+        {selectedNote && <CanvasFormat node={selectedNote} viewport={viewportRef} zoom={zoom}
+          change={text => {
+            setEditingId(selectedNote.id);
+            updateNode(selectedNote.id, { text }, true);
+          }} />}
+        {connectionPopup && (selectedEdge || connectionPopup.origin) && (
+          <ConnectionPopup key={connectionPopup.id || "create"} popup={connectionPopup}
+            edge={selectedEdge} close={closeConnection} types={BOX_META}
+            add={type => {
+              addNode(type, connectionPopup.point, {}, connectionPopup.origin);
+              closeConnection();
+            }}
+            update={(patch, history) => commit(prev => ({
+              ...prev, edges: prev.edges.map(edge => edge.id === selectedEdge.id ? { ...edge, ...patch } : edge),
+            }), history)}
+            remove={() => { removeEdge(selectedEdge.id); closeConnection(); }}
+          />
+        )}
         {isCanvas && mapOpen && board.nodes.length>0 && <CanvasMap viewport={viewportRef} nodes={board.nodes} areas={areas} zoom={zoom} selected={selectedIds}/>}
         <div
           ref={viewportRef}
         className={
           "board-viewport" +
+          (canConnect && !linkDrag && !connectMode ? " edges-editable" : "") +
+          (connectMode ? " pick-connection" : "") +
+          (linkDrag ? " connecting" : "") +
           (isPages ? " layout-pages" : "") +
           (dropActive ? " drop-active" : "") +
           (spaceDown || pointerTool === "pan" ? " pan-ready" : "") +
@@ -2142,7 +2228,7 @@ export default function Board({
           </div>
         ) : board.layout === "grid" ? (
           <div
-            className="board-bento"
+            className={"board-bento" + (board.edges.length ? " has-connections" : "")}
             style={
               zoom !== 1
                 ? {
@@ -2153,6 +2239,7 @@ export default function Board({
                 : undefined
             }
           >
+            {edgeLayer}
             {worldLayer}
             {board.nodes.map((node) => renderBox(node, true))}
           </div>
@@ -2196,46 +2283,7 @@ export default function Board({
                       </span>
                     </div>
                   ))}
-                <svg
-                  className="board-edges"
-                  width={canvasBounds.w}
-                  height={canvasBounds.h}
-                >
-                  <defs>
-                    <marker
-                      id="solaris-arrow"
-                      markerWidth="9"
-                      markerHeight="9"
-                      refX="7"
-                      refY="3.5"
-                      orient="auto"
-                    >
-                      <polygon points="0 0, 8 3.5, 0 7" fill="var(--accent)" />
-                    </marker>
-                  </defs>
-                  {board.edges.map((edge) => {
-                    const a = board.nodes.find((n) => n.id === edge.fromNode);
-                    const b = board.nodes.find((n) => n.id === edge.toNode);
-                    if (!a || !b) return null;
-                    const d = edgePath(a,b);
-                    return (
-                      <g key={edge.id} className="board-edge-group">
-                        <path
-                          d={d}
-                          className="board-edge-hit"
-                          onClick={() => removeEdge(edge.id)}
-                        >
-                          <title>{t("Clique para remover esta conexão")}</title>
-                        </path>
-                        <path
-                          d={d}
-                          className="board-edge-line"
-                          markerEnd="url(#solaris-arrow)"
-                        />
-                      </g>
-                    );
-                  })}
-                </svg>
+                {edgeLayer}
                 {worldLayer}
                 {board.nodes.length === 0 && !annotating && !boardInk.length && (
                   <div className={"board-empty board-empty-floating" + (isPages ? " in-pages" : "")}>
@@ -2431,7 +2479,7 @@ export default function Board({
 
 
       <div className="board-dock" role="toolbar" aria-label={t("Adicionar box ao quadro")}>
-        {(inMap || (companion && isCanvas)) && <div className="canvas-tools">
+        {companion && isCanvas && <div className="canvas-tools">
           <button className="icon" title={t("Selecionar")} aria-pressed={pointerTool==="select"}
             onClick={()=>{setConnectMode(false);setPointerTool("select")}}><MousePointer2 size={16}/></button>
           <button className="icon" title={t("Mão")} aria-pressed={pointerTool==="pan"}
@@ -2440,7 +2488,8 @@ export default function Board({
             onClick={()=>{setConnectMode(false);setEditingId(null);setPointerTool(annotating?"select":"annotate")}}><Pencil size={16}/></button>
         </div>}
         <span className="dock-label">{t("Inserir box:")}</span>
-        {Object.entries(BOX_META).map(([type, meta]) => {
+        {(freeCanvas ? ["markdown", "pdf", "image", "mermaid", "youtube", "sticky"] : Object.keys(BOX_META)).map(type => {
+          const meta = BOX_META[type];
           const Icon = meta.Icon;
           return (
             <button
@@ -2452,10 +2501,23 @@ export default function Board({
               onClick={() => addNode(type)}
             >
               <Icon size={14} style={{ color: meta.color }} />
-              {t(meta.label)}
+              {t(freeCanvas && type === "markdown" ? "Nota" : meta.label)}
             </button>
           );
         })}
+        {freeCanvas && <>
+          <button type="button" className="canvas-add-more" popovertarget={dockMenuId}
+            title={t("Mais tipos de box")} aria-label={t("Mais tipos de box")}><Plus size={19}/></button>
+          <div className="canvas-add-menu" popover="auto" id={dockMenuId}>
+            {["excalidraw", "html"].map(type => {
+              const {Icon,label} = BOX_META[type];
+              return <button key={type} type="button" title={t(label)} onClick={e=>{
+                e.currentTarget.parentElement.hidePopover();
+                addNode(type);
+              }}><Icon size={16}/>{t(label)}</button>;
+            })}
+          </div>
+        </>}
       </div>
       </div>
 
@@ -2517,7 +2579,7 @@ export default function Board({
     const isSelected = selectedIds.has(node.id);
     const isMultiSelected = selectedIds.size > 1 && isSelected;
     const isEditing = editingId === node.id;
-    const isConnectSource = connectFrom === node.id;
+    const isConnectSource = (connectMode && connectFrom === node.id) || linkDrag?.target === node.id;
     const boxDark = node.backgroundColor ? isDarkHex(node.backgroundColor) : dark;
     const frameStyle = {
       "--box-bg": node.backgroundColor || undefined,
@@ -2544,9 +2606,13 @@ export default function Board({
         }
         data-node-id={node.id}
         data-type={node.type}
+        data-linked={node.file ? "" : undefined}
+        data-custom-title={node.customTitle || node.title !== t("Post-it") ? "" : undefined}
         data-colored={node.backgroundColor ? (boxDark ? "dark" : "light") : undefined}
         style={frameStyle}
         onMouseDown={(e) => {
+          // Let the preview finish its click before selecting and re-rendering this box.
+          if (freeCanvas && !connectMode && e.target.closest(".box-md-preview input[type=checkbox]")) return;
           handleNodeMouseDown(e, node.id);
           if (easyGrabBody) startBoxDrag(e, node, isMultiSelected);
         }}
@@ -2559,12 +2625,15 @@ export default function Board({
             if (!e.shiftKey) startBoxDrag(e, node);
           }}
         >
+          {freeCanvas && node.type === "pdf" && <span className="canvas-pdf-icon"><FileText size={18}/></span>}
           <input
             className="box-title-input"
             aria-label={t("Título do box")}
             title={node.title}
             value={node.title}
-            style={{ fontFamily: titleFontFamily(titleStyle.font), fontSize: titleStyle.size, textAlign: titleStyle.align }}
+            style={{ fontFamily: titleFontFamily(titleStyle.font),
+              fontSize: freeCanvas && titleStyle.size === 12.5 && node.type !== "excalidraw"
+                ? (node.type === "markdown" ? 21 : 16) : titleStyle.size, textAlign: titleStyle.align }}
             onChange={e => rename(e.target.value)}
           />
           <div className="box-head-actions">
@@ -2688,6 +2757,7 @@ export default function Board({
               {isEditing ? (
                 <textarea
                   className="box-textarea"
+                  autoFocus={freeCanvas}
                   style={{ zoom: node.markdownZoom }}
                   aria-label={t("Conteúdo Markdown do box")}
                   spellCheck={false}
@@ -2709,6 +2779,10 @@ export default function Board({
                     navigate={navigate}
                     notify={notify}
                     onMissing={onMissing}
+                    onTask={freeCanvas ? (line, source) => {
+                      setSelectedIds(new Set([node.id]));
+                      updateNode(node.id, {text: toggleTask(source,line)}, true);
+                    } : undefined}
                     compact
                   />
                 </div>
@@ -2769,7 +2843,7 @@ export default function Board({
                 <iframe
                   title={node.title}
                   className="board-iframe"
-                  src={vaultFileUrl(vault, node.file)}
+                  src={vaultFileUrl(vault, node.file) + (freeCanvas ? "#toolbar=0" : "")}
                 />
               ) : (
                 <div className="box-placeholder">
@@ -2899,6 +2973,16 @@ export default function Board({
             ))}
         </div>
 
+        {canConnect && <ConnectionPorts id={node.id} zoom={zoom} drag={linkDrag} setDrag={setLinkDrag}
+          drop={({id, side, target, targetSide, point, inside}, e) => {
+            if (!inside) return;
+            setConnectMode(false);
+            setConnectFrom(null);
+            if (target) connectNodes(id, target, side, targetSide);
+            else setConnectionPopup({
+              x: e.clientX, y: e.clientY, origin: {id, side}, point: isGrid ? null : point,
+            });
+          }}/>}
         {!isGrid && RESIZE_DIRECTIONS.map((direction) => (
           <div
             key={direction}

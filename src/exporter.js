@@ -1,3 +1,6 @@
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Connections } from "./BoardConnections";
 import { canvasAreas } from "./CanvasNavigation";
 import { youtubeVideo } from "../desktop/youtube.mjs";
 import { renderAnnotationSvg } from "./htmlAnnotations";
@@ -10,7 +13,6 @@ import {
   PAGE_WIDTH,
   PAGE_HEIGHT,
   PAGE_STRIDE,
-  edgePath,
 } from "./boardLayout.mjs";
 import { parseBoard } from "./Board";
 
@@ -232,6 +234,10 @@ export async function buildExportHtml({
         </section>
       `);
     }
+    const links = page => renderToStaticMarkup(React.createElement(Connections, {
+      boxes: grid ? gridFrame?.boxes || [] : board.nodes,
+      edges: board.edges, grid, prefix: "export-arrow-" + page,
+    }));
     let content;
     if (grid) {
       const extent = annotationExtent(worldInk);
@@ -241,13 +247,13 @@ export async function buildExportHtml({
         ? "grid-template-columns:" +
           gridFrame.columns +
           ";grid-template-rows:" +
-          gridFrame.rows
+          gridFrame.rows + ";gap:" + gridFrame.gap
         : "";
       content = `<svg class="export-scene" data-layout="grid" viewBox="0 0 ${width} ${height}" width="100%" xmlns="http://www.w3.org/2000/svg">
         <foreignObject width="${width}" height="${height}"><div xmlns="http://www.w3.org/1999/xhtml"
           class="export-board-grid" style="position:relative;isolation:isolate;${tracks}">
           <div style="position:absolute;inset:0;z-index:-1">${renderAnnotationSvg(worldInk)}</div>
-          ${cards.join("")}</div></foreignObject></svg>`;
+          ${cards.join("")}</div></foreignObject>${links(0)}</svg>`;
     } else {
       const extent = annotationExtent(worldInk);
       for (const node of board.nodes) {
@@ -265,15 +271,6 @@ export async function buildExportHtml({
             Math.ceil(extent.height / PAGE_STRIDE),
           )
         : 1;
-      const nodes = new Map(board.nodes.map((n) => [n.id, n]));
-      const links = board.edges
-        .map((edge) => {
-          const a = nodes.get(edge.fromNode),
-            b = nodes.get(edge.toNode);
-          if (!a || !b) return "";
-          return `<path class="export-edge" d="${edgePath(a, b)}" stroke="var(--accent)" stroke-width="2" stroke-dasharray="5 4" fill="none"><title>${escapeHtml(edge.label || "")}</title></path>`;
-        })
-        .join("");
       const frames = paged ? "" : canvasAreas(board.nodes).map(a =>
         `<rect x="${a.x-9}" y="${a.y-9}" width="${a.width+18}" height="${a.height+18}" rx="16" fill="none" stroke="${a.color}" stroke-width="2"/>
          <text x="${a.x}" y="${Math.max(15,a.y-16)}" fill="#272727" font-size="15">${escapeHtml(a.label)}</text>`
@@ -288,10 +285,10 @@ export async function buildExportHtml({
         );
         return `<svg class="export-scene" data-layout="${board.layout}" viewBox="0 ${top} ${width} ${height}" width="100%" xmlns="http://www.w3.org/2000/svg">
           <rect x="0" y="${top}" width="${width}" height="${height}" fill="#faf9f5"/>
-          ${frames}${links}
+          ${frames}
           <foreignObject width="${width}" height="${worldHeight}"><div xmlns="http://www.w3.org/1999/xhtml"
             style="position:relative;isolation:isolate;width:100%;height:100%"><div style="position:absolute;inset:0;z-index:-1">
-            ${renderAnnotationSvg(worldInk)}</div>${relevant.join("")}</div></foreignObject></svg>`;
+            ${renderAnnotationSvg(worldInk)}</div>${relevant.join("")}</div></foreignObject>${links(page)}</svg>`;
       }).join("");
     }
     return wrapDocument(

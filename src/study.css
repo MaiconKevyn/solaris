@@ -552,23 +552,6 @@
   gap: 0;
   padding: 6px;
 }
-.focused-map .board-box:not(:hover, :focus-within, .selected) .box-head-actions {
-  visibility: hidden;
-}
-.focused-map .board-box:not(:hover, :focus-within, .selected) .board-box-head {
-  grid-template-columns: 1fr 0;
-  grid-template-areas: "title actions";
-}
-.focused-map .board-box[data-type="markdown"] .box-mini-bar {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  z-index: 4;
-  opacity: 0;
-}
-.focused-map .board-box[data-type="markdown"]:is(:hover, :focus-within, .selected) .box-mini-bar {
-  opacity: 1;
-}
 .canvas-tools {
   display: flex;
   align-items: center;
@@ -585,8 +568,8 @@
   gap: 0;
   padding: 6px;
 }
-:is(.focused-map, .companion.canvas-mode) .board-annotate,
-:is(.focused-map, .companion.canvas-mode) .board-controls .segment button:nth-child(-n + 2) {
+.companion.canvas-mode .board-annotate,
+.companion.canvas-mode .board-controls .segment button:nth-child(-n + 2) {
   display: none;
 }
 :is(.focused-map, .companion) .board-footer {

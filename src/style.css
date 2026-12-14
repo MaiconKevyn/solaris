@@ -1254,26 +1254,95 @@ footer span,
   position: absolute;
   inset: 0;
   pointer-events: none;
+  z-index: 1;
+  overflow: visible;
 }
 .board-edge-hit {
   fill: none;
   stroke: transparent;
   stroke-width: 14;
-  pointer-events: stroke;
-  cursor: pointer;
 }
-.board-edge-line {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 2;
-  stroke-dasharray: 5 4;
-  opacity: 0.7;
+.edges-editable .board-edge-hit { pointer-events: stroke; cursor: pointer; }
+.edges-editable .board-edge-label { pointer-events: auto; cursor: pointer; user-select: none; }
+.board-edge-group:is(:hover, [data-active]) .board-edge-line {
+  filter: drop-shadow(0 0 3px var(--accent));
+}
+.connection-port {
+  position: absolute;
+  z-index: 3;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--card);
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  cursor: crosshair;
+  opacity: 0;
   pointer-events: none;
+  touch-action: none;
 }
-.board-edge-group:hover .board-edge-line {
+.board-box:hover .connection-port, .connecting .connection-port {
   opacity: 1;
-  stroke-width: 3;
+  pointer-events: auto;
 }
+.connection-port:hover, .connection-port:active { transform: scale(1.18); }
+.connection-port[data-side="top"] { top: 6px; left: calc(50% - 7px); }
+.connection-port[data-side="bottom"] { bottom: 6px; left: calc(50% - 7px); }
+.connection-port[data-side="left"] { left: 6px; top: calc(50% - 7px); }
+.connection-port[data-side="right"] { right: 6px; top: calc(50% - 7px); }
+.connecting iframe, .pick-connection .board-box > :not(.connection-port) { pointer-events: none; }
+.pick-connection .board-box { cursor: crosshair; }
+.board-bento.has-connections {
+  gap: 52px 88px;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+.connection-popup {
+  position: absolute;
+  z-index: 50;
+  width: min(286px, calc(100% - 12px));
+  max-height: calc(100% - 12px);
+  overflow: auto;
+  display: grid;
+  gap: 9px;
+  padding: 10px 12px 13px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--fg);
+  font-size: 13px;
+  border-radius: 12px;
+  box-shadow: 0 6px 30px #0003;
+}
+.connection-popup :is(header, div, label) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.connection-popup :is(input:not([type=checkbox]), select) {
+  background: var(--field);
+  color: var(--fg);
+  min-width: 0;
+  flex: 1;
+  border: 1px solid var(--line);
+  padding: 5px;
+  border-radius: 6px;
+  font-size: inherit;
+  height: 30px;
+}
+.connection-popup input[type=color] { max-width: 33px; cursor: pointer; padding: 1px; }
+.connection-popup .connection-choices { display: grid; grid-template-columns: 1fr 1fr; }
+.connection-choices button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border: none;
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+}
+.connection-choices button:hover { background: var(--hover); }
 
 .board-bento {
   display: grid;
