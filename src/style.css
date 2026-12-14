@@ -1426,6 +1426,16 @@ footer span,
   color: var(--accent) !important;
   background: var(--tint);
 }
+.board-box:not(.selected) :is(.box-title-input, .sticky-text):not(:focus) {
+  cursor: default;
+}
+.board-box.selected .box-delete {
+  color: light-dark(#b42318, #ff958d);
+}
+.board-box .box-delete:hover {
+  background: light-dark(#fee4e2, #51201d);
+  color: light-dark(#991b1b, #ffb4aa);
+}
 .danger-icon:hover {
   color: #dc2626 !important;
 }

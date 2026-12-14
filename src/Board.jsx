@@ -778,7 +778,20 @@ export default function Board({
         }
       }
 
-      if (e.key === "Escape") setLinkDrag(null);
+      if (e.key === "Escape" && !e.isComposing && !e.defaultPrevented) {
+        setLinkDrag(null);
+        if (
+          rootRef.current?.contains(e.target) &&
+          e.target.matches(".box-title-input, .sticky-text, .box-textarea")
+        ) {
+          e.preventDefault();
+          const id = e.target.closest(".board-box").dataset.nodeId;
+          setSelectedIds(new Set([id]));
+          setEditingId(null);
+          rootRef.current.focus({ preventScroll: true });
+          return;
+        }
+      }
       if (typing) return;
 
       if (e.shiftKey && e.key === "!") {
@@ -800,6 +813,9 @@ export default function Board({
         setPointerTool((prev) => (prev === "laser" ? "select" : "laser"));
       } else if (
         (e.key === "Backspace" || e.key === "Delete") &&
+        !e.isComposing && !e.defaultPrevented &&
+        (e.target === document.body || rootRef.current?.contains(e.target)) &&
+        !e.target.closest("dialog, [role=dialog], [popover]") &&
         selectedIdsRef.current.size > 0
       ) {
         e.preventDefault();
@@ -1214,6 +1230,7 @@ export default function Board({
       ),
     }));
     setSelectedIds((prev) => new Set([...prev].filter((id) => !idsSet.has(id))));
+    if (idsSet.has(connectFrom)) setConnectFrom(null);
     if (idsSet.has(editingId)) setEditingId(null);
     if (idsSet.has(expandedExcalidrawId)) setExpandedExcalidrawId(null);
   };
@@ -2067,8 +2084,18 @@ export default function Board({
 
   return (
     <div className={"board-root"+(isCanvas?" canvas-mode":"")+(companion?" companion":"")}
-      ref={rootRef} tabIndex={-1} onMouseDownCapture={e=>{
-        if (companion && !e.target.closest("input,textarea,button,select")) rootRef.current.focus({preventScroll:true});
+      ref={rootRef} tabIndex={-1} onMouseDownCapture={(e) => {
+        if (e.button !== 0) return;
+        const box = e.target.closest(".board-box");
+        if (!companion && !e.target.closest(".board-viewport")) return;
+        // First click selects the box. A second click places the cursor in the text.
+        if (box && !selectedIds.has(box.dataset.nodeId) && e.target.matches(".box-title-input, .sticky-text")) {
+          e.preventDefault();
+        } else if (e.target.closest("input, textarea, button, select, [contenteditable], [popover]")) {
+          return;
+        }
+        // Dragging the header prevents the browser from moving focus out of the previous editor.
+        rootRef.current.focus({ preventScroll: true });
       }}>
       {freeCanvas && canvasHeader ? <>
         {createPortal(subbar, canvasOptions || canvasHeader)}
@@ -2592,6 +2619,21 @@ export default function Board({
       return <section key={node.id} className="board-box" data-node-id={node.id}
         data-type={node.type} style={frameStyle} data-deferred="" />;
     }
+    const deleteButton = (
+      <button
+        type="button"
+        className="icon box-delete"
+        title={t("Remover box")}
+        aria-label={t("Remover box")}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          removeNode(node.id);
+        }}
+      >
+        <Trash2 size={15} />
+      </button>
+    );
     const easyGrabBody = !isGrid && (isMultiSelected || (zoom < 0.75 && node.type !== "sticky"));
 
     return (
@@ -2698,19 +2740,9 @@ export default function Board({
             >
               <Copy size={13} />
             </button>
-            <button
-              type="button"
-              className="icon danger-icon"
-              title={t("Remover box")}
-              aria-label={t("Remover box")}
-              onClick={(e) => {
-                e.stopPropagation();
-                removeNode(node.id);
-              }}
-            >
-              <Trash2 size={13} />
-            </button>
+            {!freeCanvas && deleteButton}
           </div>
+          {freeCanvas && deleteButton}
         </header>
 
         <div className="board-box-body">
@@ -2994,6 +3026,7 @@ export default function Board({
               e.preventDefault();
               e.stopPropagation();
               e.currentTarget.setPointerCapture(e.pointerId);
+              rootRef.current.focus({ preventScroll: true });
               setSelectedIds(new Set([node.id]));
               interactionRef.current = {
                 kind: "resize",
