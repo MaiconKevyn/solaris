@@ -95,6 +95,7 @@ import VersionHistory from "./VersionHistory";
 import FileTree, { fileIcons, leaf, title } from "./FileTree";
 import { revealLine, toggleTask } from "./noteNavigation";
 import "./style.css";
+import "./study.css";
 
 window.EXCALIDRAW_ASSET_PATH = "solaris://app/";
 const Drawing = lazy(() => import("./Drawing"));
@@ -310,6 +311,11 @@ function App() {
     [searchMode, setSearchMode] = useState("name"),
     [contentMatches, setContentMatches] = useState([]),
     [sidebar, showSidebar] = useState(true);
+  // The study and map workspaces borrow the file column while they are active.
+  const [workspace,setWorkspace] = useState("");
+  const [filesInWorkspace,setFilesInWorkspace] = useState(false);
+  const filesVisible = workspace ? filesInWorkspace : sidebar;
+  const toggleFiles = workspace ? setFilesInWorkspace : showSidebar;
   const [searchState, setSearchState] = useState(null);
   const [indexVersion, bumpIndex] = useState(0);
   useEffect(()=>api.onFilesChanged((id,names)=>{
@@ -382,12 +388,70 @@ function App() {
       },
     );
   const draft = session.current;
+  const [companion, setCompanion] = useState(null);
+  const [sourceTarget, setSourceTarget] = useState(null);
+  const sideSession = useRef(null);
+  const insertSideNode = useRef(null);
+  const pendingSideNode = useRef(null);
+
+  useEffect(() => {
+    if (!companion || !pendingSideNode.current || !insertSideNode.current) return;
+    insertSideNode.current(pendingSideNode.current);
+    pendingSideNode.current = null;
+  }, [companion]);
+
+  function closeCompanion() {
+    sideSession.current = null;
+    pendingSideNode.current = null;
+    setCompanion(null);
+  }
+
+  function openCompanion(path, node = null) {
+    if (path && path === companion?.name && insertSideNode.current) {
+      if (node) insertSideNode.current(node);
+      return;
+    }
+    run(async () => {
+      if (!path) {
+        path = await api.createUntitled(vault.id, parent(file.name), "board");
+        setEntries(await api.list(vault.id));
+      }
+      const doc = await api.read(vault.id, path);
+      if (!parseBoard(doc.content)) throw new Error(t("Quadro inválido."));
+      const side = documentSession(
+        async (name, body, revision) => {
+          const result = await api.save(vault.id, name, body, revision);
+          docReadCache.delete(vault.id + "::" + name);
+          return result;
+        },
+        setStatus,
+        name => {
+          setCompanion(old => old && {...old, name});
+          notify(t("O arquivo mudou no disco. Suas alterações foram salvas em ") + name);
+          api.list(vault.id).then(setEntries).catch(e=>notify(e.message));
+        },
+      );
+      side.open(doc);
+      sideSession.current = side;
+      pendingSideNode.current = node;
+      setCompanion({...doc, viewId: crypto.randomUUID()});
+    });
+  }
+
+  function revealSource(node) {
+    if (file?.name === node.file) setSourceTarget({...node});
+    else run(async () => {
+      await openFile(node.file);
+      setSourceTarget({...node});
+    });
+  }
 
   async function run(action) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
     try {
+      if (sideSession.current) await sideSession.current.flush();
       await draft.flush();
       await flushPdfAutosaves();
       await action();
@@ -430,6 +494,9 @@ function App() {
     setHit(null);
     setLinkPrompt(null);
     setTaskUndo(null);
+    closeCompanion();
+    setFilesInWorkspace(false);
+    setSourceTarget(null);
     draft.open(next);
     setFile(next && { ...next, viewId: crypto.randomUUID() });
     setBody(next?.content ?? "");
@@ -812,6 +879,8 @@ function App() {
         : p.startsWith(oldPrefix)
           ? targetPath + "/" + p.slice(oldPrefix.length)
           : p;
+    if (companion && (remap(companion.name)!==companion.name || modified.includes(companion.name)))
+      closeCompanion();
     setOpenTabs((tabs) => tabs.map(remap));
     setHistory((paths) => paths.map(remap));
     setSelectedFolder((dir) => dir && remap(dir));
@@ -880,6 +949,7 @@ function App() {
         setRetryTrash({ name: targetName, vaultId: vault.id, message: error.message.replace(/^Error invoking remote method [^:]+:[^:]+: Error: /,"") });
         return;
       }
+      if (companion?.name === targetName || companion?.name.startsWith(prefix)) closeCompanion();
       setRetryTrash(null);
       const updated = await api.list(vault.id);
       setEntries(updated);
@@ -1045,6 +1115,7 @@ function App() {
         JSON.stringify(parsed, null, 2),
         doc.revision,
       );
+      docReadCache.delete(vault.id + "::" + boardPath);
       if (pinned.conflict) {
         setEntries(await api.list(vault.id));
         await openFile(pinned.name);
@@ -1514,7 +1585,7 @@ function App() {
     if (cmd === "export") openExportModal();
     if (cmd === "settings") setModal("settings");
     if (cmd === "search") {
-      showSidebar(true);
+      toggleFiles(true);
       requestAnimationFrame(() => input.current?.focus());
     }
   };
@@ -1789,7 +1860,7 @@ function App() {
         id: "toggle-sidebar",
         label: t("Alternar barra lateral"),
         icon: PanelLeft,
-        run: () => showSidebar((v) => !v),
+        run: () => toggleFiles((v) => !v),
       },
       {
         id: "toggle-theme",
@@ -1819,7 +1890,7 @@ function App() {
         run: choose,
       },
     ],
-    [canExport, kind, file, dark, entries, collapsed, language],
+    [canExport, kind, file, dark, entries, collapsed, language, toggleFiles],
   );
 
   const paletteFiles = useMemo(
@@ -1836,9 +1907,9 @@ function App() {
 
   return (
     <div
-      className={"app" + (!sidebar ? " folded" : "")}
+      className={"app" + (!filesVisible ? " folded" : "") + (workspace ? " focused-"+workspace : "")}
       style={{
-        "--accent": prefs.accent,
+        "--accent": workspace==="map" ? "#9b7bff" : prefs.accent,
         "--sidebar-width": sidebarSize.width + "px",
         "--page-width": prefs.width + "px",
         "--reading-size": prefs.size + "px",
@@ -1854,11 +1925,11 @@ function App() {
     >
       <style>{activeSnippetsCss + "\n" + (prefs.css || "")}</style>
       <div className="titlebar">
-        <div className="chrome-left">Solaris</div>
+        <div className="chrome-left">{workspace && <SolarisLogo size={23}/>}Solaris</div>
         <div className="titlebar-right">
           <IconButton
             label={t("Alternar barra lateral")}
-            onClick={() => showSidebar(!sidebar)}
+            onClick={() => toggleFiles(!filesVisible)}
           >
             <PanelLeft />
           </IconButton>
@@ -1939,7 +2010,7 @@ function App() {
         </div>
       </div>
 
-      {sidebar && (
+      {filesVisible && (
         <aside id="vault-sidebar" className="vault-sidebar">
           <SidebarResizeHandle {...sidebarSize} />
           <div className="brand">
@@ -2215,7 +2286,7 @@ function App() {
                         }
                       }}
                     >
-                      <Lock size={14} />
+                      <Lock size={14} /><span>{t("Ler")}</span>
                     </button>
                     <button
                       type="button"
@@ -2232,7 +2303,7 @@ function App() {
                         }
                       }}
                     >
-                      <Pencil size={14} />
+                      <Pencil size={14} /><span>{t("Anotar")}</span>
                     </button>
                   </div>
                 )}
@@ -2627,6 +2698,8 @@ function App() {
                   convert={(warnings) => { setConversion(warnings); setModal("convert"); }} />}
                 {kind === "board" && !legacyCanvas && (
                   <Board
+                    setWorkspace={setWorkspace}
+                    onSource={revealSource}
                     onMissing={setLinkPrompt}
                     key={file.viewId}
                     initial={file.content}
@@ -2639,7 +2712,7 @@ function App() {
                         ? entries.find((entry) => entry.name === draggedPath) || null
                         : null
                     }
-                    dark={dark}
+                    dark={dark || workspace==="map"}
                     boardBg={prefs.boardBg || "dots"}
                     change={edit}
                     navigate={navigate}
@@ -2679,7 +2752,26 @@ function App() {
                       onPinToBoard={pinToBoard}
                       notify={notify}
                       exportRef={annotatedPdfExportRef}
-                    />
+                      setWorkspace={setWorkspace}
+                      sourceTarget={sourceTarget}
+                      sideName={companion?.name}
+                      openSide={openCompanion}
+                      closeSide={()=>run(closeCompanion)}
+                      insertSide={insertSideNode}
+                    >
+                      {companion && <Board companion key={companion.viewId}
+                        initial={companion.content} file={companion.name} vault={vault.id}
+                        vaultName={vault.storageKey} entries={entries} dark={dark}
+                        boardBg={prefs.boardBg || "dots"} navigate={navigate} notify={notify}
+                        onMissing={setLinkPrompt} onSource={revealSource} insertRef={insertSideNode}
+                        onVaultChange={async ()=>setEntries(await api.list(vault.id))}
+                        change={text=>{
+                          const side = sideSession.current;
+                          if (side?.current()?.name !== companion.name) return;
+                          docReadCache.delete(vault.id + "::" + companion.name);
+                          side.change(text);
+                        }}/>}
+                    </PdfAnnotator>
                   </Suspense>
                 )}
 

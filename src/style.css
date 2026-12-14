@@ -28,7 +28,7 @@
   --grid-dot: rgba(238, 237, 229, 0.14);
   --markdown-icon: #60a5fa;
 }
-:root[data-preset="obsidian"][data-theme="dark"] {
+:root[data-preset="obsidian"][data-theme="dark"], .app.focused-map {
   --bg: #1e1e24;
   --side: #16161b;
   --fg: #e8e8f0;

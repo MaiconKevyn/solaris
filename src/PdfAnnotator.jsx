@@ -1,3 +1,5 @@
+import { PageText, PdfSelection, SideNotes, StudyDivider } from "./PdfStudy";
+import { Columns2, NotebookPen, StickyNote, X, Plus } from "lucide-react";
 import { useLanguage } from "./useLanguage";
 import { t } from "../desktop/i18n.mjs";
 import React, { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
@@ -46,12 +48,10 @@ const PdfPage = memo(function PdfPage({
     const h = Math.round(bh * 1.25 * zoom);
     return { width: w, height: h, aspect: h / w };
   })();
-  const [dims, setDims] = useState(computedDims);
+  const dims = computedDims;
   const [shouldRender, setShouldRender] = useState(initialNear);
 
-  useEffect(() => {
-    setDims(computedDims);
-  }, [computedDims.width, computedDims.height]);
+
 
   // Virtualize PDF page rendering with IntersectionObserver (pre-render 700px ahead)
   useEffect(() => {
@@ -114,11 +114,7 @@ const PdfPage = memo(function PdfPage({
       const viewport = page.getViewport({ scale: scale * dpr });
       const cssWidth = Math.round(viewport.width / dpr);
       const cssHeight = Math.round(viewport.height / dpr);
-      setDims({
-        width: cssWidth,
-        height: cssHeight,
-        aspect: cssHeight / cssWidth,
-      });
+
       const targetCanvas = canvasRef.current;
       if (!targetCanvas) return;
       targetCanvas.width = viewport.width;
@@ -149,6 +145,7 @@ const PdfPage = memo(function PdfPage({
       style={{ width: dims.width, height: dims.height }}
     >
       <canvas ref={canvasRef} className="pdf-page-canvas" />
+      {shouldRender && !editMode && <PageText doc={pdfDoc} number={pageNumber} width={dims.width}/>}
       {match?.rects.map((rect,i)=><span key={i} className="pdf-search-match" style={rect}/>)}
       <AnnotationLayer className="pdf-annot-svg" viewBox={`0 0 1000 ${vbHeight}`} settings={settings}
         editing={editMode} items={items} onChange={(next, history) => onChange(pageNumber, next, history)}
@@ -165,6 +162,7 @@ export default function PdfAnnotator({
   editMode: editRequested,
   boards,
   onPinToBoard,
+  setWorkspace, sourceTarget, sideName, openSide, closeSide, insertSide, children,
   exportRef,
   notify,
 }) {
@@ -204,6 +202,59 @@ export default function PdfAnnotator({
   const [targetBoard, setTargetBoard] = useState(boards[0]?.name || "");
 
   const scrollRef = useRef(null);
+  const [showNotes,setShowNotes] = useState(false);
+  const [splitWidth,setSplitWidth] = useState(50);
+  const [readerWidth,setReaderWidth] = useState(0);
+  const [studyZoom,setStudyZoom] = useState(null);
+  const split = !!sideName || showNotes;
+  useLayoutEffect(()=>{
+    if (!split) return;
+    setWorkspace("study");
+    return ()=>setWorkspace("");
+  },[split,setWorkspace]);
+  const destination = sideName || (boards.some(b=>b.name===targetBoard) ? targetBoard : boards[0]?.name);
+  const fit = readerWidth && pageMetrics.length
+    ? Math.max(.2,Math.min(1,(readerWidth-30)/(pageMetrics[0].width*1.25))) : zoom;
+  const displayZoom = split ? studyZoom ?? fit : zoom;
+  const lastZoom = useRef(displayZoom);
+  const splitRef = useRef(split);
+  splitRef.current = split;
+  useLayoutEffect(()=>{
+    const el = scrollRef.current;
+    const observer = new ResizeObserver(()=>setReaderWidth(el.clientWidth));
+    observer.observe(el);
+    return ()=>observer.disconnect();
+  },[]);
+  useLayoutEffect(()=>{
+    if (lastZoom.current !== displayZoom && scrollRef.current && restoredRef.current) {
+      const el = scrollRef.current;
+      if (pendingZoomRatioRef.current === null) {
+        const ratio = displayZoom / lastZoom.current;
+        const fixed = (viewSnapshotRef.current.page-1)*20 + 24;
+        el.scrollTop = (el.scrollTop-fixed)*ratio+fixed;
+      }
+    }
+    lastZoom.current = displayZoom;
+  }, [displayZoom]);
+  function pin(source) {
+    if(!sideName){setSplitWidth(50);setStudyZoom(null)}
+    setShowNotes(false);
+    openSide(destination, {type:"sticky",title:t("Trecho"),file,...source,
+      backgroundColor:"#fffdf2",width:350,height:235});
+    showSource(source);
+  }
+  function highlight({sourcePage,sourceRects,quote}) {
+    const metric=pageMetrics[sourcePage-1];
+    const h=1000*metric.height/metric.width;
+    const id=crypto.randomUUID();
+    const marks=sourceRects.map(([x,y,w,height],i)=>({
+      kind:"highlighter",id:i?crypto.randomUUID():id,clipId:id,
+      ...(!i && {quote,sourceRects}),color:"#ffe14b",opacity:0.5,width:h*height,
+      points:[[1000*x,h*(y+height/2)],[1000*(x+w),h*(y+height/2)]],
+    }));
+    setMatch(null);
+    changePage(sourcePage,[...(pagesData[sourcePage]||[]),...marks]);
+  }
   const scrollRafRef = useRef(null);
   const restoredRef = useRef(false);
   const pendingZoomRatioRef = useRef(null);
@@ -240,7 +291,7 @@ export default function PdfAnnotator({
       const scrollPatch = {};
       if (scroller && restoredRef.current) {
         const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-        scrollPatch.scrollTop = Math.round(scroller.scrollTop);
+        scrollPatch.scrollTop = splitRef.current ? 0 : Math.round(scroller.scrollTop);
         scrollPatch.scrollRatio = maxScroll > 0 ? scroller.scrollTop / maxScroll : 0;
       }
       patchViewState(vaultName, file, {
@@ -458,8 +509,9 @@ export default function PdfAnnotator({
   };
 
   useEffect(() => {
-    if (!editMode) return;
+    if (!editMode && !showNotes) return;
     const onKey = (e) => {
+      if (e.target.closest?.(".board-root")) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
         e.preventDefault();
@@ -469,7 +521,7 @@ export default function PdfAnnotator({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [editMode, handleUndo, handleRedo]);
+  }, [editMode, showNotes, handleUndo, handleRedo]);
 
   useLayoutEffect(()=>{
     if (!match) return;
@@ -478,6 +530,7 @@ export default function PdfAnnotator({
   },[match]);
   const jumpToPage = (p) => {
     const clamped = Math.max(1, Math.min(numPages, p));
+    setMatch(null);
     setCurrentPage(clamped);
     const scroller = scrollRef.current;
     const el = scroller?.querySelector(`[data-page="${clamped}"]`);
@@ -487,7 +540,22 @@ export default function PdfAnnotator({
     }
   };
 
+  function showSource(node) {
+    const rects=(node.sourceRects||[]).map(([x,y,w,h])=>({
+      left:x*100+"%",top:y*100+"%",width:w*100+"%",height:h*100+"%"
+    }));
+    jumpToPage(node.sourcePage);
+    setMatch({page:node.sourcePage,rects});
+  }
+  useEffect(()=>{
+    if (!loading && pdfDoc && sourceTarget?.file===file) showSource(sourceTarget);
+  },[loading,pdfDoc,sourceTarget]);
+
   const adjustZoom = (delta) => {
+    if (split) {
+      setStudyZoom(Math.min(2,Math.max(.2,displayZoom+delta)));
+      return;
+    }
     const scroller = scrollRef.current;
     if (scroller) {
       const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
@@ -580,7 +648,10 @@ export default function PdfAnnotator({
           </div>
 
           <ZoomControls
-            zoom={zoom}
+            zoom={displayZoom}
+            min={split ? .2 : .6}
+            onReset={split ? ()=>setStudyZoom(null) : undefined}
+            resetTitle={t("Ajustar à largura")}
             onStep={adjustZoom}
             outLabel={t("Diminuir zoom do PDF")}
             inLabel={t("Aumentar zoom do PDF")}
@@ -601,36 +672,35 @@ export default function PdfAnnotator({
           )}
         </div>
 
-        {boards.length > 0 && (
-          <div className="doc-subbar-group">
-            <select
-              aria-label={t("Escolher quadro para fixar PDF")}
-              value={targetBoard || boards[0]?.name || ""}
-              onChange={(e) => setTargetBoard(e.target.value)}
-            >
-              {boards.map((b) => (
-                <option key={b.name} value={b.name}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="secondary-btn"
-              onClick={() =>
-                onPinToBoard(targetBoard || boards[0].name, {
-                  type: "pdf",
-                  file,
-                  title: file.split("/").pop(),
-                })
-              }
-            >
-              <LayoutGrid size={13} />{" "}{t("Fixar no Quadro")}
-            </button>
-          </div>
-        )}
+        <div className="doc-subbar-group study-actions">
+          <button className="chip-btn" aria-pressed={showNotes} onClick={()=>{
+            if(sideName) closeSide();
+            setSplitWidth(68);setStudyZoom(null);setShowNotes(!showNotes);
+          }}><NotebookPen size={15}/>{t("Anotações")}</button>
+          {boards.length>0 && <select aria-label={t("Escolher quadro para fixar PDF")} value={destination}
+            onChange={e=>{
+              setTargetBoard(e.target.value);
+              if (sideName) openSide(e.target.value);
+            }}>
+            {boards.map(b=><option key={b.name} value={b.name}>{b.name}</option>)}
+          </select>}
+          <button className="chip-btn" aria-pressed={!!sideName} onClick={()=>{
+            setShowNotes(false);
+            if (sideName) closeSide(); else {setSplitWidth(50);setStudyZoom(null);openSide(destination)}
+          }} title={destination?t("Lado a lado"):t("Criar quadro ao lado")}>
+            <Columns2 size={15}/>{t("Lado a lado")}</button>
+          <button className="icon" aria-label={t("Criar quadro ao lado")} title={t("Criar quadro ao lado")}
+            onClick={()=>{setShowNotes(false);setStudyZoom(null);setSplitWidth(50);openSide(null)}}><Plus size={15}/></button>
+          {destination && <button className="secondary-btn" title={t("Fixar no Quadro")} aria-label={t("Fixar no Quadro")}
+            onClick={()=>onPinToBoard(destination,{type:"pdf",file,title:file.split("/").pop()})}>
+            <LayoutGrid size={14}/><span>{t("Fixar no Quadro")}</span>
+          </button>}
+        </div>
       </div>
 
+      <div className={"study-split"+(split?" active":"")} style={{"--reader":Math.min(72,Math.max(28,splitWidth))+"%"}}>
+      <div className="study-reader">
+      {!editMode && <PdfSelection reader={scrollRef} pin={pin} highlight={writable?highlight:null} notify={notify}/>}
       {/* Scrollable Rendered PDF Pages */}
       <div
         ref={scrollRef}
@@ -650,7 +720,7 @@ export default function PdfAnnotator({
               pdfDoc={pdfDoc}
               pageNumber={p}
               metric={pageMetrics[p - 1]}
-              zoom={zoom}
+              zoom={displayZoom}
               match={match?.page===p ? match : null}
               initialNear={Math.abs(p - initialPage) <= 2}
               scrollContainerRef={scrollRef}
@@ -660,6 +730,19 @@ export default function PdfAnnotator({
               onChange={changePage}
             />
           ))}
+      </div>
+      </div>
+      {split && <StudyDivider setWidth={setSplitWidth}/>}
+      {sideName ? <section className="study-board">
+        <div className="study-title"><LayoutGrid size={15}/><strong title={sideName}>{sideName.split("/").pop()}</strong>
+          <button className="chip-btn" onClick={()=>insertSide.current?.({type:"sticky",file,sourcePage:currentPage})}>
+            <StickyNote size={14}/>{t("Post-it")}</button>
+          <button className="icon" aria-label={t("Fechar quadro lateral")} onClick={closeSide}><X size={15}/></button>
+        </div>
+        {children}
+      </section> : showNotes && <SideNotes pages={pagesData} current={currentPage} change={changePage}
+        undo={undoStack.length ? handleUndo : null} redo={redoStack.length ? handleRedo : null}
+        metrics={pageMetrics} writable={writable} jump={jumpToPage} close={()=>setShowNotes(false)} pin={pin}/>}
       </div>
     </div>
   );

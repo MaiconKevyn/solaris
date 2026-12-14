@@ -1,3 +1,4 @@
+import { canvasAreas } from "./CanvasNavigation";
 import { youtubeVideo } from "../desktop/youtube.mjs";
 import { renderAnnotationSvg } from "./htmlAnnotations";
 import { annotationExtent } from "./annotationGeometry";
@@ -170,6 +171,9 @@ export async function buildExportHtml({
           }
         }
         inner = await sceneToCleanSvg(scene);
+      } else if (node.type === "sticky") {
+        const source = node.sourcePage ? escapeHtml(node.file + " · " + t("p. {0}",node.sourcePage)) : "";
+        inner = `<div style="white-space:pre-wrap;overflow-wrap:anywhere;padding:12px"><small>${source}</small>${node.quote ? "<p><mark>"+escapeHtml(node.quote)+"</mark></p>" : ""}${escapeHtml(node.text)}</div>`;
       } else if (node.type === "markdown") {
         inner = await renderNoteExport({
           body: node.text,
@@ -270,6 +274,10 @@ export async function buildExportHtml({
           return `<path class="export-edge" d="${edgePath(a, b)}" stroke="var(--accent)" stroke-width="2" stroke-dasharray="5 4" fill="none"><title>${escapeHtml(edge.label || "")}</title></path>`;
         })
         .join("");
+      const frames = paged ? "" : canvasAreas(board.nodes).map(a =>
+        `<rect x="${a.x-9}" y="${a.y-9}" width="${a.width+18}" height="${a.height+18}" rx="16" fill="none" stroke="${a.color}" stroke-width="2"/>
+         <text x="${a.x}" y="${Math.max(15,a.y-16)}" fill="#272727" font-size="15">${escapeHtml(a.label)}</text>`
+      ).join("");
       const worldHeight = paged ? count * PAGE_STRIDE : height;
       content = Array.from({ length: count }, (_, page) => {
         const top = page * PAGE_STRIDE;
@@ -280,7 +288,7 @@ export async function buildExportHtml({
         );
         return `<svg class="export-scene" data-layout="${board.layout}" viewBox="0 ${top} ${width} ${height}" width="100%" xmlns="http://www.w3.org/2000/svg">
           <rect x="0" y="${top}" width="${width}" height="${height}" fill="#faf9f5"/>
-          ${links}
+          ${frames}${links}
           <foreignObject width="${width}" height="${worldHeight}"><div xmlns="http://www.w3.org/1999/xhtml"
             style="position:relative;isolation:isolate;width:100%;height:100%"><div style="position:absolute;inset:0;z-index:-1">
             ${renderAnnotationSvg(worldInk)}</div>${relevant.join("")}</div></foreignObject></svg>`;

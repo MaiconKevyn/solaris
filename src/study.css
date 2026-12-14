@@ -1,0 +1,751 @@
+/* Spatial navigation */
+.board-split,
+.study-split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+.board-body,
+.board-root,
+.study-board,
+.study-reader {
+  min-width: 0;
+}
+.board-root:focus {
+  outline: none;
+}
+.board-controls [hidden] {
+  display: none;
+}
+.board-controls [aria-pressed="true"],
+.study-actions [aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: var(--accent);
+}
+.canvas-nav,
+.side-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: var(--side);
+  min-height: 0;
+  min-width: 0;
+}
+.canvas-nav {
+  width: 215px;
+  border-right: 1px solid var(--line);
+}
+.canvas-nav-title,
+.study-title,
+.side-note > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.canvas-nav-title {
+  font-size: 16px;
+  justify-content: space-between;
+}
+.canvas-nav label,
+.canvas-nav form input,
+.side-notes input {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  font-size: 13px;
+  width: 100%;
+}
+.canvas-nav label:focus-within {
+  border-color: var(--accent);
+}
+.canvas-nav label input {
+  min-width: 0;
+  background: none;
+  padding: 0;
+  border: 0;
+  outline: none;
+  color: var(--fg);
+}
+.area-list,
+.side-note-list {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+}
+.area-list h4 {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 15px 4px 8px;
+}
+.area-list p,
+.side-notes small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.area-row,
+.area-row button,
+.area-node,
+.make-area {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-size: 13px;
+  border-radius: 7px;
+}
+.area-row button:first-child,
+.area-node,
+.make-area {
+  flex: 1;
+  padding: 10px 7px;
+  gap: 9px;
+  width: 100%;
+}
+.area-node span,
+.area-row span,
+.sticky-source span,
+.study-title strong {
+  white-space: pre;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  text-align: left;
+}
+.area-row .icon {
+  display: none;
+  width: 23px;
+  height: 24px;
+}
+.area-row:hover .icon,
+.area-row:focus-within .icon,
+.area-row[data-current="true"] .icon {
+  display: inline-flex;
+}
+.area-list [data-current="true"] {
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 600;
+}
+.make-area,
+.area-list form button {
+  color: var(--accent);
+  font-size: 12px;
+  margin-top: 5px;
+}
+.area-frame {
+  position: absolute;
+  border: 2px solid var(--area);
+  background: color-mix(in srgb, var(--area) 5%, transparent);
+  border-radius: 18px;
+  pointer-events: none;
+}
+.area-frame.chosen {
+  box-shadow: 0 0 0 2px var(--area);
+}
+.area-frame strong {
+  position: absolute;
+  left: 8px;
+  font-size: 18px;
+  white-space: pre;
+  max-width: 95%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--bg);
+}
+.canvas-map {
+  position: absolute;
+  bottom: 72px;
+  right: 14px;
+  z-index: 12;
+  width: clamp(115px, 14cqw, 175px);
+  height: clamp(75px, 9cqw, 110px);
+  padding: 6px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  box-shadow: 0 3px 18px #0002;
+  touch-action: none;
+  cursor: crosshair;
+}
+.canvas-mode .board-edge-line {
+  stroke-dasharray: none;
+  opacity: 0.95;
+}
+.canvas-mode .board-footer {
+  background: var(--bg);
+  border: 0;
+  padding: 7px;
+  gap: 10px;
+}
+.canvas-mode .board-dock,
+.canvas-mode .board-zoom-hud {
+  box-shadow: 0 3px 12px #0001;
+}
+.canvas-mode .dock-btn {
+  background: transparent;
+}
+.canvas-mode .board-dock {
+  padding: 5px;
+}
+.canvas-mode .dock-label {
+  display: none;
+}
+.canvas-mode .board-controls > .chip-btn,
+.canvas-mode .board-controls .segment button {
+  padding-inline: 7px;
+}
+.canvas-mode .board-dock svg {
+  width: 16px;
+  height: 16px;
+}
+.canvas-mode .board-controls .zoom-group:last-child {
+  display: none;
+}
+.canvas-mode .board-footer .board-zoom-hud {
+  display: flex;
+}
+.canvas-mode .board-footer .board-zoom-hud button {
+  display: inline-flex;
+  align-items: center;
+}
+@container board (width < 1150px) {
+  .canvas-mode .dock-btn {
+    font-size: 0;
+    gap: 0;
+    padding: 6px 9px;
+  }
+}
+@container board (width < 780px) {
+  .canvas-nav {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 30;
+    box-shadow: 6px 0 24px #0002;
+  }
+  .canvas-mode .board-footer .board-zoom-hud {
+    display: none;
+  }
+  .canvas-mode .board-controls .zoom-group:last-child {
+    display: inline-flex;
+  }
+  .canvas-mode .board-dock {
+    gap: 2px;
+  }
+}
+@container board (width < 530px) {
+  .board-subbar,
+  .board-controls {
+    gap: 3px;
+    justify-content: center;
+  }
+  .board-subbar {
+    padding: 4px;
+  }
+  .board-subbar > .segment button {
+    font-size: 11px;
+    padding: 4px 6px;
+  }
+  .board-controls .zoom-group {
+    gap: 0;
+    padding: 0;
+  }
+  .board-controls .icon {
+    width: 23px;
+  }
+  .canvas-mode .dock-btn {
+    padding: 5px 6px;
+  }
+  .board-empty-floating {
+    max-width: 100%;
+    left: 0;
+  }
+}
+.board-box[data-type="sticky"] {
+  border-radius: 6px;
+  box-shadow: 0 5px 12px #0002;
+}
+.board-box[data-type="sticky"] .board-box-head {
+  background: transparent;
+  border-bottom: none;
+}
+.sticky-paper {
+  height: 100%;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 14px 12px;
+  gap: 10px;
+  color: var(--fg);
+}
+.sticky-paper textarea {
+  flex: 1;
+  width: 100%;
+  min-height: 48px;
+  resize: none;
+  padding: 2px;
+  background: transparent;
+  border: none;
+  font:
+    18px/1.45 "Noteworthy",
+    "Bradley Hand",
+    var(--ui);
+  outline: none;
+}
+.sticky-paper textarea::placeholder {
+  color: var(--muted);
+}
+.sticky-source {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 4px 0 9px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 550;
+  border-radius: 0;
+  color: var(--fg);
+}
+.sticky-source span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sticky-paper blockquote {
+  margin: 0;
+  font:
+    19px/1.35 Georgia,
+    serif;
+  overflow-wrap: anywhere;
+}
+.sticky-paper mark,
+.note-quote mark {
+  background: #ffe982;
+  color: #272217;
+}
+
+/* PDF text selection and split study workspace */
+.page-text {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  line-height: 1;
+  overflow: clip;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+}
+.page-text[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.page-text[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.page-text[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+.page-text :is(span, br) {
+  color: transparent;
+  white-space: pre;
+  user-select: text;
+  cursor: text;
+  position: absolute;
+  transform-origin: 0 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(calc(1 / var(--min-font-size)));
+}
+.page-text ::selection {
+  background: #ffd22a70;
+  color: transparent;
+}
+.pdf-annotator > .doc-subbar {
+  padding: 6px 10px;
+  gap: 6px;
+}
+.pdf-annotator .doc-subbar-group {
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.study-actions {
+  justify-content: flex-end;
+}
+.study-actions select {
+  max-width: 16ch;
+}
+.study-split.active {
+  display: grid;
+  grid-template-columns: minmax(0, var(--reader)) 9px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.study-reader,
+.study-board {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  min-height: 0;
+}
+.study-split.active .pdf-canvas-viewer {
+  padding-inline: 12px;
+}
+.study-divider {
+  position: relative;
+  background: var(--side);
+  border-inline: 1px solid var(--line);
+  cursor: col-resize;
+  touch-action: none;
+}
+.study-divider::before {
+  content: "";
+  position: absolute;
+  top: 47%;
+  left: 2px;
+  width: 3px;
+  height: 30px;
+  background: var(--muted);
+  border-radius: 4px;
+}
+.study-divider:hover,
+.study-divider:focus-visible {
+  background: var(--tint);
+}
+.study-title {
+  padding: 6px 9px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+}
+.study-title strong {
+  flex: 1;
+}
+.study-title .chip-btn {
+  font-size: 12px;
+  padding: 4px 6px;
+}
+.clip-tools {
+  position: absolute;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 4px 16px #0002;
+}
+.clip-tools .primary {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.side-notes {
+  background: var(--bg);
+  gap: 10px;
+}
+.side-notes > .secondary-btn {
+  align-self: flex-start;
+}
+.side-note {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.side-note > div button:first-child {
+  margin-right: auto;
+  color: var(--accent);
+  font-weight: 600;
+}
+.side-note button {
+  font-size: 13px;
+  padding: 5px;
+}
+.side-note textarea {
+  resize: vertical;
+  width: 100%;
+  min-height: 84px;
+  padding: 10px;
+  line-height: 1.5;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.note-quote {
+  line-height: 1.6;
+  text-align: left;
+}
+@container (width < 980px) {
+  .study-actions .secondary-btn span {
+    display: none;
+  }
+  .pdf-annotator > .doc-subbar {
+    grid-template-columns: 1fr;
+  }
+  .study-actions {
+    justify-content: flex-start;
+  }
+}
+@container (width < 580px) {
+  .study-actions select {
+    max-width: 12ch;
+  }
+  .study-actions .chip-btn {
+    padding: 5px;
+  }
+  .side-notes {
+    padding: 8px;
+  }
+}
+
+/* Give the map the Obsidian Ink palette without changing the user's notebook. */
+.focused-map {
+  color-scheme: dark;
+  color: var(--fg);
+}
+.app:is(.focused-map, .focused-study) .chrome-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  padding-block: 0;
+  color: var(--fg);
+  width: 207px;
+}
+.app:is(.focused-map, .focused-study) .toolbar {
+  min-height: 39px;
+  padding: 4px 12px;
+}
+.app:is(.focused-map, .focused-study) .toolbar .type > span {
+  display: none;
+}
+.focused-map .canvas-nav {
+  width: 218px;
+  background: var(--side);
+}
+.focused-map .area-row {
+  margin-block: 4px;
+}
+.focused-map .area-row button:first-child {
+  font-size: 14px;
+}
+.focused-map .area-list [data-current="true"] {
+  background: color-mix(in srgb, var(--accent) 32%, var(--side));
+  color: var(--fg);
+}
+.focused-map .board-edge-line {
+  stroke-width: 2.5;
+}
+.focused-map .board-controls > .chip-btn,
+.focused-map .board-controls .segment button {
+  font-size: 0;
+  gap: 0;
+  padding: 6px;
+}
+.focused-map .board-box:not(:hover, :focus-within, .selected) .box-head-actions {
+  visibility: hidden;
+}
+.focused-map .board-box:not(:hover, :focus-within, .selected) .board-box-head {
+  grid-template-columns: 1fr 0;
+  grid-template-areas: "title actions";
+}
+.focused-map .board-box[data-type="markdown"] .box-mini-bar {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  z-index: 4;
+  opacity: 0;
+}
+.focused-map .board-box[data-type="markdown"]:is(:hover, :focus-within, .selected) .box-mini-bar {
+  opacity: 1;
+}
+.canvas-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 5px;
+  border-right: 1px solid var(--line);
+}
+.canvas-tools .icon[aria-pressed="true"] {
+  background: var(--accent);
+  color: #fff;
+}
+:is(.focused-map, .companion) .board-dock .dock-btn {
+  font-size: 0;
+  gap: 0;
+  padding: 6px;
+}
+:is(.focused-map, .companion.canvas-mode) .board-annotate,
+:is(.focused-map, .companion.canvas-mode) .board-controls .segment button:nth-child(-n + 2) {
+  display: none;
+}
+:is(.focused-map, .companion) .board-footer {
+  background: var(--bg);
+  justify-content: center;
+  padding: 9px 12px;
+}
+.focused-map .canvas-map {
+  bottom: 76px;
+}
+.focused-map .board-dock {
+  gap: 7px;
+  padding: 6px 10px;
+}
+@container board (width >= 1050px) {
+  .focused-map .board-zoom-hud {
+    position: absolute;
+    right: 14px;
+    bottom: 12px;
+  }
+}
+.companion.canvas-mode .board-subbar > .segment {
+  display: none;
+}
+.companion .board-subbar {
+  padding: 4px;
+  justify-content: center;
+}
+.companion .board-controls {
+  justify-content: center;
+}
+.companion.canvas-mode .board-controls .chip-btn {
+  padding: 5px;
+}
+.companion .board-empty p,
+.companion .board-empty-actions {
+  display: none;
+}
+.companion .board-empty {
+  padding: 10px;
+  background: none;
+  box-shadow: none;
+  border: none;
+}
+.companion .board-empty h2 {
+  font-size: 16px;
+}
+.companion .board-dock {
+  scrollbar-width: thin;
+}
+.study-reader .pdf-search-match {
+  mix-blend-mode: multiply;
+  outline: 0;
+  background: #ffe14b88;
+}
+.study-reader .pdf-page-shell {
+  border-radius: 2px;
+}
+.study-title strong {
+  font-weight: 550;
+}
+.study-title .chip-btn {
+  background: var(--tint);
+}
+.study-split .board-box[data-type="sticky"] {
+  border-radius: 10px;
+}
+.study-split .sticky-paper blockquote {
+  font-size: 20px;
+}
+@container board (width < 470px) {
+  .companion.canvas-mode .dock-btn {
+    padding: 4px;
+  }
+  .companion .board-controls {
+    gap: 2px;
+  }
+  .companion .board-footer {
+    padding: 4px;
+  }
+  .companion .board-dock {
+    padding: 3px;
+  }
+  .companion .board-controls .zoom-group:last-child {
+    display: none;
+  }
+  .companion .board-footer .board-zoom-hud {
+    display: flex;
+    padding: 0 3px;
+  }
+  .companion .board-footer {
+    flex-wrap: wrap;
+  }
+}
+
+.pdf-mode-pill button span {
+  display: none;
+}
+@container document (width >= 730px) {
+  .pdf-mode-pill button {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding-inline: 9px;
+    width: auto;
+    font-size: 12px;
+  }
+  .pdf-mode-pill button span {
+    display: inline;
+  }
+}
+.focused-map .board-dock .dock-btn svg {
+  color: var(--fg) !important;
+}
+.focused-map .area-frame {
+  z-index: 0;
+}
+.focused-map .area-frame strong {
+  font-size: 18px;
+  color: var(--fg);
+}
+.focused-study .board-box[data-type="sticky"].selected {
+  border-color: #3267df;
+  box-shadow: 0 0 0 1px #3267df;
+}
+.focused-study .study-actions .chip-btn[aria-pressed="true"] {
+  color: #265bca;
+  border-color: #8aacf9;
+  background: #e0edff;
+}
+.study-split .sticky-source {
+  color: var(--fg);
+}
+.study-split [data-colored="light"] .sticky-source {
+  color: #215ac6;
+}
+.study-split [data-colored="dark"] .sticky-source {
+  color: #9fc4ff;
+}
+
+.focused-map .board-controls > .chip-btn:first-child {
+  font-size: 12px;
+  gap: 6px;
+}
+.canvas-nav input::placeholder {
+  color: var(--muted);
+}
+.focused-map .area-list .make-area {
+  color: var(--fg);
+}
+.board-root .canvas-map {
+  scroll-margin: 0;
+}
+.study-reader .pdf-page-badge {
+  user-select: none;
+}
+.study-split .clip-tools {
+  max-width: 100%;
+}
+.study-split .study-board .board-dock {
+  max-width: 100%;
+}

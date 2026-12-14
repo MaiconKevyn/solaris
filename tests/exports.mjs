@@ -65,6 +65,13 @@ await withApp(async (c) => {
           height: 230,
           videoUrl: "https://youtu.be/dQw4w9WgXcQ",
         },
+        {
+          id: "s",
+          type: "sticky",
+          x: 36, y: 360, width: 320, height: 220,
+          title: "Post-it", file: "Pesquisa.pdf", sourcePage: 3,
+          quote: "Trecho de estudo", text: "Conferir a fonte",
+        },
       ];
       await write(
         layout + ink + ".sboard",
@@ -153,6 +160,7 @@ await withApp(async (c) => {
         2 * ink,
       );
       assert.ok(html.includes("Vídeo externo"));
+      for (const text of ["Pesquisa.pdf · p. 3", "Trecho de estudo", "Conferir a fonte"]) assert.ok(html.includes(text));
       if (layout !== "grid")
         for (const s of [
           "left:470px",

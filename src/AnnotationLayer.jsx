@@ -38,7 +38,11 @@ export default function AnnotationLayer({ settings, items = [], editing, onChang
     const [x, y] = point(e);
     if (current.erased) {
       for (const item of items) {
-        if (nearAnnotation(x, y, item)) current.erased.add(item.id);
+        if (!nearAnnotation(x, y, item)) continue;
+        current.erased.add(item.id);
+        if (item.clipId) {
+          for (const part of items) if (part.clipId === item.clipId) current.erased.add(part.id);
+        }
       }
       setErased(new Set(current.erased));
     } else {

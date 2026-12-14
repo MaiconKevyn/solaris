@@ -101,7 +101,7 @@ await withApp(async (c) => {
     await c.shot("en-anotacao-" + w);
     const heights = await p.locator(".board-viewport").boundingBox();
     assert.ok(heights.height > 50);
-    await p.locator(".dock-btn").last().click();
+    await p.locator(".dock-btn[title=Mermaid]").click();
     await p.locator(".board-box.selected[data-type=mermaid]").waitFor();
     await resize.press("Home");
     await assertActive();

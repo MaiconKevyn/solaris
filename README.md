@@ -14,6 +14,14 @@ O Solaris abre um caderno de exemplo. Clique no nome **Meu caderno** ou pression
 - **YouTube no quadro.** Cole um link de vídeo no fundo do quadro ou escolha **Inserir box → YouTube**. Dê play na própria box. O link fica salvo no arquivo do quadro e a reprodução usa internet.
 - **Anotações de PDF.** Traços, marcações e notas de texto são salvos automaticamente no PDF original. O arquivo marcado pode ser aberto em outros leitores, e as marcações continuam editáveis no Solaris.
 
+## Estudar com o PDF e o quadro
+
+- No **Canvas Livre** de um arquivo `.sboard`, clique em **Navegar** para abrir o mapa escuro e buscar blocos. Selecione blocos com **Shift + clique** e use **Área** para agrupá-los. Clique no nome da área para enquadrá-la ou arraste no minimapa para mudar a região visível. Fechar a navegação restaura o tema do caderno.
+- Use **Post-it** na barra inferior para escrever, mover e colorir uma nota. No painel **Lado a lado**, o post-it do cabeçalho também guarda a página atual do PDF.
+- No PDF, clique em **Anotações** e em **Nota na página** para escrever ao lado do documento. As notas e os grifos são gravados no PDF original. Arraste o divisor para ajustar a largura.
+- Em **Ler**, selecione texto de uma página e clique em **Fixar trecho**. O cartão no quadro guarda a citação, a página e espaço para um comentário. Clique na referência para voltar ao trecho. PDFs digitalizados sem texto selecionável permitem criar post-its por página.
+- **Lado a lado** abre o quadro escolhido. O botão **+** cria um quadro na pasta do PDF. Os cartões são salvos no arquivo `.sboard`. **Fixar no Quadro** continua disponível para vincular o PDF inteiro.
+
 ## Escrever e retomar
 
 - **Notas.** Em Ler ou Dividido, clique na caixa de uma tarefa para concluí-la. Use **Desfazer tarefa** logo depois ou clique de novo. No editor estreito, **Inserir…** reúne os comandos de formatação. Mermaid continua disponível diretamente. Abra o índice pela barra da nota. Quando a janela é estreita, o painel cobre a prévia e pode ser fechado com Esc.

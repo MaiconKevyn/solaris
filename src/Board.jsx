@@ -1,3 +1,5 @@
+import { CanvasNavigation, CanvasMap, AreaFrames, canvasAreas, bounds } from "./CanvasNavigation";
+import { StickyNote, PanelLeft, Map as MapIcon } from "lucide-react";
 import YouTubeBox from "./YouTubeBox";
 import { youtubeVideo } from "../desktop/youtube.mjs";
 import AnnotationToolbar, { useAnnotationTools } from "./AnnotationToolbar";
@@ -116,6 +118,7 @@ const BOX_META = {
   html: { label: "HTML", color: "#059669", Icon: FileCode2 },
   youtube: { label: "YouTube", color: "#dc2626", Icon: Video },
   mermaid: { label: "Mermaid", color: "#d97706", Icon: GitFork },
+  sticky: { label: "Post-it", color: "#cf992a", Icon: StickyNote },
 };
 
 function normalizeNode(raw, index) {
@@ -135,6 +138,13 @@ function normalizeNode(raw, index) {
   return {
     id: raw.id || "node-" + index + "-" + Math.random().toString(36).slice(2, 7),
     type,
+    ...(typeof raw.area === "string" && raw.area && { area: raw.area }),
+    ...(Number.isInteger(raw.sourcePage) && raw.sourcePage > 0 && {
+      sourcePage: raw.sourcePage,
+      sourceRects: Array.isArray(raw.sourceRects) ? raw.sourceRects.filter(r =>
+        Array.isArray(r) && r.length === 4 && r.every(v=>Number.isFinite(v) && v>=0 && v<=1)) : [],
+      quote: typeof raw.quote === "string" ? raw.quote : "",
+    }),
     titleStyle: normalizeTitleStyle(raw.titleStyle),
     ...(Array.isArray(raw.annotations) && { annotations: raw.annotations.filter(validAnnotation) }),
     customTitle,
@@ -395,10 +405,27 @@ export default function Board({
   notify,
   onMissing,
   onVaultChange,
+  onSource,
+  setWorkspace,
+  companion = false,
+  insertRef,
 }) {
   const parsedInitial = useMemo(() => parseBoard(initial), [initial]);
-  const savedBoardView = useRef(getViewState(vaultName, file));
   const [board, setBoard] = useState(parsedInitial);
+  // The smaller PDF pane has its own scale and position.
+  const viewKey = companion ? file + "\u0000study" : file;
+  const savedBoardView = useRef(getViewState(vaultName, viewKey));
+  const rootRef = useRef(null);
+  const areas = useMemo(()=>canvasAreas(board?.nodes || []),[board?.nodes]);
+  const [navigation,setNavigation] = useState(()=>!companion && (savedBoardView.current?.navigation ?? !!areas.length));
+  const [areaDraft,setAreaDraft] = useState(null);
+  const [mapOpen,setMapOpen] = useState(()=>!companion && (savedBoardView.current?.mapOpen ?? true));
+  const inMap = !companion && navigation && board?.layout === "canvas";
+  useLayoutEffect(()=>{
+    if (!inMap) return;
+    setWorkspace("map");
+    return ()=>setWorkspace("");
+  },[inMap,setWorkspace]);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [editingId, setEditingId] = useState(null);
   const [expandedExcalidrawId, setExpandedExcalidrawId] = useState(null);
@@ -607,6 +634,10 @@ export default function Board({
     );
     const centerX = (minX + maxX) / 2;
     const centerY = (minY + maxY) / 2;
+    if (fitZoom === zoomRef.current) {
+      vp.scrollTo(centerX*fitZoom-vp.clientWidth/2, centerY*fitZoom-(vp.clientHeight-40)/2);
+      return;
+    }
     pendingZoomAnchorRef.current = {
       worldX: centerX,
       worldY: centerY,
@@ -624,7 +655,7 @@ export default function Board({
     pendingZoomAnchorRef.current = null;
     vp.scrollLeft = Math.max(0, Math.round(anchor.worldX * zoom - anchor.offsetX));
     vp.scrollTop = Math.max(0, Math.round(anchor.worldY * zoom - anchor.offsetY));
-    patchViewState(vaultName, file, {
+    patchViewState(vaultName, viewKey, {
       zoom,
       scrollLeft: vp.scrollLeft,
       scrollTop: vp.scrollTop,
@@ -676,6 +707,7 @@ export default function Board({
         target.isContentEditable);
 
     const onKeyDown = (e) => {
+      if (companion && !rootRef.current?.contains(e.target)) return;
       if (expandedExcalidrawId) return;
       const typing = isTyping(e.target);
 
@@ -760,6 +792,7 @@ export default function Board({
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
     const onPaste = (e) => {
+      if (companion && !rootRef.current?.contains(e.target)) return;
       if (expandedExcalidrawId || isTyping(e.target)) return;
       const pastedImage = extractPastedImage(e.clipboardData);
       if (pastedImage) {
@@ -850,7 +883,7 @@ export default function Board({
     }
     return () => {
       if (viewportRef.current) {
-        patchViewState(vaultName, file, {
+        patchViewState(vaultName, viewKey, {
           scrollLeft: Math.round(viewportRef.current.scrollLeft),
           scrollTop: Math.round(viewportRef.current.scrollTop),
         });
@@ -859,7 +892,7 @@ export default function Board({
   }, [vaultName, file]);
 
   useEffect(() => {
-    patchViewState(vaultName, file, { zoom });
+    patchViewState(vaultName, viewKey, { zoom });
   }, [vaultName, file, zoom]);
   const newBoxRef = useRef(null);
   const needsSeparation = useMemo(() => hasOverlap(board?.nodes || []), [board?.nodes]);
@@ -1006,6 +1039,7 @@ export default function Board({
     };
   }, [change]);
 
+  React.useImperativeHandle(insertRef, () => (spec) => addNode(spec.type, null, spec));
   if (!board) {
     return (
       <div className="empty">
@@ -1020,9 +1054,10 @@ export default function Board({
   const pdfEntries = entries.filter((e) => e.kind === "pdf");
   const htmlEntries = entries.filter((e) => e.kind === "html");
 
-  const addNode = (type, atPoint = null) => {
+  const addNode = (type, atPoint = null, spec = {}) => {
     const count = board.nodes.length;
     const defaults = {
+      sticky: { title: t("Post-it"), width: 265, height: 205, backgroundColor: "#fff0aa" },
       excalidraw: {
         title: t("Desenho {0}", count + 1),
         width: 440,
@@ -1070,6 +1105,7 @@ export default function Board({
         id,
         type,
         ...defaults[type],
+        ...spec,
       },
       count,
     );
@@ -1112,8 +1148,17 @@ export default function Board({
         nodes: [...prev.nodes, placed],
       };
     });
+    if (companion && type === "sticky" && board.layout === "canvas" && vp) {
+      const scale = Math.min(1,(vp.clientWidth-40)/node.width,(vp.clientHeight-24)/node.height);
+      if (scale < zoom) setZoom(clampZoom(scale));
+    }
     if (!atPoint) newBoxRef.current = id;
     setSelectedIds(new Set([id]));
+    if (type === "sticky") {
+      setPointerTool("select");
+      setConnectMode(false);
+      requestAnimationFrame(()=>viewportRef.current?.querySelector(".selected .sticky-text")?.focus());
+    }
     if (type === "markdown" || type === "mermaid" || type === "youtube") setEditingId(id);
   };
 
@@ -1423,6 +1468,26 @@ export default function Board({
     }));
   };
 
+  const isCanvas = board.layout === "canvas";
+  const showNav = value => {
+    setNavigation(value);
+    if (!value) setAreaDraft(null);
+    if (!companion) patchViewState(vaultName,file,{navigation:value});
+  };
+  function focusNodes(nodes) {
+    const vp = viewportRef.current;
+    const box = bounds(nodes);
+    const nextZoom = clampZoom(Math.min(1.2, vp.clientWidth/(box.width+60), vp.clientHeight/(box.height+110)));
+    const worldX = box.x+box.width/2, worldY = box.y+box.height/2;
+    const offsetX = vp.clientWidth/2, offsetY = vp.clientHeight/2;
+    setSelectedIds(new Set(nodes.map(n=>n.id)));
+    if (nextZoom === zoom) vp.scrollTo(worldX*zoom-offsetX,worldY*zoom-offsetY);
+    else {
+      pendingZoomAnchorRef.current = {worldX,worldY,offsetX,offsetY};
+      setZoom(nextZoom);
+    }
+    if (rootRef.current.clientWidth < 780) showNav(false);
+  }
   const isPages = board.layout === "pages";
   const isSpatial = board.layout === "canvas" || isPages;
 
@@ -1628,7 +1693,10 @@ export default function Board({
     onChange={(items, history) => commit(prev => ({ ...prev, [annotationKey]: items }), history)} />;
 
   return (
-    <div className="board-root">
+    <div className={"board-root"+(isCanvas?" canvas-mode":"")+(companion?" companion":"")}
+      ref={rootRef} tabIndex={-1} onMouseDownCapture={e=>{
+        if (companion && !e.target.closest("input,textarea,button,select")) rootRef.current.focus({preventScroll:true});
+      }}>
       <div className="board-subbar">
         <div className="segment">
           <button
@@ -1658,7 +1726,13 @@ export default function Board({
         </div>
 
         <div className="board-controls">
-          <button title={t("Anotar")} type="button" className="chip-btn" aria-pressed={annotating} onClick={() => {
+          {isCanvas && <>
+            <button className="chip-btn" aria-label={t("Navegar")} title={t("Navegar")} aria-pressed={navigation}
+              onClick={()=>showNav(!navigation)}><PanelLeft size={14}/>{t("Navegar")}</button>
+            <button className="icon" aria-label={t("Minimapa")} title={t("Minimapa")} aria-pressed={mapOpen}
+              onClick={()=>{setMapOpen(!mapOpen);if(!companion)patchViewState(vaultName,file,{mapOpen:!mapOpen})}}><MapIcon size={15}/></button>
+          </>}
+          <button title={t("Anotar")} type="button" className="chip-btn board-annotate" aria-pressed={annotating} onClick={() => {
             setConnectMode(false);
             setEditingId(null);
             setPointerTool(annotating ? "select" : "annotate");
@@ -1698,6 +1772,7 @@ export default function Board({
             type="button"
             className="chip-btn"
             title={t("Adicionar nova página abaixo")}
+            hidden={isCanvas}
             disabled={!isPages}
             onClick={addPage}
           >
@@ -1939,7 +2014,14 @@ export default function Board({
 
       {annotating && <AnnotationToolbar label="Ferramentas de anotação do quadro" controls={annotationTools}
         undo={undoStack.length ? handleUndo : null} redo={redoStack.length ? handleRedo : null} />}
+      <div className="board-split">
+      {isCanvas && navigation && <CanvasNavigation editing={areaDraft} setEditing={setAreaDraft} nodes={board.nodes} areas={areas} selected={selectedIds}
+        focus={focusNodes} close={()=>showNav(false)} assign={(members,area)=>{
+          const ids = new Set(members.map(n=>n.id));
+          commit(prev=>({...prev,nodes:prev.nodes.map(n=>ids.has(n.id)?{...n,area}:n)}));
+        }}/>}
       <div className="board-body">
+        {isCanvas && mapOpen && board.nodes.length>0 && <CanvasMap viewport={viewportRef} nodes={board.nodes} areas={areas} zoom={zoom} selected={selectedIds}/>}
         <div
           ref={viewportRef}
         className={
@@ -2022,7 +2104,7 @@ export default function Board({
           const sl = e.currentTarget.scrollLeft;
           const st = e.currentTarget.scrollTop;
           ensureInfiniteExtent(sl, st);
-          patchViewState(vaultName, file, {
+          patchViewState(vaultName, viewKey, {
             scrollLeft: Math.round(sl),
             scrollTop: Math.round(st),
           });
@@ -2095,6 +2177,7 @@ export default function Board({
                   transformOrigin: "0 0",
                 }}
               >
+                {isCanvas && <AreaFrames areas={areas} selected={selectedIds}/>}
                 {isPages &&
                   Array.from({ length: canvasBounds.pageCount }, (_, idx) => (
                     <div
@@ -2232,12 +2315,16 @@ export default function Board({
       />
 
       {/* Contextual Floating Multi-Selection Bar */}
-      {selectedIds.size >= 2 && isSpatial && (
+      {selectedIds.size >= 2 && isSpatial && !(isCanvas && areaDraft) && (
         <div
           className="board-selection-bar"
           role="toolbar"
           aria-label={t("Ações para boxes selecionados")}
         >
+          {isCanvas && <button className="sel-btn" onClick={()=>{
+            showNav(true);
+            setAreaDraft({name:"",members:board.nodes.filter(n=>selectedIds.has(n.id))});
+          }}><Plus size={14}/>{t("Área")}</button>}
           <span className="sel-count">{selectedIds.size}{" "}{t("selecionados")}</span>
           <div className="markup-sep" />
           <button
@@ -2307,7 +2394,7 @@ export default function Board({
         <button
           type="button"
           className="icon"
-          aria-label={t("Zoom menos")}
+          aria-label={isCanvas?t("Diminuir zoom"):t("Zoom menos")}
           title={t("Diminuir zoom (⌘-)")}
           onClick={() => stepZoom(-0.15)}
         >
@@ -2316,6 +2403,7 @@ export default function Board({
         <button
           type="button"
           className="zoom-readout-btn"
+          aria-label={isCanvas?t("Redefinir zoom"):undefined}
           title={t("Voltar para 100% (⌘0)")}
           onClick={() => zoomAt(1)}
         >
@@ -2324,7 +2412,7 @@ export default function Board({
         <button
           type="button"
           className="icon"
-          aria-label={t("Zoom mais")}
+          aria-label={isCanvas?t("Aumentar zoom"):t("Zoom mais")}
           title={t("Aumentar zoom (⌘+)")}
           onClick={() => stepZoom(0.15)}
         >
@@ -2333,7 +2421,7 @@ export default function Board({
         <button
           type="button"
           className="icon"
-          aria-label={t("Enquadrar tudo")}
+          aria-label={isCanvas?t("Ajustar zoom à tela"):t("Enquadrar tudo")}
           title={t("Ajustar todos os boxes na tela")}
           onClick={fitToView}
         >
@@ -2343,6 +2431,14 @@ export default function Board({
 
 
       <div className="board-dock" role="toolbar" aria-label={t("Adicionar box ao quadro")}>
+        {(inMap || (companion && isCanvas)) && <div className="canvas-tools">
+          <button className="icon" title={t("Selecionar")} aria-pressed={pointerTool==="select"}
+            onClick={()=>{setConnectMode(false);setPointerTool("select")}}><MousePointer2 size={16}/></button>
+          <button className="icon" title={t("Mão")} aria-pressed={pointerTool==="pan"}
+            onClick={()=>{setConnectMode(false);setPointerTool("pan")}}><Hand size={16}/></button>
+          <button className="icon" title={t("Anotar")} aria-label={t("Anotar")} aria-pressed={annotating}
+            onClick={()=>{setConnectMode(false);setEditingId(null);setPointerTool(annotating?"select":"annotate")}}><Pencil size={16}/></button>
+        </div>}
         <span className="dock-label">{t("Inserir box:")}</span>
         {Object.entries(BOX_META).map(([type, meta]) => {
           const Icon = meta.Icon;
@@ -2351,6 +2447,7 @@ export default function Board({
               key={type}
               type="button"
               className="dock-btn"
+              aria-label={companion && type==="sticky"?t("Post-it livre"):t(meta.label)}
               title={t(meta.label)}
               onClick={() => addNode(type)}
             >
@@ -2364,6 +2461,7 @@ export default function Board({
 
       </div>
 
+      </div>
       {/* Expanded Full-Screen Excalidraw Box Editor Modal */}
       {expandedNode && (
         <div className="board-overlay" role="dialog" aria-label={t("Editor Excalidraw do Box")}>
@@ -2432,7 +2530,7 @@ export default function Board({
       return <section key={node.id} className="board-box" data-node-id={node.id}
         data-type={node.type} style={frameStyle} data-deferred="" />;
     }
-    const easyGrabBody = !isGrid && (isMultiSelected || zoom < 0.75);
+    const easyGrabBody = !isGrid && (isMultiSelected || (zoom < 0.75 && node.type !== "sticky"));
 
     return (
       <section
@@ -2505,7 +2603,7 @@ export default function Board({
                 {node.type === "html" ? <Code2 size={13} /> : <Pencil size={13} />}
               </button>
             )}
-            {node.file && (
+            {node.file && !node.sourcePage && (
               <button
                 type="button"
                 className="icon"
@@ -2550,6 +2648,15 @@ export default function Board({
           {(annotating || node.annotations?.length > 0) && <AnnotationLayer className="board-box-ink"
             settings={annotationTools.settings} items={node.annotations} editing={annotating && !spaceDown}
             onChange={(items, history = true) => updateNode(node.id, { annotations: items }, history)} />}
+          {node.type === "sticky" && <div className="sticky-paper">
+            {node.file && node.sourcePage && <button className="sticky-source" title={node.file}
+              onClick={()=>onSource(node)}>
+              <FileText size={14}/><span>{node.file.split("/").pop()} · {t("p. {0}",node.sourcePage)}</span><ExternalLink size={13}/>
+            </button>}
+            {node.quote && <blockquote><mark>“{node.quote}”</mark></blockquote>}
+            <textarea className="sticky-text" aria-label={t("Texto do post-it")} placeholder={t("Escreva uma ideia…")}
+              value={node.text} onChange={e=>updateNode(node.id,{text:e.target.value})}/>
+          </div>}
           {node.type === "excalidraw" && (
             <div className="box-excalidraw-stage"
               onDoubleClick={node.file ? () => navigate(node.file) : undefined}>
