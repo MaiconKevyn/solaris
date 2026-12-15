@@ -33,7 +33,7 @@ for (const layout of ["canvas", "pages", "grid"]) {
     await title.fill("Etapa");
     await title.press("Meta+Enter");
     await p.keyboard.type("inicial");
-    assert.equal(await title.inputValue(), "Etapa\ninicial");
+    assert.equal(await title.innerText(), "Etapa\ninicial");
     const toggle = name => bar.getByRole("button", { name, exact: true });
     await title.press("Meta+b");
     await title.press("Meta+i");
@@ -47,9 +47,12 @@ for (const layout of ["canvas", "pages", "grid"]) {
     await title.blur();
     const faceStyle = el => {
       const css = getComputedStyle(el);
-      return [css.fontFamily, css.fontSize, css.fontWeight, css.fontStyle, css.textDecorationLine, css.textAlign];
+      const frame = el.closest(".board-box");
+      const scale = 2 / (156 / frame.clientWidth + 156 / frame.clientHeight);
+      return [css.fontFamily, Math.round(parseFloat(css.fontSize) / scale),
+        css.fontWeight, css.fontStyle, css.textDecorationLine, css.textAlign];
     };
-    const expected = ["Georgia, serif", "24px", "700", "italic", "underline", "right"];
+    const expected = ["Georgia, serif", 24, "700", "italic", "underline", "right"];
     await bar.getByLabel("Fonte", { exact: true }).selectOption("georgia");
     await toggle("Alinhar à direita").click();
     const colors = bar.locator(".shape-palette:popover-open");
@@ -106,13 +109,13 @@ for (const layout of ["canvas", "pages", "grid"]) {
     await bar.waitFor({ state: "hidden" });
     await c.shot("texto-" + layout);
     await box.dblclick();
-    assert.deepEqual(await title.evaluate(faceStyle), expected);
+    await eventually(async () => assert.deepEqual(await title.evaluate(faceStyle), expected));
     await title.fill("Coleta");
     await title.press("Enter");
     await p.keyboard.type("de");
     await title.press("Shift+Enter");
     await p.keyboard.type("dados");
-    assert.equal(await title.inputValue(), "Coleta\nde\ndados");
+    assert.equal(await title.innerText(), "Coleta\nde\ndados");
     await title.press("Escape");
     if (layout === "canvas") {
       const b = await box.boundingBox();
@@ -145,13 +148,13 @@ for (const layout of ["canvas", "pages", "grid"]) {
       assert.ok(exportedSize > 24);
       assert.match(html, /<rect[^>]+fill="transparent"[^>]+stroke="transparent"/);
       for (const rule of ["font-family:Georgia, serif", "font-weight:700", "font-style:italic",
-        "text-decoration-line:underline", "text-align:right"]) assert.ok(html.includes(rule), rule);
+        "text-decoration-line:underline", "text-align:right"]) assert.ok(html.replaceAll(": ", ":").includes(rule), rule);
       assert.match(html, /Coleta\nde\ndados/);
     }
     await c.open("Nota.md");
     await c.open(file);
     await box.getByText("Coleta").waitFor();
-    assert.deepEqual(await box.getByText("Coleta").evaluate(faceStyle), expected);
+    await eventually(async () => assert.deepEqual(await box.getByText("Coleta").evaluate(faceStyle), expected));
     assert.equal(await box.textContent(), "Coleta\nde\ndados");
     const rect = box.locator("rect").first();
     assert.equal(await rect.getAttribute("fill"), "transparent");
@@ -175,7 +178,7 @@ for (const layout of ["canvas", "pages", "grid"]) {
     await bar.getByTitle("Duplicar").click();
     const count = layout === "canvas" ? 3 : 2;
     await eventually(async () => assert.equal((await read()).nodes.length, count));
-    assert.deepEqual(await p.locator('.board-box[data-type="shape"]').last().getByText("Coleta").evaluate(faceStyle), expected);
+    await eventually(async () => assert.deepEqual(await p.locator('.board-box[data-type="shape"]').last().getByText("Coleta").evaluate(faceStyle), expected));
     await bar.getByTitle("Excluir forma").click();
     await eventually(async () => assert.equal((await read()).nodes.length, count - 1));
     await p.keyboard.press("Meta+z");
@@ -219,7 +222,7 @@ await withApp(async c => {
   const p = await c.launch();
   await c.size(1440, 900);
   const check = async (box, editing = false) => eventually(async () => {
-    const state = await box.locator(editing ? ".shape-title" : ".shape-label span").evaluate(label => {
+    const state = await box.locator(editing ? ".shape-editor" : ".shape-label > span").evaluate(label => {
       const frame = label.parentElement.getBoundingClientRect();
       const rect = label.getBoundingClientRect();
       const style = getComputedStyle(label);

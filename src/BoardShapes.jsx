@@ -3,8 +3,10 @@ import { Bold, Check, Circle, Copy, Diamond, Italic, Pencil, RectangleHorizontal
   Shapes, Square, Strikethrough, Trash2, Underline } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
 import { useFloatingToolbar } from "./CanvasTools";
-import { ALIGNMENTS, FONTS, SIZES, normalizeTitleStyle, titleFontFamily } from "./BoxTitleSettings";
+import { ALIGNMENTS, FONTS, SIZES, normalizeTitleStyle } from "./BoxTitleSettings";
 import { fitShapeTitle } from "./boardTextFit";
+import ShapeEditor, { shapeFont } from "./ShapeEditor";
+import { formatText, normalizeRuns, segments, selectedStyle } from "./shapeText.mjs";
 import "./boardShapes.css";
 
 const textStyles = [
@@ -34,6 +36,7 @@ export function shapeStyle(raw) {
   }
   return {
     titleStyle,
+    titleRuns: normalizeRuns(raw.titleRuns, raw.title?.length ?? 0, FONTS, SIZES),
     shape: isShapeTool(raw.shape) ? raw.shape : "square",
     stroke: raw.stroke === "transparent" ? "transparent" : color(raw.stroke, "#3169b0"),
     ink: color(raw.ink, "#16365f"),
@@ -71,9 +74,8 @@ function ShapeOutline({ node }) {
 }
 
 // The same geometry and label are used in the board and its HTML/PDF export.
-export function ShapeFace({ node, edit, finish, rename, changeStyle }) {
-  const style = node.titleStyle;
-  const decoration = [style.underline && "underline", style.strike && "line-through"].filter(Boolean).join(" ");
+export function ShapeFace({ node, edit, ...editor }) {
+  const { titleStyle, title, titleRuns, ink } = node;
   const frame = useRef(null);
   useLayoutEffect(() => {
     const el = frame.current;
@@ -82,46 +84,28 @@ export function ShapeFace({ node, edit, finish, rename, changeStyle }) {
     const observer = new ResizeObserver(fit);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [node.shape, node.title, node.titleStyle, edit]);
+  }, [node.shape, node.title, node.titleStyle, node.titleRuns, edit]);
 
   // Inscribed rectangles keep the corners of the text clear of the outline.
   const margin = node.shape === "diamond" ? 25 : node.shape === "ellipse" ? 15 : 5;
   const stroke = node.stroke === "transparent" ? 0 : node.weight / 2;
   const inset = `min(40%, calc(${margin}% + ${stroke}px))`;
+  const font = shapeFont({ ...titleStyle, ink });
+  // Decorations on a parent cannot be removed by a child span.
+  if (titleRuns?.length) font.textDecorationLine = "none";
   return <>
     <ShapeOutline node={node}/>
     <div ref={frame} className="shape-label" style={{ position: "absolute", inset, display: "grid",
-      placeItems: "center", gridTemplate: "100% / 100%", overflow: "clip", color: node.ink,
-      fontFamily: titleFontFamily(style.font), fontSize: style.size, lineHeight: 1.2,
-      // Older shapes used a fixed semibold label.
-      fontWeight: style.bold === undefined ? 600 : style.bold ? 700 : 400,
-      fontStyle: style.italic ? "italic" : "normal", textDecorationLine: decoration || "none",
-      textAlign: style.align,
+      placeItems: "center", gridTemplate: "100% / 100%", overflow: "clip",
+      ...font, textAlign: titleStyle.align, lineHeight: 1.2,
       whiteSpace: "pre-wrap", overflowWrap: "anywhere", pointerEvents: edit ? "auto" : "none" }}>
-      {edit ? <textarea autoFocus rows={1} className="shape-title" aria-label={t("Título da forma")}
-        placeholder={t("Título")} value={node.title} onFocus={e => e.target.select()}
-        onChange={e => rename(e.target.value)} onBlur={finish}
-        onKeyDown={e => {
-          if (e.nativeEvent.isComposing) return;
-          const toggle = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey &&
-            textStyles.find(item => item.shortcut === e.key.toLowerCase());
-          if (toggle) {
-            e.preventDefault();
-            e.stopPropagation();
-            if (!e.repeat) changeStyle({ ...style, [toggle.key]: !style[toggle.key] });
-          } else if (e.key === "Enter") {
-            e.stopPropagation();
-            if (e.metaKey || e.ctrlKey) {
-              e.preventDefault();
-              // Keep the replacement of any selection in the native undo history.
-              document.execCommand("insertText", false, "\n");
-            }
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            e.stopPropagation();
-            finish();
-          }
-        }}/> : <span style={{ minWidth: 0, width: "100%", textDecorationLine: "inherit" }}>{node.title}</span>}
+      {edit ? <ShapeEditor node={node} toggles={textStyles} {...editor}/> :
+        <span style={{ minWidth: 0, width: "100%", textDecorationLine: "inherit" }}>
+          {titleRuns?.length ? Array.from(segments(title.length, titleRuns), ({ from, to, style }) =>
+            <span key={from} style={shapeFont({ ...titleStyle, ink, ...style }, titleStyle.size)}>
+              {title.slice(from, to)}
+            </span>) : title}
+        </span>}
     </div>
   </>;
 }
@@ -169,13 +153,13 @@ const shapeColors = [
   "#991b1b", "#9a3412", "#854d0e", "#166534", "#16365f", "#581c87",
 ];
 
-export function ShapeColor({ label, title, value, change, allowTransparent = false }) {
+export function ShapeColor({ label, title, value, change, allowTransparent = false, mixed = false }) {
   const id = useId();
   const popover = useRef(null);
   const transparent = value === "transparent";
   const [hex, setHex] = useState("");
   function apply(next) {
-    if (next !== value) change(next);
+    if (mixed || next !== value) change(next);
     popover.current.hidePopover();
   }
   return <>
@@ -192,14 +176,14 @@ export function ShapeColor({ label, title, value, change, allowTransparent = fal
       </button>}
       <div className="shape-swatches">
         {shapeColors.map(color => <button type="button" key={color} title={color} aria-label={color}
-          aria-pressed={color === value} style={{ backgroundColor: color }} onClick={() => apply(color)} />)}
+          aria-pressed={!mixed && color === value} style={{ backgroundColor: color }} onClick={() => apply(color)} />)}
       </div>
       <form onSubmit={e => {
         e.preventDefault();
         apply("#" + hex.trim().replace(/^#/, "").toLowerCase());
       }}>
         <input type="color" aria-label={t(title)} title={t("Cor personalizada")} value={transparent ? "#dcecff" : value}
-          onChange={e => { setHex(e.target.value); change(e.target.value); }} />
+          onChange={e => { setHex(e.target.value); change(e.target.value, false); }} />
         <input type="text" aria-label="HEX" value={hex} required pattern="#?[a-fA-F0-9]{6}"
           placeholder="#123456" spellCheck={false} onFocus={e => e.target.select()}
           onChange={e => setHex(e.target.value)} />
@@ -209,17 +193,23 @@ export function ShapeColor({ label, title, value, change, allowTransparent = fal
   </>;
 }
 
-export function ShapeToolbar({ node, viewport, zoom, update, edit, duplicate, remove }) {
+export function ShapeToolbar({ node, viewport, zoom, update, edit, duplicate, remove, session }) {
   const bar = useFloatingToolbar(node, viewport, zoom);
-  const style = node.titleStyle;
-  const format = patch => update({ titleStyle: { ...style, ...patch } });
+  const range = session ?? { from: 0, to: 0 };
+  const partial = range.from !== range.to && range.to - range.from < node.title.length;
+  const style = selectedStyle(node, node.title.length, range);
+  function format(key, value, focus) {
+    if (session) session.format(key, value, focus);
+    else update(formatText(node, node.title.length, range, key, value));
+  }
   return <div key={node.id} ref={bar} role="toolbar" className="shape-toolbar" aria-label={t("Estilo da forma")}>
     <div className="shape-tools">
       <button title={t("Editar título")} onClick={edit}><Pencil size={16}/></button>
       <ShapeColor allowTransparent label="Fundo" title="Cor de fundo" value={node.backgroundColor || "#dcecff"}
         change={backgroundColor => update({ backgroundColor })} />
       <ShapeColor allowTransparent label="Borda" title="Cor da borda" value={node.stroke} change={stroke => update({ stroke })} />
-      <ShapeColor label="Texto" title="Cor do texto" value={node.ink} change={ink => update({ ink })} />
+      <ShapeColor label="Texto" title="Cor do texto" value={style.ink ?? node.ink} mixed={style.ink === null}
+        change={(ink, focus) => format("ink", ink, focus)} />
       <select aria-label={t("Espessura")} title={t("Espessura")} value={node.weight}
         onChange={e => update({ weight: +e.target.value })}>
         {[1, 2, 3, 5, 8].map(n => <option key={n} value={n}>{n} px</option>)}
@@ -228,26 +218,28 @@ export function ShapeToolbar({ node, viewport, zoom, update, edit, duplicate, re
       <button title={t("Excluir forma")} onClick={remove}><Trash2 size={16}/></button>
     </div>
     <div className="shape-tools shape-text-tools">
-      <select aria-label={t("Fonte")} title={t("Fonte")} value={style.font}
-        onChange={e => format({ font: e.target.value })}>
+      <select aria-label={t("Fonte")} title={t("Fonte")} value={style.font ?? ""}
+        onChange={e => format("font", e.target.value)}>
+        {style.font === null && <option disabled value="">—</option>}
         {Object.entries(FONTS).map(([id, font]) =>
           <option key={id} value={id} style={{ fontFamily: font.css }}>{t(font.label)}</option>)}
       </select>
-      <select aria-label={t("Tamanho da fonte")} title={t("Tamanho da fonte")} value={style.size}
-        onChange={e => format({ size: +e.target.value })}>
+      <select aria-label={t("Tamanho da fonte")} title={t("Tamanho da fonte")} value={style.size ?? ""}
+        onChange={e => format("size", +e.target.value)}>
+        {style.size === null && <option disabled value="">—</option>}
         {SIZES.map(n => <option key={n}>{n}</option>)}
       </select>
       {textStyles.map(({ key, label, Icon, shortcut }) =>
-        <button type="button" key={key} aria-label={t(label)} aria-pressed={!!style[key]}
+        <button type="button" key={key} aria-label={t(label)} aria-pressed={style[key] === null ? "mixed" : !!style[key]}
           title={t(label) + (shortcut ? " (⌘" + shortcut.toUpperCase() + ")" : "")}
-          onMouseDown={e => e.preventDefault()} onClick={() => format({ [key]: !style[key] })}>
+          onMouseDown={e => e.preventDefault()} onClick={() => format(key, !style[key])}>
           <Icon size={16}/>
         </button>)}
       <div className="shape-alignment" role="group" aria-label={t("Alinhar texto")}>
         {ALIGNMENTS.map(({ value, label, Icon }) =>
           <button type="button" key={value} title={t(label)} aria-label={t(label)}
-            aria-pressed={style.align === value} onMouseDown={e => e.preventDefault()}
-            onClick={() => format({ align: value })}><Icon size={16}/></button>)}
+            disabled={partial} aria-pressed={style.align === value} onMouseDown={e => e.preventDefault()}
+            onClick={() => format("align", value)}><Icon size={16}/></button>)}
       </div>
     </div>
   </div>;

@@ -565,6 +565,7 @@ export default function Board({
     setWorkspace("map");
     return ()=>setWorkspace("");
   },[inMap,setWorkspace]);
+  const [shapeSession, setShapeSession] = useState(null);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [editingId, setEditingId] = useState(null);
   const textEditor = useRef(null);
@@ -575,7 +576,7 @@ export default function Board({
     const leaveTextBox = (event) => {
       const box = textEditor.current?.closest(".board-box");
       if (!box || box.contains(event.target)) return;
-      const toolbar = event.target.closest(".canvas-format");
+      const toolbar = event.target.closest(".canvas-format, .shape-toolbar");
       if (toolbar && rootRef.current?.contains(toolbar) && box.matches(".selected")) return;
       setEditingId(null);
     };
@@ -2310,6 +2311,7 @@ export default function Board({
           duplicate={() => duplicateNodes(selectedIds)}
           remove={() => removeNode(selectedNode.id)} />}
         {selectedShape && <ShapeToolbar node={selectedShape} viewport={viewportRef} zoom={zoom}
+          session={shapeSession?.id === selectedShape.id ? shapeSession : null}
           update={patch => updateNode(selectedShape.id, patch, true)}
           edit={() => setEditingId(selectedShape.id)}
           duplicate={() => duplicateNodes(selectedIds)}
@@ -2927,8 +2929,8 @@ export default function Board({
               else setEditingId(current => current === node.id ? null : current);
             }} />
         ) : isShape ? (
-          <ShapeFace node={node} edit={isEditing} rename={rename}
-            changeStyle={titleStyle => updateNode(node.id, { titleStyle }, true)}
+          <ShapeFace node={node} edit={isEditing} editorRef={textEditor} setSession={setShapeSession}
+            update={(patch, undo) => updateNode(node.id, patch, undo)}
             finish={() => setEditingId(current => current === node.id ? null : current)} />
         ) : <>
         <header
