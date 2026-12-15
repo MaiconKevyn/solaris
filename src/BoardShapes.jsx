@@ -1,7 +1,8 @@
-import React, { useId, useRef, useState } from "react";
+import React, { useId, useLayoutEffect, useRef, useState } from "react";
 import { Check, Circle, Copy, Diamond, Pencil, RectangleHorizontal, Shapes, Square, Trash2 } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
 import { useFloatingToolbar } from "./CanvasTools";
+import { fitShapeTitle } from "./boardTextFit";
 import "./boardShapes.css";
 
 const shapes = [
@@ -56,11 +57,23 @@ function ShapeOutline({ node }) {
 
 // The same geometry and label are used in the board and its HTML/PDF export.
 export function ShapeFace({ node, edit, finish, rename }) {
-  const inset = node.shape === "diamond" ? "24%" : node.shape === "ellipse" ? "15%" : "6%";
+  const frame = useRef(null);
+  useLayoutEffect(() => {
+    const el = frame.current;
+    const fit = () => fitShapeTitle(el, node.titleStyle.size);
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [node.title, node.titleStyle, edit]);
+
+  // Inscribed rectangles keep the corners of the text clear of the outline.
+  const margin = node.shape === "diamond" ? 25 : node.shape === "ellipse" ? 15 : 5;
+  const stroke = node.stroke === "transparent" ? 0 : node.weight / 2;
+  const inset = `min(40%, calc(${margin}% + ${stroke}px))`;
   return <>
     <ShapeOutline node={node}/>
-    <div style={{ position: "absolute", inset, display: "grid", placeItems: "center",
-      gridTemplateColumns: "100%", overflow: "hidden", color: node.ink,
+    <div ref={frame} className="shape-label" style={{ position: "absolute", inset, display: "grid",
+      placeItems: "center", gridTemplate: "100% / 100%", overflow: "clip", color: node.ink,
       font: `600 ${node.titleStyle.size}px/1.2 -apple-system, sans-serif`, textAlign: "center",
       whiteSpace: "pre-wrap", overflowWrap: "anywhere", pointerEvents: edit ? "auto" : "none" }}>
       {edit ? <textarea autoFocus rows={1} className="shape-title" aria-label={t("Título da forma")}
@@ -80,7 +93,7 @@ export function ShapeFace({ node, edit, finish, rename }) {
             e.stopPropagation();
             finish();
           }
-        }}/> : node.title}
+        }}/> : <span style={{ minWidth: 0, width: "100%", textDecorationLine: "inherit" }}>{node.title}</span>}
     </div>
   </>;
 }

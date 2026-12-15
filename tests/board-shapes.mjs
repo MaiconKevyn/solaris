@@ -169,3 +169,93 @@ for (const layout of ["canvas", "pages", "grid"]) {
     console.log("OK", layout, "formas, título, estilo, persistência, duplicar, excluir, desfazer");
   });
 }
+
+await withApp(async c => {
+  const file = "Rótulos.sboard";
+  const title = "Coleta de dados";
+  const longTitle = "Coleta de dados\nValidação e análise\nIdentificadorSemEspaços123456789";
+  const shapes = ["square", "rectangle", "ellipse", "diamond"];
+  const nodes = shapes.map((shape, i) => ({
+    id: shape, type: "shape", shape, title, titleStyle: { size: 20, align: "center" },
+    x: 100 + (i % 2) * 400, y: 100 + Math.floor(i / 2) * 300, width: 250, height: 250,
+    weight: i % 2 ? 8 : 2,
+  }));
+  await c.write(file, JSON.stringify({ layout: "canvas", nodes, edges: [] }));
+  const p = await c.launch();
+  await c.size(1440, 900);
+  const check = async (box, editing = false) => eventually(async () => {
+    const state = await box.locator(editing ? ".shape-title" : ".shape-label span").evaluate(label => {
+      const frame = label.parentElement.getBoundingClientRect();
+      const rect = label.getBoundingClientRect();
+      const style = getComputedStyle(label);
+      return {
+        size: parseFloat(style.fontSize) * new DOMMatrix(style.transform === "none" ? undefined : style.transform).a,
+        inside: rect.left >= frame.left - .1 && rect.right <= frame.right + .1 &&
+          rect.top >= frame.top - .1 && rect.bottom <= frame.bottom + .1 &&
+          label.scrollWidth <= label.clientWidth && label.scrollHeight <= label.clientHeight,
+      };
+    });
+    assert.ok(state.inside && state.size > 0, JSON.stringify(state));
+    return state.size;
+  });
+  const resize = async (box, w, h) => {
+    const before = await box.boundingBox();
+    const handle = await box.locator('[data-direction="se"]').boundingBox();
+    const x = handle.x + handle.width / 2, y = handle.y + handle.height / 2;
+    await p.mouse.move(x, y);
+    await p.mouse.down();
+    await p.mouse.move(x + w - before.width, y + h - before.height, { steps: 6 });
+    await p.mouse.up();
+    await eventually(async () => assert.deepEqual(await box.boundingBox(), { ...before, width: w, height: h }));
+  };
+  for (const shape of shapes) {
+    const box = p.locator(`.board-box[data-node-id="${shape}"]`);
+    const initial = await check(box);
+    await resize(box, 80, 80);
+    const small = await check(box);
+    assert.ok(small < initial, shape);
+    await box.dblclick();
+    const editor = box.locator(".shape-title");
+    await editor.fill(longTitle);
+    const edited = await check(box, true);
+    assert.ok(edited < small, shape);
+    await editor.press("Escape");
+    const compact = await check(box);
+    assert.ok(compact < small, shape);
+    await resize(box, 250, 250);
+    await eventually(async () => assert.ok(await check(box) > compact, shape));
+    await resize(box, 80, 80);
+    await eventually(async () => assert.equal(await check(box), compact));
+  }
+  await c.shot("formas-compactas");
+  await c.btn("Exportar").click();
+  await p.getByLabel("Formato de exportação").selectOption("html");
+  await p.locator("dialog input").first().fill("Compactas");
+  await p.locator("dialog .primary").click();
+  await c.nav("Compactas.html").waitFor();
+  const exported = await p.evaluate(html => {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    return [...doc.querySelectorAll(".shape-label")].map(el => [el.textContent, parseFloat(el.style.fontSize)]);
+  }, await c.read("Compactas.html"));
+  assert.equal(exported.length, shapes.length);
+  for (const [text, size] of exported) {
+    assert.equal(text, longTitle);
+    assert.ok(size > 0 && size < 20);
+  }
+  await eventually(async () => {
+    for (const node of JSON.parse(await c.read(file)).nodes) {
+      assert.equal(node.title, longTitle);
+      assert.equal(node.titleStyle.size, 20);
+      assert.deepEqual([node.width, node.height], [80, 80]);
+    }
+  });
+  await c.close();
+  const reopened = await c.launch();
+  await c.open(file);
+  for (const shape of shapes) {
+    const box = reopened.locator(`.board-box[data-node-id="${shape}"]`);
+    assert.equal(await box.textContent(), longTitle);
+    assert.ok(await check(box) < 20);
+  }
+  console.log("OK · títulos das quatro formas cabem na edição, redução, ampliação e reabertura");
+});
