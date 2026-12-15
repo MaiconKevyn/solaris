@@ -186,11 +186,13 @@ export function limitMove(node, others, wanted) {
 export function resizeBox(node, others, direction, dx, dy, maxWidth = Infinity, leftEdge = 12) {
   const right = node.x + node.width;
   const bottom = node.y + node.height;
+  const minWidth = node.type === "markdown" ? 180 : 220;
+  const minHeight = node.type === "markdown" ? 96 : 150;
   let x1 = node.x, x2 = right, y1 = node.y, y2 = bottom;
-  if (direction.includes("w")) x1 = Math.max(leftEdge, Math.min(right - 220, node.x + Math.round(dx)));
-  if (direction.includes("e")) x2 = Math.min(maxWidth, Math.max(node.x + 220, right + Math.round(dx)));
-  if (direction.includes("n")) y1 = Math.max(12, Math.min(bottom - 150, node.y + Math.round(dy)));
-  if (direction.includes("s")) y2 = Math.max(node.y + 150, bottom + Math.round(dy));
+  if (direction.includes("w")) x1 = Math.max(leftEdge, Math.min(right - minWidth, node.x + Math.round(dx)));
+  if (direction.includes("e")) x2 = Math.min(maxWidth, Math.max(node.x + minWidth, right + Math.round(dx)));
+  if (direction.includes("n")) y1 = Math.max(12, Math.min(bottom - minHeight, node.y + Math.round(dy)));
+  if (direction.includes("s")) y2 = Math.max(node.y + minHeight, bottom + Math.round(dy));
 
   // Keep the opposite edge fixed when the dragged edge reaches another box.
   for (const other of others) {

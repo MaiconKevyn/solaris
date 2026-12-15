@@ -332,3 +332,10 @@ test("highlight de linha de pasta (estilos solid e grouped) e guia nos arquivos 
   assert.deepEqual(guide, { color: "#269b6a", depth: 0 });
   assert.equal(findAncestorProjectGuide("Design/Logo.md", folderColors, folderHighlights), null);
 });
+
+test("Markdown permite caixas compactas mantendo a borda oposta fixa", async () => {
+  const { resizeBox } = await layout;
+  const box = { id: "a", type: "markdown", x: 40, y: 40, width: 320, height: 220 };
+  assert.deepEqual(resizeBox(box, [], "nw", 500, 500), { x: 180, y: 164, width: 180, height: 96 });
+  assert.deepEqual(resizeBox(box, [], "se", -500, -500), { x: 40, y: 40, width: 180, height: 96 });
+});

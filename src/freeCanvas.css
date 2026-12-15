@@ -314,10 +314,9 @@
 .canvas-views .board-controls:has(.bg-popover) { flex-wrap: wrap; }
 .canvas-views .bg-picker-wrap:has(.bg-popover) { order: 3; }
 .free-canvas .box-md-preview .task-list-item input[type="checkbox"]:first-child { margin-inline: 0 5px; }
-.free-canvas .board-box[data-type="markdown"] .box-mini-bar {
-  top: auto;
-  bottom: 5px;
-  right: 6px;
+.canvas-format .markdown-size {
+  padding-right: 5px;
+  margin-right: 3px;
+  border-right: 1px solid var(--canvas-line);
 }
-
-.free-canvas .board-box[data-type="markdown"] .box-md-preview { padding-bottom: 40px; }
+.free-canvas .box-md-preview .prose > :last-child { margin-bottom: 0; }

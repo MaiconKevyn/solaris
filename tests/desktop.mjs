@@ -195,9 +195,9 @@ try {
   const secondBox = await boxes.nth(1).boundingBox();
   assert.ok(secondBox.x >= firstBox.x + firstBox.width + 19);
   const markdownBox = boxes.nth(1);
-  const boxZoom = markdownBox.getByRole("button", { name: "Redefinir zoom do box Markdown" });
-  await markdownBox.getByRole("button", { name: "Aumentar zoom do box Markdown" }).click();
-  assert.equal(await boxZoom.textContent(), "115%");
+  const boxZoom = page.locator(".markdown-size select");
+  await boxZoom.selectOption("115");
+  assert.equal(await boxZoom.inputValue(), "115");
   assert.equal(
     await markdownBox.getByRole("textbox", { name: "Conteúdo Markdown do box" })
       .evaluate(el => getComputedStyle(el).zoom),
@@ -620,7 +620,7 @@ try {
 
   await page.getByRole("button", { name: "Grade Bento", exact: true }).click();
   await page.locator(".board-zoom-hud").waitFor();
-  assert.equal(await boxZoom.textContent(), "115%");
+  assert.equal(await boxZoom.inputValue(), "115");
   await eventually(async () => {
     const parsed = JSON.parse(await readFile(boardFile, "utf8"));
     assert.equal(parsed.layout, "grid");

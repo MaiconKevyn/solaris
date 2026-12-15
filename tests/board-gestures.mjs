@@ -56,13 +56,13 @@ await withApp(async (c) => {
         if (sideBySide) await c.size(w, h);
         const md = boxes.nth(1);
         await md.scrollIntoViewIfNeeded();
-        await c.btn("Aumentar zoom do box Markdown").click();
+        await c.btn("Aumentar texto do box Markdown").click();
         await c.btn("Visualizar box").click();
         assert.equal(
           await md
             .locator(".prose")
             .evaluate((el) => getComputedStyle(el).zoom),
-          "1.15",
+          "1.05",
         );
         const head = md.locator(".board-box-head");
         await head.scrollIntoViewIfNeeded();

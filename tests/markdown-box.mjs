@@ -24,7 +24,18 @@ for (const layout of ["canvas", "grid", "pages"]) {
     assert.equal(await editor.inputValue(), "**Texto**");
     assert.ok(await editor.evaluate(el => el === document.activeElement));
     await editor.fill("## Leitura");
-    await a.getByTitle("Aumentar zoom do box Markdown").click();
+    const controls = layout === "canvas" ? p.locator(".canvas-format") : a;
+    const size = controls.locator(".markdown-size select");
+    const zoom = el => el.evaluate(node => Number(getComputedStyle(node).zoom));
+    const before = await a.boundingBox();
+    await controls.getByTitle("Aumentar texto do box Markdown").click();
+    assert.equal(await zoom(editor), 1.05);
+    await controls.getByTitle("Diminuir texto do box Markdown").click();
+    assert.equal(await zoom(editor), 1);
+    await size.selectOption("80");
+    assert.equal(await zoom(editor), 0.8);
+    assert.deepEqual(await a.boundingBox(), before);
+    assert.equal(await zoom(b.locator(".prose")), 1);
     assert.ok(await editor.isVisible());
     await b.locator("strong").click();
     assert.equal(await a.locator("h2").innerText(), "Leitura");
@@ -39,8 +50,24 @@ for (const layout of ["canvas", "grid", "pages"]) {
     assert.equal(await editor.inputValue(), "## Leitura");
     await p.locator(".board-viewport").click({ position: { x: 8, y: 8 } });
     assert.equal(await a.locator("h2").innerText(), "Leitura");
+    const prose = a.locator(".prose");
+    assert.equal(await zoom(prose), 0.8);
+    if (layout === "canvas") {
+      const rect = await a.boundingBox();
+      await p.mouse.move(rect.x + rect.width - 6, rect.y + rect.height - 6);
+      await p.mouse.down();
+      await p.mouse.move(rect.x + 130, rect.y + 64, { steps: 10 });
+      await p.mouse.up();
+      const resized = await a.boundingBox();
+      assert.deepEqual([resized.width, resized.height], [180, 96]);
+      assert.equal(await zoom(prose), 0.8);
+      assert.equal(await size.inputValue(), "80");
+      await c.shot("markdown-size");
+    }
     await eventually(async () => {
       const [saved] = JSON.parse(await c.read(file)).nodes;
+      assert.equal(saved.markdownZoom, 0.8);
+      if (layout === "canvas") assert.deepEqual([saved.width, saved.height], [180, 96]);
       assert.equal(saved.title, "");
       assert.equal(saved.text, "## Leitura");
     });

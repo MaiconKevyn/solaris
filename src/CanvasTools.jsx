@@ -1,5 +1,7 @@
 import React, { useLayoutEffect, useRef } from "react";
 import {
+  AArrowDown,
+  AArrowUp,
   Bold,
   CheckSquare,
   Code,
@@ -62,8 +64,33 @@ const formats = [
   [Link2, "Link", "[", "](https://)"],
 ];
 
+const textSizes = Array.from({ length: 29 }, (_, i) => 60 + i * 5);
+
+export function MarkdownSize({ zoom, change }) {
+  const percent = Math.round(zoom * 100);
+  const label = t("Tamanho do texto do box Markdown");
+  return (
+    <div className="markdown-size" role="group" aria-label={label}
+      onMouseDown={e => e.stopPropagation()}>
+      <button type="button" disabled={percent <= 60} title={t("Diminuir texto do box Markdown")}
+        onMouseDown={e => e.preventDefault()} onClick={() => change((percent - 5) / 100)}>
+        <AArrowDown size={17} />
+      </button>
+      <select aria-label={label} title={label} value={percent}
+        onChange={e => change(Number(e.target.value) / 100)}>
+        {!textSizes.includes(percent) && <option value={percent}>{percent}%</option>}
+        {textSizes.map(size => <option key={size} value={size}>{size}%</option>)}
+      </select>
+      <button type="button" disabled={percent >= 200} title={t("Aumentar texto do box Markdown")}
+        onMouseDown={e => e.preventDefault()} onClick={() => change((percent + 5) / 100)}>
+        <AArrowUp size={17} />
+      </button>
+    </div>
+  );
+}
+
 // This toolbar stays at screen scale even when the board is zoomed out.
-export function CanvasFormat({ node, viewport, zoom, change }) {
+export function CanvasFormat({ node, viewport, zoom, change, children }) {
   const bar = useRef(null);
   useLayoutEffect(() => {
     const panel = bar.current,
@@ -156,6 +183,7 @@ export function CanvasFormat({ node, viewport, zoom, change }) {
       aria-label={t("Formatar nota")}
       onMouseDown={(e) => e.preventDefault()}
     >
+      {children}
       {formats.map(([Icon, label, before, after]) => (
         <button
           key={label}

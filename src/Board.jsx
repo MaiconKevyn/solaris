@@ -1,6 +1,6 @@
 import { toggleTask } from "./noteNavigation";
 import { createPortal } from "react-dom";
-import { CanvasTools, CanvasFormat } from "./CanvasTools";
+import { CanvasTools, CanvasFormat, MarkdownSize } from "./CanvasTools";
 import { newEdge, normalizeEdge } from "./connections.mjs";
 import { ConnectionLayer, ConnectionPorts, ConnectionPopup } from "./BoardConnections";
 import { CanvasNavigation, CanvasMap, AreaFrames, canvasAreas, bounds } from "./CanvasNavigation";
@@ -1772,6 +1772,10 @@ export default function Board({
 
   const selectedNote = freeCanvas && selectedIds.size === 1 && !connectMode && !linkDrag &&
     pointerTool === "select" && board.nodes.find(n => selectedIds.has(n.id) && n.type === "markdown");
+  const textSizeControl = node => (
+    <MarkdownSize zoom={node.markdownZoom}
+      change={value => updateNode(node.id, { markdownZoom: clampDocumentZoom(value) }, true)} />
+  );
   const canConnect = pointerTool === "select" && !spaceDown;
   const selectedEdge = board.edges.find(edge => edge.id === connectionPopup?.id);
   const edgeLayer = (board.edges.length > 0 || linkDrag) && (
@@ -2145,7 +2149,9 @@ export default function Board({
           change={text => {
             setEditingId(selectedNote.id);
             updateNode(selectedNote.id, { text }, true);
-          }} />}
+          }}>
+          {textSizeControl(selectedNote)}
+        </CanvasFormat>}
         {connectionPopup && (selectedEdge || connectionPopup.origin) && (
           <ConnectionPopup key={connectionPopup.id || "create"} popup={connectionPopup}
             edge={selectedEdge} close={closeConnection} types={BOX_META}
@@ -2821,18 +2827,7 @@ export default function Board({
 
           {node.type === "markdown" && (
             <>
-              <div className="box-mini-bar" onMouseDown={(e) => e.stopPropagation()}>
-                <ZoomControls
-                  zoom={node.markdownZoom}
-                  onStep={(delta) => updateNode(node.id, {
-                    markdownZoom: clampDocumentZoom(node.markdownZoom + delta),
-                  })}
-                  onReset={() => updateNode(node.id, { markdownZoom: 1 })}
-                  outLabel={t("Diminuir zoom do box Markdown")}
-                  inLabel={t("Aumentar zoom do box Markdown")}
-                  resetLabel={t("Redefinir zoom do box Markdown")}
-                />
-              </div>
+              {!freeCanvas && <div className="box-mini-bar">{textSizeControl(node)}</div>}
               {isEditing ? (
                 <textarea
                   className="box-textarea"
