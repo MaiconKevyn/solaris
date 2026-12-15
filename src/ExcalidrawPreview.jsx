@@ -86,6 +86,14 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
 
   useEffect(() => {
     let active = true;
+    function showSvg(markup) {
+      const host = hostRef.current;
+      if (!host) return;
+      host.innerHTML = markup;
+      // Keep the paper stationary when the drawing is panned.
+      host.style.backgroundColor = host.firstElementChild?.style.backgroundColor || "";
+      setStatus("ready");
+    }
     setEditing(null);
     (async () => {
       let data = scene;
@@ -98,16 +106,14 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
         cacheKey = `file:${vault}:${file}:${res?.revision || ""}:${dark ? "d" : "l"}`;
         const cachedFileSvg = excalidrawSvgCache.get(cacheKey);
         if (cachedFileSvg) {
-          if (hostRef.current) hostRef.current.innerHTML = cachedFileSvg;
-          setStatus("ready");
+          showSvg(cachedFileSvg);
           return;
         }
         data = res?.content ? JSON.parse(res.content) : null;
       } else if (cacheKey) {
         const cachedInlineSvg = excalidrawSvgCache.get(cacheKey);
         if (cachedInlineSvg) {
-          if (hostRef.current) hostRef.current.innerHTML = cachedInlineSvg;
-          setStatus("ready");
+          showSvg(cachedInlineSvg);
           return;
         }
       }
@@ -122,16 +128,27 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
       setStatus("loading");
       const { exportToSvg, displayElement } = await import("./drawingEngine");
       if (!active) return;
-      const marked = interactive ? interactiveExport(data.elements) : null;
+      // A collapsed connector at the origin can dwarf a distant drawing.
+      // Restore bindings first and retain horizontal and vertical segments.
+      const visible = restoreConnectors(data.elements).filter(el =>
+        !el.isDeleted && el.opacity !== 0 &&
+        !((el.type === "arrow" || el.type === "line") && !el.width && !el.height &&
+          el.points?.every(([x, y]) => !x && !y)));
+      if (!visible.length) {
+        hostRef.current?.replaceChildren();
+        setStatus("empty");
+        return;
+      }
+      const marked = interactive ? interactiveExport(visible) : null;
       const svg = await exportToSvg({
-        elements: restoreConnectors(marked?.elements || data.elements).map(displayElement),
+        elements: (marked?.elements || visible).map(displayElement),
         appState: {
           ...(data.appState || {}),
           exportWithDarkMode: false,
           exportBackground: false,
         },
         files: data.files || {},
-        exportPadding: 14,
+        exportPadding: 6,
       });
       if (!active) return;
       marked?.tag(svg);
@@ -146,10 +163,7 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
         ADD_ATTR: ["role"],
       });
       if (cacheKey) excalidrawSvgCache.set(cacheKey, clean);
-      if (hostRef.current) {
-        hostRef.current.innerHTML = clean;
-      }
-      setStatus("ready");
+      showSvg(clean);
     })().catch(() => {
       if (active) setStatus("error");
     });

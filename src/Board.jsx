@@ -86,7 +86,8 @@ import {
 } from "./boardPaste.mjs";
 import BoxTitleSettings, { normalizeTitleStyle, titleFontFamily } from "./BoxTitleSettings";
 import Preview, { Diagram, LocalImage } from "./Preview";
-import ExcalidrawPreview, { emptyExcalidrawScene } from "./ExcalidrawPreview";
+import DrawingViewport, { drawingView } from "./DrawingViewport";
+import { emptyExcalidrawScene } from "./ExcalidrawPreview";
 import LaserOverlay from "./LaserOverlay";
 import { getViewState, patchViewState } from "./viewState";
 
@@ -161,6 +162,7 @@ function normalizeNode(raw, index) {
     ...(type === "youtube" && { videoUrl: youtubeVideo(raw.videoUrl)?.link || "" }),
     file: typeof raw.file === "string" ? raw.file : "",
     scene: raw.scene || null,
+    ...(type === "excalidraw" && raw.drawingView && { drawingView: drawingView(raw.drawingView) }),
     backgroundColor: /^#[0-9a-f]{6}$/i.test(raw.backgroundColor) ? raw.backgroundColor : "",
     caption: typeof raw.caption === "string" ? raw.caption : "",
     allowScripts: Boolean(raw.allowScripts),
@@ -452,6 +454,7 @@ export default function Board({
     document.addEventListener("pointerdown", leaveMarkdown, true);
     return () => document.removeEventListener("pointerdown", leaveMarkdown, true);
   }, [editingId]);
+  const [framingId, setFramingId] = useState(null);
   const [expandedExcalidrawId, setExpandedExcalidrawId] = useState(null);
   const [linkDrag, setLinkDrag] = useState(null);
   const [connectionPopup, setConnectionPopup] = useState(null);
@@ -1232,6 +1235,11 @@ export default function Board({
     }
     if (type === "markdown" || type === "mermaid" || type === "youtube") setEditingId(id);
   };
+
+  useEffect(() => {
+    if (framingId && (!selectedIds.has(framingId) || selectedIds.size !== 1 ||
+        connectMode || pointerTool !== "select" || expandedExcalidrawId)) setFramingId(null);
+  }, [framingId, selectedIds, connectMode, pointerTool, expandedExcalidrawId]);
 
   const updateNode = (id, patch, recordUndo = false) => {
     commit((prev) => ({
@@ -2660,7 +2668,8 @@ export default function Board({
         <Trash2 size={15} />
       </button>
     );
-    const easyGrabBody = !isGrid && (isMultiSelected || (zoom < 0.75 && node.type !== "sticky"));
+    const framing = framingId === node.id && !spaceDown;
+    const easyGrabBody = !framing && !isGrid && (isMultiSelected || (zoom < 0.75 && node.type !== "sticky"));
 
     return (
       <section
@@ -2712,19 +2721,31 @@ export default function Board({
             <BoxTitleSettings title={node.title} style={titleStyle} rename={rename}
               changeStyle={style => updateNode(node.id, { titleStyle: style }, true)} />
             {node.type === "excalidraw" && (
-              <button
-                type="button"
-                className="icon"
-                title={node.file ? t("Abrir arquivo Excalidraw") : t("Editar desenho Excalidraw")}
-                aria-label={t("Editar desenho Excalidraw")}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (node.file) navigate(node.file);
-                  else setExpandedExcalidrawId(node.id);
-                }}
-              >
-                <Pencil size={13} />
-              </button>
+              <>
+                <button type="button" className={"icon" + (framing ? " active-icon" : "")}
+                  aria-pressed={framing} aria-label={t("Enquadrar desenho")} title={t("Enquadrar desenho")}
+                  onClick={() => {
+                    setSelectedIds(new Set([node.id]));
+                    setPointerTool("select");
+                    setConnectMode(false);
+                    setFramingId(framing ? null : node.id);
+                  }}>
+                  <Hand size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="icon"
+                  title={node.file ? t("Abrir arquivo Excalidraw") : t("Editar desenho Excalidraw")}
+                  aria-label={t("Editar desenho Excalidraw")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (node.file) navigate(node.file);
+                    else setExpandedExcalidrawId(node.id);
+                  }}
+                >
+                  <Pencil size={13} />
+                </button>
+              </>
             )}
             {(node.type === "markdown" ||
               node.type === "html" || node.type === "youtube" ||
@@ -2787,17 +2808,19 @@ export default function Board({
               value={node.text} onChange={e=>updateNode(node.id,{text:e.target.value})}/>
           </div>}
           {node.type === "excalidraw" && (
-            <div className="box-excalidraw-stage"
-              onDoubleClick={node.file ? () => navigate(node.file) : undefined}>
-              <ExcalidrawPreview
-                scene={node.file ? null : node.scene}
-                vault={vault}
-                file={node.file || null}
-                dark={boxDark}
-                allowQuickEdit={!connectMode && !spaceDown && pointerTool === "select" && !isMultiSelected}
-                onSceneChange={node.file ? undefined : scene => updateNode(node.id, { scene }, true)}
-              />
-            </div>
+            <DrawingViewport
+              active={framing}
+              view={node.drawingView}
+              save={(drawingView, history) => updateNode(node.id, { drawingView }, history)}
+              finish={() => setFramingId(null)}
+              openFile={node.file ? () => navigate(node.file) : undefined}
+              scene={node.file ? null : node.scene}
+              vault={vault}
+              file={node.file || null}
+              dark={boxDark}
+              allowQuickEdit={!connectMode && !spaceDown && pointerTool === "select" && !isMultiSelected}
+              onSceneChange={node.file ? undefined : scene => updateNode(node.id, { scene }, true)}
+            />
           )}
 
           {node.type === "markdown" && (
