@@ -85,7 +85,7 @@ import {
   isHtmlVaultEntry,
 } from "./boardPaste.mjs";
 import BoxTitleSettings, { normalizeTitleStyle, titleFontFamily } from "./BoxTitleSettings";
-import Preview, { Diagram, LocalImage } from "./Preview";
+import Preview, { CodeBox, Diagram, LocalImage } from "./Preview";
 import DrawingViewport, { drawingView } from "./DrawingViewport";
 import { emptyExcalidrawScene } from "./ExcalidrawPreview";
 import LaserOverlay from "./LaserOverlay";
@@ -118,6 +118,7 @@ export function vaultFileUrl(vaultId, filePath) {
 const BOX_META = {
   excalidraw: { label: "Excalidraw", color: "#7c3aed", Icon: PenTool },
   markdown: { label: "Markdown", color: "#2563eb", Icon: FileText },
+  code: { label: "Código", color: "#0284c7", Icon: Code2 },
   image: { label: "Imagem", color: "#0d9488", Icon: ImageIcon },
   pdf: { label: "PDF", color: "#dc2626", Icon: FileSpreadsheet },
   html: { label: "HTML", color: "#059669", Icon: FileCode2 },
@@ -159,6 +160,7 @@ function normalizeNode(raw, index) {
     width: Number.isFinite(raw.width) ? raw.width : type === "excalidraw" ? 420 : 320,
     height: Number.isFinite(raw.height) ? raw.height : type === "excalidraw" ? 300 : 240,
     text: typeof raw.text === "string" ? raw.text : "",
+    ...(type === "code" && { language: typeof raw.language === "string" ? raw.language : "" }),
     ...(type === "youtube" && { videoUrl: youtubeVideo(raw.videoUrl)?.link || "" }),
     file: typeof raw.file === "string" ? raw.file : "",
     scene: raw.scene || null,
@@ -439,20 +441,20 @@ export default function Board({
   },[inMap,setWorkspace]);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [editingId, setEditingId] = useState(null);
-  const markdownEditor = useRef(null);
-  const markdownPress = useRef(null);
+  const textEditor = useRef(null);
+  const previewPress = useRef(null);
   useEffect(() => {
-    if (!editingId || !markdownEditor.current) return;
+    if (!editingId || !textEditor.current) return;
     // Capture clicks even when the canvas or another box consumes the gesture.
-    const leaveMarkdown = (event) => {
-      const box = markdownEditor.current?.closest(".board-box");
+    const leaveTextBox = (event) => {
+      const box = textEditor.current?.closest(".board-box");
       if (!box || box.contains(event.target)) return;
       const toolbar = event.target.closest(".canvas-format");
       if (toolbar && rootRef.current?.contains(toolbar) && box.matches(".selected")) return;
       setEditingId(null);
     };
-    document.addEventListener("pointerdown", leaveMarkdown, true);
-    return () => document.removeEventListener("pointerdown", leaveMarkdown, true);
+    document.addEventListener("pointerdown", leaveTextBox, true);
+    return () => document.removeEventListener("pointerdown", leaveTextBox, true);
   }, [editingId]);
   const [framingId, setFramingId] = useState(null);
   const [expandedExcalidrawId, setExpandedExcalidrawId] = useState(null);
@@ -718,8 +720,9 @@ export default function Board({
       const layout = boardRef.current?.layout;
       if (layout === "grid") return;
       // Ignore wheel inside scrollable box content unless it is at its scroll boundary
-      const innerScroll = e.target?.closest?.(".box-markdown-body, .box-textarea, .box-html-editor");
-      if (innerScroll && innerScroll.scrollHeight > innerScroll.clientHeight + 2) return;
+      const innerScroll = e.target?.closest?.(".box-markdown-body, .box-textarea, .box-html-editor, .code-box-pre");
+      if (innerScroll && (innerScroll.scrollHeight > innerScroll.clientHeight + 2 ||
+          (e.shiftKey && innerScroll.scrollWidth > innerScroll.clientWidth))) return;
 
       // Support Shift + vertical wheel for horizontal scrolling on standard mice
       if (layout === "canvas" && e.shiftKey && Math.abs(e.deltaX) < 0.5 && e.deltaY !== 0) {
@@ -1132,6 +1135,7 @@ export default function Board({
         scene: emptyExcalidrawScene(),
         file: "",
       },
+      code: { title: "", width: 440, height: 260 },
       markdown: {
         title: t("Nota {0}", count + 1),
         width: 320,
@@ -1229,7 +1233,7 @@ export default function Board({
       setConnectMode(false);
       requestAnimationFrame(()=>viewportRef.current?.querySelector(".selected .sticky-text")?.focus());
     }
-    if (type === "markdown" || type === "mermaid" || type === "youtube") setEditingId(id);
+    if (["markdown", "code", "mermaid", "youtube"].includes(type)) setEditingId(id);
   };
 
   useEffect(() => {
@@ -2262,7 +2266,7 @@ export default function Board({
             <h2>{t("Quadro vazio")}</h2>
             <p>
               {t("Adicione boxes independentes de")}{" "}<strong>Excalidraw</strong>,{" "}
-              <strong>Markdown</strong>, <strong>{t("Imagem")}</strong>,{" "}
+              <strong>Markdown</strong>, <strong>{t("Código")}</strong>, <strong>{t("Imagem")}</strong>,{" "}
               <strong>PDF</strong>, <strong>HTML</strong>, <strong>YouTube</strong>{" "}{t("ou")}{" "}
               <strong>Mermaid</strong> {t("neste mesmo arquivo.")}
             </p>
@@ -2272,6 +2276,9 @@ export default function Board({
               </button>
               <button type="button" className="secondary-btn" onClick={() => addNode("markdown")}>
                 <FileText size={15} />{" "}{t("+ Box Markdown")}
+              </button>
+              <button type="button" className="secondary-btn" onClick={() => addNode("code")}>
+                <Code2 size={15} />{" "}{t("+ Box Código")}
               </button>
               <button type="button" className="secondary-btn" onClick={() => addNode("image")}>
                 <ImageIcon size={15} />{" "}{t("+ Box Imagem")}
@@ -2360,6 +2367,9 @@ export default function Board({
                       </button>
                       <button type="button" className="secondary-btn" onClick={() => addNode("markdown")}>
                         <FileText size={15} />{" "}{t("+ Box Markdown")}
+                      </button>
+                      <button type="button" className="secondary-btn" onClick={() => addNode("code")}>
+                        <Code2 size={15} />{" "}{t("+ Box Código")}
                       </button>
                       <button type="button" className="secondary-btn" onClick={() => addNode("image")}>
                         <ImageIcon size={15} />{" "}{t("+ Box Imagem")}
@@ -2551,7 +2561,7 @@ export default function Board({
             onClick={()=>{setConnectMode(false);setEditingId(null);setPointerTool(annotating?"select":"annotate")}}><Pencil size={16}/></button>
         </div>}
         <span className="dock-label">{t("Inserir box:")}</span>
-        {(freeCanvas ? ["markdown", "pdf", "image", "mermaid", "youtube", "sticky"] : Object.keys(BOX_META)).map(type => {
+        {(freeCanvas ? ["markdown", "code", "pdf", "image", "mermaid", "youtube", "sticky"] : Object.keys(BOX_META)).map(type => {
           const meta = BOX_META[type];
           const Icon = meta.Icon;
           return (
@@ -2671,6 +2681,21 @@ export default function Board({
       </button>
     );
     const framing = framingId === node.id && !spaceDown;
+    const previewEvents = {
+      onPointerDown(e) {
+        previewPress.current = canConnect && !connectMode && !isMultiSelected
+          ? { x: e.clientX, y: e.clientY } : null;
+      },
+      onClick(e) {
+        const press = previewPress.current;
+        if (!press || Math.hypot(e.clientX - press.x, e.clientY - press.y) > 4) return;
+        if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented ||
+            e.target.closest("a, button, input, select, textarea, video, audio, [role=button]")) return;
+        const selection = window.getSelection();
+        if (!selection?.isCollapsed && e.currentTarget.contains(selection?.anchorNode)) return;
+        setEditingId(node.id);
+      },
+    };
     const easyGrabBody = !framing && !isGrid && (isMultiSelected || (zoom < 0.75 && node.type !== "sticky"));
 
     return (
@@ -2749,7 +2774,7 @@ export default function Board({
                 </button>
               </>
             )}
-            {(node.type === "markdown" ||
+            {(node.type === "markdown" || node.type === "code" ||
               node.type === "html" || node.type === "youtube" ||
               node.type === "mermaid") && (
               <button
@@ -2825,13 +2850,27 @@ export default function Board({
             />
           )}
 
+          {node.type === "code" && (
+            <div className="board-code prose compact" {...(isEditing ? {} : previewEvents)}>
+              <CodeBox code={node.text} language={node.language}
+                onLanguage={isEditing ? language => updateNode(node.id, { language }, true) : undefined}>
+                {isEditing ? (
+                  <textarea ref={textEditor} className="box-textarea" autoFocus wrap="off"
+                    aria-label={t("Conteúdo do bloco de código")} spellCheck={false}
+                    autoCapitalize="off" autoCorrect="off"
+                    placeholder={t("Cole o código, comando ou texto pronto para copiar…")}
+                    value={node.text} onChange={e => updateNode(node.id, { text: e.target.value })} />
+                ) : null}
+              </CodeBox>
+            </div>
+          )}
           {node.type === "markdown" && (
             <>
               {!freeCanvas && <div className="box-mini-bar">{textSizeControl(node)}</div>}
               {isEditing ? (
                 <textarea
                   className="box-textarea"
-                  ref={markdownEditor}
+                  ref={textEditor}
                   autoFocus
                   style={{ zoom: node.markdownZoom }}
                   aria-label={t("Conteúdo Markdown do box")}
@@ -2843,20 +2882,7 @@ export default function Board({
                 <div
                   className="box-md-preview"
                   style={{ "--note-zoom": node.markdownZoom }}
-                  onPointerDown={e => {
-                    markdownPress.current = canConnect && !connectMode && !isMultiSelected
-                      ? { x: e.clientX, y: e.clientY } : null;
-                  }}
-                  onClick={e => {
-                    const press = markdownPress.current;
-                    if (!press || Math.hypot(e.clientX - press.x, e.clientY - press.y) > 4) return;
-                    if (e.shiftKey ||
-                        e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented ||
-                        e.target.closest("a, button, input, select, textarea, video, audio, [role=button]")) return;
-                    const selection = window.getSelection();
-                    if (!selection?.isCollapsed && e.currentTarget.contains(selection?.anchorNode)) return;
-                    setEditingId(node.id);
-                  }}
+                  {...previewEvents}
                 >
                   <Preview
                     text={node.text || t("*Clique aqui para editar.*")}

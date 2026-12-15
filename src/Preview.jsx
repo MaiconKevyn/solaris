@@ -389,7 +389,29 @@ function highlightCode(source, lang) {
   return parts;
 }
 
-const CodeBox = memo(function CodeBox({ code, language }) {
+export function CodeLanguageOptions() {
+  return (
+    <>
+      <option value="sh">Terminal / Bash (sh)</option>
+      <option value="copy">{t("Pronto para copiar (box destacada)")}</option>
+      <option value="js">JavaScript (js)</option>
+      <option value="ts">TypeScript (ts)</option>
+      <option value="python">Python (python)</option>
+      <option value="sql">SQL (sql)</option>
+      <option value="json">JSON (json)</option>
+      <option value="html">HTML (html)</option>
+      <option value="css">CSS (css)</option>
+      <option value="yaml">YAML (yaml)</option>
+      <option value="plain">{t("Texto simples")}</option>
+    </>
+  );
+}
+
+export function CodeContent({ code, language }) {
+  return <pre className="code-box-pre"><code>{highlightCode(code, language)}</code></pre>;
+}
+
+export const CodeBox = memo(function CodeBox({ code, language, onLanguage, children }) {
   useLanguage();
   const [copied, setCopied] = useState(false);
   const timerRef = useRef(null);
@@ -417,7 +439,13 @@ const CodeBox = memo(function CodeBox({ code, language }) {
       <div className="code-box-head">
         <span className="code-box-lang">
           <Code2 size={13} />
-          {label}
+          {onLanguage ? (
+            <select aria-label={t("Linguagem do bloco")} value={lang}
+              onChange={e => onLanguage(e.target.value)}>
+              <option value="">{t("Código")}</option>
+              <CodeLanguageOptions />
+            </select>
+          ) : label}
         </span>
         <button
           type="button"
@@ -430,9 +458,7 @@ const CodeBox = memo(function CodeBox({ code, language }) {
           <span>{copied ? t("Copiado!") : t("Copiar")}</span>
         </button>
       </div>
-      <pre className="code-box-pre">
-        <code>{highlightCode(code, lang)}</code>
-      </pre>
+      {children ?? <CodeContent code={code} language={lang} />}
     </div>
   );
 });

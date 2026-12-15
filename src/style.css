@@ -3483,3 +3483,31 @@ main { container: document / inline-size; }
   border-radius: 6px;
   box-shadow: 0 2px 10px #0002;
 }
+
+.board-code.prose, .board-code .code-box {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+}
+.board-code.prose { font-size: 15px; padding: 0 10px 10px; }
+.board-code .code-box-head { flex: none; gap: 6px; }
+.board-code .code-box-lang { min-width: 0; }
+.board-code select {
+  min-width: 0;
+  max-width: 200px;
+  font: inherit;
+  color: inherit;
+  border: none;
+  background: transparent;
+}
+.board-code .box-textarea, .board-code .code-box-pre {
+  flex: 1;
+  min-height: 0;
+  padding: 14px 16px;
+  font-size: .84em;
+  line-height: 1.55;
+  tab-size: 4;
+  cursor: text;
+}

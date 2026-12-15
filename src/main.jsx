@@ -61,7 +61,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import Preview, { LocalImage, extractOutline, extractTags } from "./Preview";
+import Preview, { CodeLanguageOptions, LocalImage, extractOutline, extractTags } from "./Preview";
 import { freePosition } from "./boardLayout.mjs";
 import CanvasReader from "./CanvasReader";
 import Board, { parseBoard } from "./Board";
@@ -3173,17 +3173,7 @@ function App() {
                 value={codeLang}
                 onChange={(e) => setCodeLang(e.target.value)}
               >
-                <option value="sh">Terminal / Bash (sh)</option>
-                <option value="copy">{t("Pronto para copiar (box destacada)")}</option>
-                <option value="js">JavaScript (js)</option>
-                <option value="ts">TypeScript (ts)</option>
-                <option value="python">Python (python)</option>
-                <option value="sql">SQL (sql)</option>
-                <option value="json">JSON (json)</option>
-                <option value="html">HTML (html)</option>
-                <option value="css">CSS (css)</option>
-                <option value="yaml">YAML (yaml)</option>
-                <option value="plain">{t("Texto simples")}</option>
+                <CodeLanguageOptions />
               </select>
             </label>
             <label className="stack">

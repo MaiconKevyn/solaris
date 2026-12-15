@@ -170,6 +170,7 @@
   "+ Box Markdown": "+ Markdown Box",
   "+ Box PDF": "+ PDF Box",
   "+ Copiável": "+ Copy box",
+  "+ Box Código": "+ Code box",
   "+ Código (/code)": "+ Code (/code)",
   "- [ ] Tarefa\n": "- [ ] Task\n",
   "/largura": "/width",

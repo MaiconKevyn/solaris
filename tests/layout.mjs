@@ -19,6 +19,7 @@ await withApp(async (c) => {
   const types = [
     "excalidraw",
     "markdown",
+    "code",
     "image",
     "pdf",
     "html",
@@ -27,7 +28,7 @@ await withApp(async (c) => {
   ];
   for (const [w] of sizes)
     for (const layout of ["canvas", "pages", "grid"])
-      for (let i = 0; i < 7; i++)
+      for (let i = 0; i < types.length; i++)
         await write(
           w + layout + i + ".sboard",
           JSON.stringify({ layout, nodes: [], edges: [] }),
@@ -109,7 +110,7 @@ await withApp(async (c) => {
   for (const [w, h] of sizes)
     for (const layout of ["canvas", "pages", "grid"]) {
       await c.size(w, h);
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; i < types.length; i++) {
         await open(w + layout + i + ".sboard");
         const actions = p.locator(".board-empty-actions button");
         await actions.first().waitFor();
@@ -127,12 +128,12 @@ await withApp(async (c) => {
                 );
               }),
             );
-            assert.deepEqual(hit, Array(7).fill(true));
+            assert.deepEqual(hit, Array(types.length).fill(true));
           }
         }
-        if (i < 6 || layout === "canvas") {
+        if (i < types.length - 1 || layout === "canvas") {
           await actions.nth(i).click();
-          if (i === 6) {
+          if (i === types.length - 1) {
             await btn("Páginas")
               .and(p.locator('[aria-pressed="true"]'))
               .waitFor();
@@ -145,7 +146,7 @@ await withApp(async (c) => {
             let button = p.locator(".dock-btn").nth(index);
             if (layout === "canvas") {
               if (type === "excalidraw" || type === "html") await btn("Mais tipos de box").click();
-              const labels = ["Excalidraw", "Markdown", "Imagem", "PDF", "HTML", "YouTube", "Mermaid"];
+              const labels = ["Excalidraw", "Markdown", "Código", "Imagem", "PDF", "HTML", "YouTube", "Mermaid"];
               button = p.locator(".board-dock").getByTitle(labels[index], { exact: true });
             }
             await button.scrollIntoViewIfNeeded();

@@ -9,6 +9,7 @@ import { annotationExtent } from "./annotationGeometry";
 import { getLanguage, t } from "../desktop/i18n.mjs";
 import DOMPurify from "dompurify";
 import { titleFontFamily } from "./BoxTitleSettings";
+import { CodeContent } from "./Preview";
 import { renderNoteExport } from "./renderNoteExport";
 import {
   PAGE_WIDTH,
@@ -56,6 +57,11 @@ function wrapDocument(title, bodyHtml, prefs) {
     pre { background: #f3f2ec; padding: 14px; border-radius: 8px; overflow: auto; font-size: 13px; }
     code { font-family: ui-monospace, Menlo, monospace; background: #f3f2ec; padding: 2px 5px; border-radius: 4px; font-size: 0.88em; }
     pre code { background: transparent; padding: 0; }
+    .tok-keyword { color: #a64b2a; font-weight: 600; }
+    .tok-string { color: #15803d; }
+    .tok-comment { color: #666; font-style: italic; }
+    .tok-number { color: #2563eb; }
+    .tok-flag { color: #7c3aed; }
     table { border-collapse: collapse; width: 100%; margin: 14px 0; }
     th, td { border: 1px solid #deded4; padding: 6px 10px; text-align: left; }
     img, svg { max-width: 100%; height: auto; }
@@ -183,6 +189,8 @@ export async function buildExportHtml({
       } else if (node.type === "sticky") {
         const source = node.sourcePage ? escapeHtml(node.file + " · " + t("p. {0}",node.sourcePage)) : "";
         inner = `<div style="white-space:pre-wrap;overflow-wrap:anywhere;padding:12px"><small>${source}</small>${node.quote ? "<p><mark>"+escapeHtml(node.quote)+"</mark></p>" : ""}${escapeHtml(node.text)}</div>`;
+      } else if (node.type === "code") {
+        inner = renderToStaticMarkup(React.createElement(CodeContent, { code: node.text, language: node.language }));
       } else if (node.type === "markdown") {
         inner = await renderNoteExport({
           body: node.text,
