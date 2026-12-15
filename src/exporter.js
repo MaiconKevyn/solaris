@@ -2,7 +2,7 @@ import { BoardText } from "./BoardText";
 import { restoreConnectors } from "./drawingGeometry.mjs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ShapeFace } from "./BoardShapes";
+import { ShapeFace, shapeDefaults } from "./BoardShapes";
 import { fitShapeTitle } from "./boardTextFit";
 import { Connections } from "./BoardConnections";
 import { canvasAreas } from "./CanvasNavigation";
@@ -148,7 +148,7 @@ function exportShape(node, { width, height }) {
   document.body.appendChild(box);
   try {
     const frame = box.querySelector(".shape-label");
-    fitShapeTitle(frame, node.titleStyle.size);
+    fitShapeTitle(frame, node.titleStyle.size, shapeDefaults(node.shape));
     return parseFloat(frame.style.fontSize) === node.titleStyle.size ? markup : box.innerHTML;
   } finally {
     box.remove();
