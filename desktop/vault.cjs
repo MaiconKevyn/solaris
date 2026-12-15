@@ -9,13 +9,29 @@ const { createHash, randomUUID } = require("node:crypto");
 const revision = (text) => createHash("sha256").update(text).digest("hex");
 const isNote = (name) => /\.(md|markdown)$/i.test(name);
 const isNotebook = (name) => /\.ipynb$/i.test(name);
+const isLatex = (name) => /\.tex$/i.test(name);
+const emptyLatex = () => String.raw`\documentclass[12pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+
+\begin{document}
+
+\section{${t("Introdução")}}
+${t("Escreva seu texto aqui.")}
+
+\[
+  E = mc^2
+\]
+
+\end{document}
+`;
 const isDrawing = (name) => /\.excalidraw$/i.test(name);
 const isBoard = (name) => /\.(sboard|canvas)$/i.test(name);
 const isHtml = (name) => /\.html?$/i.test(name);
 const isPdf = (name) => /\.pdf$/i.test(name);
 const isWord = (name) => /\.docx?$/i.test(name);
 const isEditable = (name) =>
-  isNote(name) || isNotebook(name) || isDrawing(name) || isBoard(name) || isHtml(name);
+  isNote(name) || isLatex(name) || isNotebook(name) || isDrawing(name) || isBoard(name) || isHtml(name);
 
 const emptyDrawing = () =>
   JSON.stringify(
@@ -74,6 +90,7 @@ const emptyHtml = (title = t("Documento")) => `<!doctype html>
 function classify(name) {
   if (isNote(name)) return "note";
   if (isNotebook(name)) return "notebook";
+  if (isLatex(name)) return "latex";
   if (isDrawing(name)) return "drawing";
   if (isBoard(name)) return "board";
   if (isHtml(name)) return "html";
@@ -307,7 +324,7 @@ class Vault {
   }
 
   async createUntitled(folder, kind, layout) {
-    const extensions = { note: ".md", notebook: ".ipynb", drawing: ".excalidraw", board: ".sboard", html: ".html" };
+    const extensions = { note: ".md", notebook: ".ipynb", latex: ".tex", drawing: ".excalidraw", board: ".sboard", html: ".html" };
     if (!Object.hasOwn(extensions, kind)) throw new Error(t("Tipo de arquivo inválido."));
     for (let index = 1; ; index++) {
       const stem = kind === "notebook" && layout === "example"
@@ -332,6 +349,7 @@ class Vault {
     const valid =
       (kind === "note" && isNote(name)) ||
       (kind === "notebook" && isNotebook(name)) ||
+      (kind === "latex" && isLatex(name)) ||
       (kind === "drawing" && isDrawing(name)) ||
       (kind === "board" && /\.sboard$/i.test(name)) ||
       (kind === "html" && isHtml(name));
@@ -345,7 +363,7 @@ class Vault {
       this.index.changed(name);
       return;
     }
-    const body =
+    const body = kind === "latex" ? emptyLatex() :
       kind === "drawing"
         ? emptyDrawing()
         : kind === "board"
@@ -407,7 +425,7 @@ class Vault {
 
   async createCopy(name, content) {
     const { dir, name: stem, ext } = path.posix.parse(name);
-    if (!isNotebook(name) && !isNote(name) && !/\.sboard$/i.test(name)) throw new Error(t("Arquivo inválido."));
+    if (!isLatex(name) && !isNotebook(name) && !isNote(name) && !/\.sboard$/i.test(name)) throw new Error(t("Arquivo inválido."));
     for (let i = 1; ; i++) {
       const candidate = path.posix.join(dir, stem + (i === 1 ? "" : " " + i) + ext);
       try {
@@ -700,7 +718,7 @@ class Vault {
         return { name: copy, revision: revision(content), conflict: true };
       }
       const archived = await this.history?.save(name,current);
-      if (this.history && (isNote(name) || isNotebook(name) || isBoard(name))) {
+      if (this.history && (isNote(name) || isLatex(name) || isNotebook(name) || isBoard(name))) {
         const latest = await fs.readFile(await this.resolve(name));
         if (revision(latest) !== base) throw new Error(t("Arquivo alterado. Atualize o cofre."));
       }

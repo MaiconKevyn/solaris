@@ -126,7 +126,7 @@ class SearchIndex {
       const included = new Set();
       const jobs = [];
       for (const entry of list) {
-        if (!["board", "note", "html", "notebook"].includes(entry.kind)) continue;
+        if (!["board", "note", "html", "notebook", "latex"].includes(entry.kind)) continue;
         included.add(entry.name);
         if (all || !this.files.has(entry.name) || dirty.has(entry.name))
           jobs.push(entry);

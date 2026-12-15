@@ -260,8 +260,11 @@ function registerIPC() {
     const pdfBuffer = await renderHtmlToPdfBuffer(htmlDocument);
     return vault.writeExport(targetPath, pdfBuffer);
   });
-  handle("saveAnnotatedPdf", async (name, bytes) => {
-    if (path.extname(name).toLowerCase() !== ".pdf" ||
+  handle("compileLatex", require("./latex.cjs").compileLatex);
+  handle("saveLatexPdf", (name, bytes) => savePdfCopy(name, bytes, true));
+  handle("saveAnnotatedPdf", (name, bytes) => savePdfCopy(name, bytes, false));
+  async function savePdfCopy(name, bytes, latex) {
+    if (path.extname(name).toLowerCase() !== (latex ? ".tex" : ".pdf") ||
         !(bytes instanceof Uint8Array) ||
         Buffer.from(bytes.subarray(0, 5)).toString() !== "%PDF-") {
       throw new Error(t("Arquivo PDF inválido."));
@@ -269,8 +272,8 @@ function registerIPC() {
     const source = await vault.resolve(name);
     const sourceStat = await fs.stat(source);
     const { canceled, filePath } = await dialog.showSaveDialog(win, {
-      title: t("Exportar PDF anotado…"),
-      defaultPath: path.join(path.dirname(source), path.parse(source).name + t(" (anotado).pdf")),
+      title: latex ? t("Exportar PDF") : t("Exportar PDF anotado…"),
+      defaultPath: path.join(path.dirname(source), path.parse(source).name + (latex ? ".pdf" : t(" (anotado).pdf"))),
       filters: [{ name: "PDF", extensions: ["pdf"] }],
     });
     if (canceled || !filePath) return null;
@@ -292,7 +295,7 @@ function registerIPC() {
       await fs.rm(staged, { force: true });
     }
     return { name: path.basename(filePath) };
-  });
+  }
   handle("listSnippets", () => vault.listSnippets());
   handle("saveSnippet", (name, css) => vault.saveSnippet(name, css));
   handle("deleteSnippet", (name) => vault.deleteSnippet(name));
@@ -481,6 +484,10 @@ function updateMenu() {
           {
             label: t("Novo desenho"),
             click: () => send("drawing"),
+          },
+          {
+            label: t("Novo LaTeX (.tex)"),
+            click: () => send("latex"),
           },
           {
             label: t("Novo HTML"),

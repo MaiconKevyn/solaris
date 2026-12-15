@@ -40,6 +40,9 @@ try {
     appCategoryType: "public.app-category.productivity",
   });
   const bundle = path.join(folder, "Solaris.app");
+  if (process.env.SOLARIS_TECTONIC) {
+    await cp(process.env.SOLARIS_TECTONIC, path.join(bundle, "Contents/Resources/tectonic"), { dereference: true });
+  }
   execFileSync("codesign", ["--force", "--deep", "--sign", "-", bundle], {
     stdio: "inherit",
   });

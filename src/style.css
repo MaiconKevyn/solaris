@@ -3548,3 +3548,17 @@ main { container: document / inline-size; }
 @container code-card (width < 260px) {
   .board-code .code-size button { display: none; }
 }
+
+.latex-box-open {
+  flex: 1;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  background: var(--field);
+  border: 0;
+  color: var(--fg);
+}
+.latex-box-open > svg { color: var(--markdown-icon); }
+.latex-box-open span { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.latex-box-open:hover { background: var(--hover); }

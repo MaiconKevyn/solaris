@@ -6,6 +6,7 @@ import { newEdge, normalizeEdge } from "./connections.mjs";
 import { ConnectionLayer, ConnectionPorts, ConnectionPopup } from "./BoardConnections";
 import { CanvasNavigation, CanvasMap, AreaFrames, canvasAreas, bounds } from "./CanvasNavigation";
 import { Shapes, StickyNote, PanelLeft, Map as MapIcon } from "lucide-react";
+import LatexBox from "./LatexBox";
 import YouTubeBox from "./YouTubeBox";
 import { youtubeVideo } from "../desktop/youtube.mjs";
 import AnnotationToolbar, { useAnnotationTools } from "./AnnotationToolbar";
@@ -28,6 +29,7 @@ import {
   AlignStartHorizontal,
   AlignStartVertical,
   Code2,
+  Sigma,
   Columns3,
   Copy,
   ExternalLink,
@@ -120,6 +122,7 @@ export function vaultFileUrl(vaultId, filePath) {
 const BOX_META = {
   excalidraw: { label: "Excalidraw", color: "#7c3aed", Icon: PenTool },
   markdown: { label: "Markdown", color: "#2563eb", Icon: FileText },
+  latex: { label: "LaTeX", color: "#4f69ae", Icon: Sigma },
   code: { label: "Código", color: "#0284c7", Icon: Code2 },
   image: { label: "Imagem", color: "#0d9488", Icon: ImageIcon },
   pdf: { label: "PDF", color: "#dc2626", Icon: FileSpreadsheet },
@@ -136,6 +139,7 @@ function normalizeNode(raw, index) {
   if (type === "file") {
     const f = (raw.file || "").toLowerCase();
     if (f.endsWith(".excalidraw")) type = "excalidraw";
+    else if (f.endsWith(".tex")) type = "latex";
     else if (f.endsWith(".pdf")) type = "pdf";
     else if (f.endsWith(".html") || f.endsWith(".htm")) type = "html";
     else if (/\.(png|jpe?g|webp|gif|avif|svg)$/.test(f)) type = "image";
@@ -1209,6 +1213,7 @@ export default function Board({
   const imageEntries = entries.filter(
     (e) => e.kind === "attachment" && /\.(png|jpe?g|webp|gif|avif|svg)$/i.test(e.name),
   );
+  const latexEntries = entries.filter(e => e.kind === "latex");
   const pdfEntries = entries.filter((e) => e.kind === "pdf");
   const htmlEntries = entries.filter((e) => e.kind === "html");
 
@@ -1225,6 +1230,7 @@ export default function Board({
         scene: emptyExcalidrawScene(),
         file: "",
       },
+      latex: { title: "LaTeX", width: 340, height: 225 },
       code: { title: "", width: 440, height: 260 },
       markdown: {
         title: t("Nota {0}", count + 1),
@@ -1807,10 +1813,10 @@ export default function Board({
 
   const handleBoardDragOver = (e) => {
     const types = Array.from(e.dataTransfer?.types || []);
-    const isVaultHtml = draggedEntry && isHtmlVaultEntry(draggedEntry);
-    const hasEntryPayload = types.includes("application/x-solaris-entry") && (!draggedEntry || isVaultHtml);
+    const isLinkedFile = draggedEntry && (isHtmlVaultEntry(draggedEntry) || draggedEntry.kind === "latex");
+    const hasEntryPayload = types.includes("application/x-solaris-entry") && (!draggedEntry || isLinkedFile);
     const hasExternalFiles = types.includes("Files");
-    if (!isVaultHtml && !hasEntryPayload && !hasExternalFiles) return;
+    if (!isLinkedFile && !hasEntryPayload && !hasExternalFiles) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
     if (!dropActive) setDropActive(true);
@@ -1826,6 +1832,12 @@ export default function Board({
     setDropActive(false);
     const dropPoint = isSpatial ? clientToWorld(e.clientX, e.clientY) : null;
 
+    if (draggedEntry?.kind === "latex") {
+      e.preventDefault();
+      e.stopPropagation();
+      addNode("latex", dropPoint, { file: draggedEntry.name, title: draggedEntry.name.split("/").pop() });
+      return;
+    }
     // 1. HTML file dragged from Solaris sidebar tree
     const draggedHtml =
       extractDraggedHtmlEntry(e.dataTransfer, entries) ||
@@ -2365,7 +2377,7 @@ export default function Board({
             <p>
               {t("Adicione boxes independentes de")}{" "}<strong>Excalidraw</strong>,{" "}
               <strong>Markdown</strong>, <strong>{t("Código")}</strong>, <strong>{t("Imagem")}</strong>,{" "}
-              <strong>PDF</strong>, <strong>HTML</strong>, <strong>YouTube</strong>{" "}{t("ou")}{" "}
+              <strong>LaTeX</strong>, <strong>PDF</strong>, <strong>HTML</strong>, <strong>YouTube</strong>{" "}{t("ou")}{" "}
               <strong>Mermaid</strong> {t("neste mesmo arquivo.")}
             </p>
             <div className="board-empty-actions">
@@ -2374,6 +2386,9 @@ export default function Board({
               </button>
               <button type="button" className="secondary-btn" onClick={() => addNode("markdown")}>
                 <FileText size={15} />{" "}{t("+ Box Markdown")}
+              </button>
+              <button type="button" className="secondary-btn" onClick={() => addNode("latex")}>
+                <Sigma size={15} />{" "}{t("+ Box LaTeX")}
               </button>
               <button type="button" className="secondary-btn" onClick={() => addNode("code")}>
                 <Code2 size={15} />{" "}{t("+ Box Código")}
@@ -2465,6 +2480,9 @@ export default function Board({
                       </button>
                       <button type="button" className="secondary-btn" onClick={() => addNode("markdown")}>
                         <FileText size={15} />{" "}{t("+ Box Markdown")}
+                      </button>
+                      <button type="button" className="secondary-btn" onClick={() => addNode("latex")}>
+                        <Sigma size={15} />{" "}{t("+ Box LaTeX")}
                       </button>
                       <button type="button" className="secondary-btn" onClick={() => addNode("code")}>
                         <Code2 size={15} />{" "}{t("+ Box Código")}
@@ -2688,7 +2706,7 @@ export default function Board({
           <button type="button" className="canvas-add-more" popovertarget={dockMenuId}
             title={t("Mais tipos de box")} aria-label={t("Mais tipos de box")}><Plus size={19}/></button>
           <div className="canvas-add-menu" popover="auto" id={dockMenuId}>
-            {["excalidraw", "html"].map(type => {
+            {["excalidraw", "latex", "html"].map(type => {
               const {Icon,label} = BOX_META[type];
               return <button key={type} type="button" title={t(label)} onClick={e=>{
                 e.currentTarget.parentElement.hidePopover();
@@ -2961,6 +2979,11 @@ export default function Board({
             />
           )}
 
+          {node.type === "latex" && (
+            <LatexBox vault={vault} board={file} files={latexEntries} file={node.file}
+              link={name => linkFile(name, "LaTeX")} navigate={navigate}
+              refresh={onVaultChange} notify={notify} />
+          )}
           {node.type === "code" && (
             <BoardCode node={node} update={updateNode} editing={isEditing} isGrid={isGrid}
               previewEvents={previewEvents} editorRef={textEditor} />

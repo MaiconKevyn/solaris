@@ -22,6 +22,8 @@ for (const action of [
   "trash",
   "exportHtml",
   "exportPdf",
+  "compileLatex",
+  "saveLatexPdf",
   "saveAnnotatedPdf",
   "listSnippets",
   "saveSnippet",

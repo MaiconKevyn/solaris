@@ -17,6 +17,7 @@ O Solaris abre um caderno de exemplo. Acesse **Configurações → Importação 
 - **Aparência.** Use **⌘ ,** para escolher tema, cor de destaque, fonte, tamanho e largura de leitura. O campo de CSS permite alterar a interface inteira. Por exemplo, `.prose h2 { color: var(--accent); }`. As preferências ficam no perfil local do aplicativo.
 - **Gravação.** A edição é salva após uma breve pausa e antes de trocar de arquivo, de cofre ou fechar a janela. **⌘ S** antecipa a gravação. Se o conteúdo em disco divergir da revisão aberta, o Solaris guarda o rascunho em um arquivo irmão com “conflito” no nome.
 - **YouTube no quadro.** Cole um link de vídeo no fundo do quadro ou escolha **Inserir box → YouTube**. Dê play na própria box. O link fica salvo no arquivo do quadro e a reprodução usa internet.
+- **LaTeX.** Use **+ → Novo LaTeX (.tex)** ou importe um arquivo UTF-8. No board, adicione o box **LaTeX** para criar ou vincular um arquivo. No Canvas Livre, procure em **Mais tipos de box**. Clique em **Abrir código e PDF** para editar em uma aba. O código é salvo automaticamente e recompilado após uma pausa ou com **⌘ Enter**. Se houver erro, clique na linha indicada para corrigi-lo. Use a seta de download para exportar o PDF.
 - **PDF.** Amplie até 500% com os botões de zoom ou com **⌘ + rolagem**. Clique no percentual para voltar a 100% ou, na leitura dividida, ajustar a página à largura do painel. Traços, marcações e notas de texto são salvos automaticamente no PDF original. O arquivo marcado pode ser aberto em outros leitores, e as marcações continuam editáveis no Solaris.
 
 ## Estilizar e conectar caixas no Excalidraw
@@ -124,3 +125,9 @@ A suíte `test:review` cobre a revisão 0.3.0 em perfis temporários e usa os co
 Para uso pessoal, é possível selecionar um cofre no iCloud Drive e deixar o macOS sincronizar os arquivos. Mantenha a pasta baixada no Mac para uso offline. Uma cópia versionada independente permite restaurar uma nota após uma exclusão propagada pelo sincronizador. O Time Machine atende a esse caso com um disco externo. [iCloud Drive](https://support.apple.com/en-us/108922) · [Time Machine](https://support.apple.com/en-us/104984)
 
 Para uma futura versão com backup integrado, uma opção é enviar conteúdo cifrado para um bucket privado do Cloudflare R2, deduplicar por hash e guardar um manifesto por versão do cofre. A restauração deve poder recriar uma versão em outra pasta. Contas, envio, retenção e restauração na nuvem são propostas de evolução. [Franquia do R2](https://developers.cloudflare.com/r2/pricing/)
+
+## Compilação LaTeX no macOS
+
+O Solaris compila um arquivo por vez com Tectonic em uma pasta temporária isolada. O primeiro uso e pacotes novos podem exigir internet. O código fica no Mac. Projetos com arquivos auxiliares locais, como imagens, bibliografias ou capítulos em outros arquivos, ainda não são suportados.
+
+Para desenvolvimento, instale o Tectonic pelo Homebrew ou defina `SOLARIS_TECTONIC` com o caminho absoluto do executável nativo. Execute `npm run test:latex` para validar o fluxo em um perfil temporário. Para incluir o motor no aplicativo, use `SOLARIS_TECTONIC=/caminho/do/binario/tectonic npm run package:mac` com um binário autônomo da arquitetura do Mac. Sem essa variável, o aplicativo procura a instalação do Homebrew.

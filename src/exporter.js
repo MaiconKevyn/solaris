@@ -236,6 +236,8 @@ export async function buildExportHtml({
         const video = youtubeVideo(node.videoUrl);
         if (video)
           inner = `<p>${t("Vídeo externo")}</p><a href="${escapeHtml(video.link)}">${escapeHtml(video.link)}</a>`;
+      } else if (node.type === "latex") {
+        inner = `<p><strong>LaTeX</strong> · ${escapeHtml(node.file || t("Nenhum selecionado"))}</p>`;
       } else if (node.type === "pdf") {
         inner = `<p><strong>${t("PDF vinculado:")}</strong> ${escapeHtml(node.file || t("Nenhum selecionado"))}</p>`;
       } else if (node.type === "html") {

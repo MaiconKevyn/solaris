@@ -32,6 +32,7 @@ import {
   FileCode2,
   FilePlus2,
   FileSpreadsheet,
+  Sigma,
   FileText,
   Folder,
   FolderInput,
@@ -110,6 +111,7 @@ import "./freeCanvas.css";
 window.EXCALIDRAW_ASSET_PATH = "solaris://app/";
 const Notebook = lazy(() => import("./Notebook"));
 const Drawing = lazy(() => import("./Drawing"));
+const LatexEditor = lazy(() => import("./LatexEditor"));
 const PdfAnnotator = lazy(() => import("./PdfAnnotator"));
 const api = window.solaris;
 
@@ -151,6 +153,7 @@ const types = {
   board: "Quadro Modular",
   drawing: "Desenho Excalidraw",
   html: "Documento HTML",
+  latex: "LaTeX",
   pdf: "Documento PDF",
   word: "Documento do Word",
   attachment: "Anexo",
@@ -163,6 +166,7 @@ function inferKind(entries, name) {
   if (/\.ipynb$/i.test(name)) return "notebook";
   if (/\.excalidraw$/i.test(name)) return "drawing";
   if (/\.(sboard|canvas)$/i.test(name)) return "board";
+  if (/\.tex$/i.test(name)) return "latex";
   if (/\.html?$/i.test(name)) return "html";
   if (/\.pdf$/i.test(name)) return "pdf";
   if (/\.docx?$/i.test(name)) return "word";
@@ -372,6 +376,7 @@ function App() {
     scope = useRef(null),
     input = useRef(null),
     editorRef = useRef(null),
+    closeLatex = useRef(null),
     titleRef = useRef(null),
     noteZoomRef = useRef(null),
     proseWrapRef = useRef(null),
@@ -840,6 +845,10 @@ function App() {
       { label: t("Novo Board"), icon: LayoutGrid, onClick: () => newItem("board", folder, "grid") },
       { label: t("Novo Scroll (Páginas)"), icon: ScrollText, onClick: () => newItem("board", folder, "pages") },
     ];
+  }
+
+  function latexItem(folder) {
+    return { label: t("Novo LaTeX (.tex)"), icon: Sigma, onClick: () => newItem("latex", folder) };
   }
 
   function newItem(kind, targetFolder = defaultTargetFolder(), layout) {
@@ -1358,6 +1367,7 @@ function App() {
       ...boardChoices(folder),
       notebookChoice(folder),
       { label: t("Novo desenho (.excalidraw)"), icon: PenTool, onClick: () => newItem("drawing", folder) },
+      latexItem(folder),
       { label: t("Novo HTML (.html)"), icon: FileCode2, onClick: () => newItem("html", folder) },
       { label: t("Nova pasta"), icon: FolderPlus, onClick: () => newItem("folder", folder) },
       { type: "separator" },
@@ -1441,6 +1451,7 @@ function App() {
             icon: PenTool,
             onClick: () => newItem("drawing", entry.name),
           },
+          latexItem(entry.name),
           {
             label: t("Novo HTML (.html)"),
             icon: FileCode2,
@@ -1526,6 +1537,7 @@ function App() {
         },
         ...boardChoices(dir),
         notebookChoice(dir),
+        latexItem(dir),
         {
           label: t("Novo desenho (.excalidraw)"),
           icon: PenTool,
@@ -1672,7 +1684,10 @@ function App() {
     if (cmd === "close") {
       savePosition();
       flushViewState();
-      run(() => api.closeReady(), true);
+      run(async () => {
+        await closeLatex.current?.();
+        await api.closeReady();
+      }, true);
       return;
     }
     if (cmd === "save") {
@@ -1691,6 +1706,7 @@ function App() {
     if (cmd === "board") newItem("board");
     if (cmd === "notebook") newItem("notebook");
     if (cmd === "drawing") newItem("drawing");
+    if (cmd === "latex") newItem("latex");
     if (cmd === "html") newItem("html");
     if (cmd === "export") openExportModal();
     if (cmd === "settings") setModal("settings");
@@ -1904,6 +1920,13 @@ function App() {
         keywords: "diagrama desenho",
         icon: PenTool,
         run: () => newItem("drawing"),
+      },
+      {
+        id: "new-latex",
+        label: t("Novo LaTeX (.tex)"),
+        keywords: "latex tex pdf fórmula equação",
+        icon: Sigma,
+        run: () => newItem("latex"),
       },
       {
         id: "new-html",
@@ -2881,6 +2904,12 @@ function App() {
                   </Suspense>
                 )}
 
+                {kind === "latex" && (
+                  <Suspense fallback={<p className="hint">LaTeX…</p>}>
+                    <LatexEditor key={file.viewId} closeRef={closeLatex} vault={vault.id} name={file.name}
+                      source={body} change={edit} busy={busy} notify={notify} />
+                  </Suspense>
+                )}
                 {kind === "html" && (
                   <HtmlViewer
                     key={file.viewId}
@@ -3002,7 +3031,7 @@ function App() {
                 <Check size={14} />
                 {t(status)}
               </span>
-              {(kind==="note" || kind==="notebook" || (kind==="board" && !legacyCanvas)) &&
+              {(kind==="note" || kind==="notebook" || kind==="latex" || (kind==="board" && !legacyCanvas)) &&
                 <button className="versions" disabled={busy} onClick={showVersions}>{t("Histórico local")}</button>}
               <span>
                 {kind === "note"
