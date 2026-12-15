@@ -97,7 +97,7 @@ await withApp(async (c) => {
   for (const layout of ["Grade Bento", "Páginas"]) {
     await c.btn(layout).click();
     await p.getByRole("button", { name: layout, pressed: true }).waitFor();
-    await note.click();
+    await note.locator(".board-box-head").click({ position: { x: 9, y: 15 } });
     assert.ok(await visible(trash));
     await p.keyboard.press("Delete");
     await note.waitFor({ state: "detached" });

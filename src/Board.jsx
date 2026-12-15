@@ -137,7 +137,7 @@ function normalizeNode(raw, index) {
     else type = "markdown";
   }
   if (!BOX_META[type]) type = "markdown";
-  const customTitle = raw.customTitle === true;
+  const customTitle = raw.customTitle === true || raw.title === "";
   const fallbackTitle = raw.file ? raw.file.split("/").pop() : t(BOX_META[type].label);
   return {
     id: raw.id || "node-" + index + "-" + Math.random().toString(36).slice(2, 7),
@@ -437,6 +437,21 @@ export default function Board({
   },[inMap,setWorkspace]);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [editingId, setEditingId] = useState(null);
+  const markdownEditor = useRef(null);
+  const markdownPress = useRef(null);
+  useEffect(() => {
+    if (!editingId || !markdownEditor.current) return;
+    // Capture clicks even when the canvas or another box consumes the gesture.
+    const leaveMarkdown = (event) => {
+      const box = markdownEditor.current?.closest(".board-box");
+      if (!box || box.contains(event.target)) return;
+      const toolbar = event.target.closest(".canvas-format");
+      if (toolbar && rootRef.current?.contains(toolbar) && box.matches(".selected")) return;
+      setEditingId(null);
+    };
+    document.addEventListener("pointerdown", leaveMarkdown, true);
+    return () => document.removeEventListener("pointerdown", leaveMarkdown, true);
+  }, [editingId]);
   const [expandedExcalidrawId, setExpandedExcalidrawId] = useState(null);
   const [linkDrag, setLinkDrag] = useState(null);
   const [connectionPopup, setConnectionPopup] = useState(null);
@@ -1258,7 +1273,7 @@ export default function Board({
         const clone = {
           ...node,
           id: newId,
-          title: node.title + t(" (cópia)"),
+          title: node.title.trim() ? node.title + t(" (cópia)") : "",
           scene: node.scene ? structuredClone(node.scene) : null,
         };
         const pos = freePosition(existing, clone, width);
@@ -2673,6 +2688,8 @@ export default function Board({
         <header
           className={"board-box-head" + (isGrid ? "" : " draggable")}
           data-title-align={titleStyle.align}
+          data-untitled={!node.title.trim() || (freeCanvas && node.type === "sticky" &&
+            !node.customTitle && node.title === t("Post-it")) ? "" : undefined}
           onMouseDown={(e) => {
             if (isGrid) return;
             if (!e.shiftKey) startBoxDrag(e, node);
@@ -2800,7 +2817,8 @@ export default function Board({
               {isEditing ? (
                 <textarea
                   className="box-textarea"
-                  autoFocus={freeCanvas}
+                  ref={markdownEditor}
+                  autoFocus
                   style={{ zoom: node.markdownZoom }}
                   aria-label={t("Conteúdo Markdown do box")}
                   spellCheck={false}
@@ -2811,10 +2829,23 @@ export default function Board({
                 <div
                   className="box-md-preview"
                   style={{ "--note-zoom": node.markdownZoom }}
-                  onDoubleClick={() => setEditingId(node.id)}
+                  onPointerDown={e => {
+                    markdownPress.current = canConnect && !connectMode && !isMultiSelected
+                      ? { x: e.clientX, y: e.clientY } : null;
+                  }}
+                  onClick={e => {
+                    const press = markdownPress.current;
+                    if (!press || Math.hypot(e.clientX - press.x, e.clientY - press.y) > 4) return;
+                    if (e.shiftKey ||
+                        e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented ||
+                        e.target.closest("a, button, input, select, textarea, video, audio, [role=button]")) return;
+                    const selection = window.getSelection();
+                    if (!selection?.isCollapsed && e.currentTarget.contains(selection?.anchorNode)) return;
+                    setEditingId(node.id);
+                  }}
                 >
                   <Preview
-                    text={node.text || t("*Clique no lápis para editar este box.*")}
+                    text={node.text || t("*Clique aqui para editar.*")}
                     file={file}
                     vault={vault}
                     entries={entries}

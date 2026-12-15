@@ -3458,3 +3458,32 @@ main { container: document / inline-size; }
   .toolbar .type { flex-basis:100%; }
   .pdf-annotator .doc-subbar-group { flex-wrap:wrap; }
 }
+
+/* Keep a grab strip on untitled boxes. Actions float over the body on hover
+   so moving the pointer never shifts the content under it. */
+.board-box .board-box-head[data-untitled]:not(:has(.box-title-input:focus)) {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 16px;
+  min-height: 0;
+  grid-template-rows: 16px;
+  padding-block: 0;
+  border: 0;
+  background: transparent;
+  .box-title-input { height: 16px; padding-block: 0; opacity: 0; }
+  .canvas-pdf-icon { display: none; }
+  .box-head-actions, > .box-delete {
+    position: absolute;
+    top: 0;
+    transform: none;
+    background: var(--card);
+    border-radius: 6px;
+  }
+  .box-head-actions { right: 5px; }
+  &:not(:hover, :focus-within, :has(:popover-open)) .box-head-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+.free-canvas .board-box .board-box-head[data-untitled] .box-head-actions { right: 35px; }
+.box-md-preview { cursor: text; }
