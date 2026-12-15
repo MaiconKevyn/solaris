@@ -1,6 +1,6 @@
 import { toggleTask } from "./noteNavigation";
 import { createPortal } from "react-dom";
-import { CanvasTools, CanvasFormat, MarkdownSize } from "./CanvasTools";
+import { CanvasTools, CanvasFormat, BoxTextSize } from "./CanvasTools";
 import { newEdge, normalizeEdge } from "./connections.mjs";
 import { ConnectionLayer, ConnectionPorts, ConnectionPopup } from "./BoardConnections";
 import { CanvasNavigation, CanvasMap, AreaFrames, canvasAreas, bounds } from "./CanvasNavigation";
@@ -160,7 +160,10 @@ function normalizeNode(raw, index) {
     width: Number.isFinite(raw.width) ? raw.width : type === "excalidraw" ? 420 : 320,
     height: Number.isFinite(raw.height) ? raw.height : type === "excalidraw" ? 300 : 240,
     text: typeof raw.text === "string" ? raw.text : "",
-    ...(type === "code" && { language: typeof raw.language === "string" ? raw.language : "" }),
+    ...(type === "code" && {
+      language: typeof raw.language === "string" ? raw.language : "",
+      codeZoom: Number.isFinite(raw.codeZoom) ? clampDocumentZoom(raw.codeZoom) : null,
+    }),
     ...(type === "youtube" && { videoUrl: youtubeVideo(raw.videoUrl)?.link || "" }),
     file: typeof raw.file === "string" ? raw.file : "",
     scene: raw.scene || null,
@@ -335,6 +338,39 @@ export function parseBoard(rawContent) {
   } catch {
     return null;
   }
+}
+
+function BoardCode({ node, update, editing, previewEvents, editorRef }) {
+  const container = useRef(null);
+  const [autoZoom, setAutoZoom] = useState(1);
+  useLayoutEffect(() => {
+    if (node.codeZoom != null) return;
+    // Measure the box, not its contents. A longer snippet should scroll at the same size.
+    const observer = new ResizeObserver(([{ contentRect: { width, height } }]) => {
+      const ratio = Math.min(width / 418, height / 232);
+      setAutoZoom(clampDocumentZoom(Math.round(ratio * 20) / 20, 0.8, 1.5));
+    });
+    observer.observe(container.current);
+    return () => observer.disconnect();
+  }, [node.codeZoom]);
+
+  return (
+    <div ref={container} className="board-code prose compact"
+      style={{ "--code-scale": node.codeZoom ?? autoZoom }} {...(editing ? {} : previewEvents)}>
+      <CodeBox code={node.text} language={node.language}
+        sizeControl={<BoxTextSize zoom={node.codeZoom} autoZoom={autoZoom}
+          change={codeZoom => update(node.id, { codeZoom }, true)} />}
+        onLanguage={editing ? language => update(node.id, { language }, true) : undefined}>
+        {editing ? (
+          <textarea ref={editorRef} className="box-textarea" autoFocus wrap="off"
+            aria-label={t("Conteúdo do bloco de código")} spellCheck={false}
+            autoCapitalize="off" autoCorrect="off"
+            placeholder={t("Cole o código, comando ou texto pronto para copiar…")}
+            value={node.text} onChange={e => update(node.id, { text: e.target.value })} />
+        ) : null}
+      </CodeBox>
+    </div>
+  );
 }
 
 function LinkedHtmlBox({ vault, file, inlineHtml, allowScripts }) {
@@ -1777,7 +1813,7 @@ export default function Board({
   const selectedNote = freeCanvas && selectedIds.size === 1 && !connectMode && !linkDrag &&
     pointerTool === "select" && board.nodes.find(n => selectedIds.has(n.id) && n.type === "markdown");
   const textSizeControl = node => (
-    <MarkdownSize zoom={node.markdownZoom}
+    <BoxTextSize zoom={node.markdownZoom}
       change={value => updateNode(node.id, { markdownZoom: clampDocumentZoom(value) }, true)} />
   );
   const canConnect = pointerTool === "select" && !spaceDown;
@@ -2851,18 +2887,8 @@ export default function Board({
           )}
 
           {node.type === "code" && (
-            <div className="board-code prose compact" {...(isEditing ? {} : previewEvents)}>
-              <CodeBox code={node.text} language={node.language}
-                onLanguage={isEditing ? language => updateNode(node.id, { language }, true) : undefined}>
-                {isEditing ? (
-                  <textarea ref={textEditor} className="box-textarea" autoFocus wrap="off"
-                    aria-label={t("Conteúdo do bloco de código")} spellCheck={false}
-                    autoCapitalize="off" autoCorrect="off"
-                    placeholder={t("Cole o código, comando ou texto pronto para copiar…")}
-                    value={node.text} onChange={e => updateNode(node.id, { text: e.target.value })} />
-                ) : null}
-              </CodeBox>
-            </div>
+            <BoardCode node={node} update={updateNode} editing={isEditing}
+              previewEvents={previewEvents} editorRef={textEditor} />
           )}
           {node.type === "markdown" && (
             <>

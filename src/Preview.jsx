@@ -407,11 +407,11 @@ export function CodeLanguageOptions() {
   );
 }
 
-export function CodeContent({ code, language }) {
+export const CodeContent = memo(function CodeContent({ code, language }) {
   return <pre className="code-box-pre"><code>{highlightCode(code, language)}</code></pre>;
-}
+});
 
-export const CodeBox = memo(function CodeBox({ code, language, onLanguage, children }) {
+export const CodeBox = memo(function CodeBox({ code, language, onLanguage, sizeControl, children }) {
   useLanguage();
   const [copied, setCopied] = useState(false);
   const timerRef = useRef(null);
@@ -447,6 +447,7 @@ export const CodeBox = memo(function CodeBox({ code, language, onLanguage, child
             </select>
           ) : label}
         </span>
+        {sizeControl}
         <button
           type="button"
           className={"code-copy-btn" + (copied ? " copied" : "")}

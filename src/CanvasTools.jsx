@@ -66,22 +66,24 @@ const formats = [
 
 const textSizes = Array.from({ length: 29 }, (_, i) => 60 + i * 5);
 
-export function MarkdownSize({ zoom, change }) {
-  const percent = Math.round(zoom * 100);
-  const label = t("Tamanho do texto do box Markdown");
+export function BoxTextSize({ zoom, change, autoZoom }) {
+  const code = autoZoom != null;
+  const percent = Math.round((zoom ?? autoZoom) * 100);
+  const label = code ? t("Tamanho do código") : t("Tamanho do texto do box Markdown");
   return (
-    <div className="markdown-size" role="group" aria-label={label}
+    <div className={code ? "code-size" : "markdown-size"} role="group" aria-label={label}
       onMouseDown={e => e.stopPropagation()}>
-      <button type="button" disabled={percent <= 60} title={t("Diminuir texto do box Markdown")}
+      <button type="button" disabled={percent <= 60} title={code ? t("Diminuir fonte do código") : t("Diminuir texto do box Markdown")}
         onMouseDown={e => e.preventDefault()} onClick={() => change((percent - 5) / 100)}>
         <AArrowDown size={17} />
       </button>
-      <select aria-label={label} title={label} value={percent}
-        onChange={e => change(Number(e.target.value) / 100)}>
+      <select aria-label={label} title={label} value={zoom == null ? "auto" : percent}
+        onChange={e => change(e.target.value === "auto" ? null : Number(e.target.value) / 100)}>
+        {code && <option value="auto">Auto</option>}
         {!textSizes.includes(percent) && <option value={percent}>{percent}%</option>}
         {textSizes.map(size => <option key={size} value={size}>{size}%</option>)}
       </select>
-      <button type="button" disabled={percent >= 200} title={t("Aumentar texto do box Markdown")}
+      <button type="button" disabled={percent >= 200} title={code ? t("Aumentar fonte do código") : t("Aumentar texto do box Markdown")}
         onMouseDown={e => e.preventDefault()} onClick={() => change((percent + 5) / 100)}>
         <AArrowUp size={17} />
       </button>

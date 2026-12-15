@@ -42,6 +42,7 @@ Abra um desenho ou use o lápis de uma cena incorporada no quadro. Ao selecionar
 - Clique na linha ou no texto da conexão para editar o rótulo, o traçado, as setas, a cor e a espessura ou para excluir a conexão.
 - A barra à esquerda do **Canvas Livre** permite selecionar, mover a tela, conectar boxes, anotar e apagar traços. Para ampliar o espaço, recolha a barra de arquivos. A seta ao lado do título abre as opções de visualização e as abas.
 - Escolha **Código** na barra inferior e cole o trecho diretamente, sem cercá-lo com crases. Você pode selecionar a linguagem no cabeçalho. Clique fora para ver a sintaxe destacada, em **Copiar** para copiar o código ou no texto para voltar à edição.
+- No cabeçalho da caixa de código, **Auto** ajusta a fonte entre 80% e 150% conforme as dimensões da caixa. Para fixar a fonte, escolha de 60% a 200% ou use **A↓** e **A↑**. O código mantém as quebras de linha originais e ganha rolagem horizontal e vertical quando necessário.
 - Clique no texto da nota para editar o Markdown. Clique fora do box ou pressione Esc para voltar à leitura formatada. Links e caixas de tarefa funcionam na prévia.
 - Para ajustar só o texto de uma caixa Markdown, use **A↓** e **A↑** ou escolha de **60% a 200%** na barra de formatação. Escolha **100%** para voltar ao padrão. Arraste as bordas no Canvas Livre ou em Páginas para mudar o tamanho da caixa mantendo o percentual.
 - Apague o título para reduzir o cabeçalho. Passe o mouse pela faixa superior e escolha **Formatar título do box** para adicionar um novo título.

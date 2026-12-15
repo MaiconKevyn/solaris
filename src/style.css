@@ -3454,9 +3454,9 @@ main { container: document / inline-size; }
 .free-canvas .board-box .board-box-head[data-untitled] .box-head-actions { right: 35px; }
 .box-md-preview { cursor: text; }
 .board-box[data-type="markdown"] .box-mini-bar { padding: 1px 6px; }
-.markdown-size { display: flex; align-items: center; flex: none; }
-.markdown-size button { display: grid; place-items: center; width: 28px; height: 26px; padding: 0; }
-.markdown-size select {
+:is(.markdown-size, .code-size) { display: flex; align-items: center; flex: none; }
+:is(.markdown-size, .code-size) button { display: grid; place-items: center; width: 28px; height: 26px; padding: 0; }
+:is(.markdown-size, .code-size) select {
   flex: none;
   width: 64px;
   padding: 3px 2px;
@@ -3491,10 +3491,10 @@ main { container: document / inline-size; }
   min-height: 0;
   margin: 0;
 }
-.board-code.prose { font-size: 15px; padding: 0 10px 10px; }
+.board-code.prose { container: code-card / inline-size; font-size: 15px; padding: 0 10px 10px; }
 .board-code .code-box-head { flex: none; gap: 6px; }
-.board-code .code-box-lang { min-width: 0; }
-.board-code select {
+.board-code .code-box-lang { min-width: 0; overflow: hidden; white-space: nowrap; }
+.board-code .code-box-lang select {
   min-width: 0;
   max-width: 200px;
   font: inherit;
@@ -3502,12 +3502,24 @@ main { container: document / inline-size; }
   border: none;
   background: transparent;
 }
-.board-code .box-textarea, .board-code .code-box-pre {
+.board-code .box-textarea, .board-code.prose .code-box-pre {
   flex: 1;
   min-height: 0;
   padding: 14px 16px;
-  font-size: .84em;
+  font-size: calc(.84em * var(--code-scale));
+  overflow: auto;
+  white-space: pre;
   line-height: 1.55;
   tab-size: 4;
   cursor: text;
+}
+
+.board-code .code-size { margin-left: auto; }
+.board-code .code-copy-btn { flex: none; }
+@container code-card (width < 340px) {
+  .board-code .code-copy-btn span, .board-code .code-box-lang svg { display: none; }
+  .board-code .code-box-head { padding-inline: 6px; }
+}
+@container code-card (width < 260px) {
+  .board-code .code-size button { display: none; }
 }
