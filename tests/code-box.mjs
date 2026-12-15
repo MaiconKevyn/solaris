@@ -83,10 +83,16 @@ await withApp(async c => {
   const box = p.locator(".board-box");
   const pre = box.locator("pre");
   const size = box.locator(".code-size select");
-  const font = () => pre.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
-  const scroll = el => el.evaluate(node => {
-    node.scrollTo(100, 100);
-    return [node.scrollLeft, node.scrollTop];
+  const font = () => pre.evaluate(el => {
+    const surface = el.closest(".box-text-surface");
+    return parseFloat(getComputedStyle(el).fontSize) * new DOMMatrix(getComputedStyle(surface).transform).a;
+  });
+  const assertFits = el => eventually(async () => {
+    assert.ok(await el.evaluate(node => {
+      node.scrollTo(100, 100);
+      return !node.scrollLeft && !node.scrollTop && node.scrollHeight <= node.clientHeight &&
+        node.scrollWidth <= node.clientWidth;
+    }));
   });
   const resize = async (w, h) => {
     const rect = await box.boundingBox();
@@ -97,20 +103,34 @@ await withApp(async c => {
     await eventually(async () => assert.equal((await box.boundingBox()).width, w));
   };
   await pre.waitFor();
+  await assertFits(pre);
   const initial = await font();
   assert.equal(await size.inputValue(), "auto");
   await resize(220, 150);
+  await assertFits(pre);
   await eventually(async () => assert.ok(await font() < initial));
-  assert.deepEqual(await scroll(pre), [100, 100]);
   await size.selectOption("150");
-  const fixed = await font();
+  await assertFits(pre);
+  const small = await font();
   await resize(600, 340);
-  assert.equal(await font(), fixed);
+  await assertFits(pre);
+  await eventually(async () => assert.ok(await font() > small));
+  assert.equal(await size.inputValue(), "150");
   await size.selectOption("auto");
+  await assertFits(pre);
   await eventually(async () => assert.ok(await font() > initial));
   await pre.click();
   const field = box.locator("textarea");
   assert.equal(await field.inputValue(), text);
-  assert.deepEqual(await scroll(field), [100, 100]);
-  console.log("OK · ajuste automático, tamanho fixo e rolagem nos dois eixos");
+  await assertFits(field);
+  await field.fill("x = 42");
+  await eventually(async () => assert.equal(await field.evaluate(el =>
+    getComputedStyle(el.closest(".box-text-surface")).getPropertyValue("--text-fit").trim()), "1"));
+  const longLine = "    const data = '" + "x".repeat(1500) + "';";
+  await field.fill(longLine);
+  await assertFits(field);
+  await field.press("Escape");
+  assert.equal(await pre.textContent(), longLine);
+  await assertFits(pre);
+  console.log("OK · ajuste nos dois eixos, tamanho preferido, edição e linhas longas sem rolagem");
 });

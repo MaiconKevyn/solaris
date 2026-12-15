@@ -78,3 +78,64 @@ for (const layout of ["canvas", "grid", "pages"]) {
     console.log("OK", layout, "edição, leitura, título compacto e restauração");
   });
 }
+
+await withApp(async c => {
+  const file = "Leitura.sboard";
+  const text = [
+    "# Resumo",
+    ...Array.from({ length: 14 }, (_, i) => "- [ ] Tarefa " + (i + 1) + " com uma descrição detalhada"),
+    "", "| Atividade | Estado |", "| --- | --- |", "| Avaliação | Pendente |",
+    "", "~~~js", "const valor = '" + "a".repeat(120) + "';", "~~~", "", "Última linha.",
+  ].join("\n");
+  await c.write(file, JSON.stringify({ layout: "canvas", edges: [], nodes: [
+    { type: "markdown", id: "a", title: "Estudo", x: 90, y: 120, width: 345, height: 235,
+      text, markdownZoom: 1.5 },
+  ] }));
+  const p = await c.launch();
+  await c.size(1400, 850);
+  const box = p.locator(".board-box");
+  const editor = box.locator(".box-textarea");
+  const preview = box.locator(".box-md-preview");
+  const assertFits = async locator => eventually(async () => {
+    assert.ok(await locator.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      const frame = el.closest(".box-text-frame").getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && rect.right <= frame.right + 1 && rect.bottom <= frame.bottom + 1 &&
+        [el, ...el.querySelectorAll("pre, .code-box")].every(node =>
+          node.scrollHeight <= node.clientHeight && node.scrollWidth <= node.clientWidth);
+    }));
+  });
+  const scale = () => box.locator(".box-text-surface").evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a);
+  await assertFits(preview);
+  assert.match(await preview.innerText(), /Última linha/);
+  const initial = await scale();
+  assert.ok(initial > 0 && initial < 1);
+  await c.shot("markdown-longo");
+  await preview.locator("h1").click();
+  assert.equal(await editor.inputValue(), text);
+  await assertFits(editor);
+  await editor.fill("Nota curta");
+  await eventually(async () => assert.equal(await scale(), 1));
+  await editor.fill(text);
+  await assertFits(editor);
+  await editor.press("Escape");
+  await assertFits(preview);
+  await eventually(async () => assert.equal(await scale(), initial));
+  const r = await box.boundingBox();
+  await p.mouse.move(r.x + r.width - 6, r.y + r.height - 6);
+  await p.mouse.down();
+  await p.mouse.move(r.x + 130, r.y + 64, { steps: 8 });
+  await p.mouse.up();
+  await eventually(async () => assert.equal((await box.boundingBox()).width, 136));
+  await assertFits(preview);
+  await eventually(async () => {
+    const [saved] = JSON.parse(await c.read(file)).nodes;
+    assert.equal(saved.width, 136);
+    assert.equal(saved.markdownZoom, 1.5);
+    assert.equal(saved.text, text);
+  });
+  await c.close();
+  const reopened = await c.launch();
+  await assertFits(reopened.locator(".box-md-preview"));
+  console.log("OK · Markdown longo, lista, tabela e código sem rolagem em leitura, edição e reabertura");
+});

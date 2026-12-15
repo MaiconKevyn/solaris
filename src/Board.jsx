@@ -89,7 +89,7 @@ import {
   isHtmlVaultEntry,
 } from "./boardPaste.mjs";
 import BoxTitleSettings, { normalizeTitleStyle, titleFontFamily } from "./BoxTitleSettings";
-import Preview, { CodeBox, Diagram, LocalImage } from "./Preview";
+import Preview, { CodeBox, CodeContent, Diagram, LocalImage } from "./Preview";
 import DrawingViewport, { drawingView } from "./DrawingViewport";
 import { emptyExcalidrawScene } from "./ExcalidrawPreview";
 import LaserOverlay from "./LaserOverlay";
@@ -350,22 +350,67 @@ export function parseBoard(rawContent) {
   }
 }
 
-// Use the editor's actual line breaks and reserve room for quotes and PDF links.
-function fitStickyText(paper, field, scale) {
-  const fits = value => {
-    paper.style.setProperty("--paper-scale", value);
-    return field.scrollHeight <= field.clientHeight && field.scrollWidth <= field.clientWidth &&
-      paper.scrollHeight <= paper.clientHeight && paper.scrollWidth <= paper.clientWidth;
-  };
-  // Restart at the requested size so growing after a shrink is reversible.
-  if (fits(scale)) return;
-  let low = 0, high = scale;
+// Start at the preferred size on every pass so growing after a shrink is reversible.
+function fitText(maximum, apply, fits) {
+  apply(maximum);
+  if (fits()) return;
+  let high = maximum, low = high / 2;
+  // Find a fitting interval even for very long lines or many paragraphs.
+  while (low > maximum / 65536) {
+    apply(low);
+    if (fits()) break;
+    high = low;
+    low /= 2;
+  }
   for (let i = 0; i < 8; i++) {
     const mid = (low + high) / 2;
-    if (fits(mid)) low = mid;
+    apply(mid);
+    if (fits()) low = mid;
     else high = mid;
   }
-  paper.style.setProperty("--paper-scale", low || high);
+  apply(low);
+}
+
+function fitsFrame(el) {
+  return el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth;
+}
+
+// Only the text surface scales. The toolbar, editor selection and saved zoom stay intact.
+function FittedBoxText({ text, zoom, editing, children }) {
+  const frame = useRef(null);
+  useLayoutEffect(() => {
+    const viewport = frame.current;
+    const surface = viewport.firstElementChild;
+    const content = surface.firstElementChild;
+    const fit = () => {
+      if (!viewport.clientWidth || !viewport.clientHeight) return;
+      const nested = [...content.querySelectorAll("pre, .diagram, .code-box")];
+      fitText(1, value => surface.style.setProperty("--text-fit", value),
+        () => fitsFrame(content) && nested.every(fitsFrame));
+      // Typing at the end can scroll a textarea before layout has caught up.
+      content.scrollTop = content.scrollLeft = 0;
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(viewport);
+    // Markdown images and diagrams can arrive after the initial render.
+    const changes = new MutationObserver(fit);
+    if (content.matches(".box-md-preview")) {
+      changes.observe(content, { childList: true, subtree: true, characterData: true });
+    }
+    content.addEventListener("load", fit, true);
+    document.fonts.addEventListener("loadingdone", fit);
+    return () => {
+      observer.disconnect();
+      changes.disconnect();
+      content.removeEventListener("load", fit, true);
+      document.fonts.removeEventListener("loadingdone", fit);
+    };
+  }, [text, zoom, editing]);
+  return (
+    <div className="box-text-frame" ref={frame}>
+      <div className="box-text-surface">{children}</div>
+    </div>
+  );
 }
 
 function StickyPaper({ node, scale, onSource, update }) {
@@ -380,7 +425,9 @@ function StickyPaper({ node, scale, onSource, update }) {
     }
     // Measure after the board has laid out its header, including on first open.
     // Observe the frame, not the padding or text we're about to change.
-    const observer = new ResizeObserver(() => fitStickyText(el, text, scale));
+    const observer = new ResizeObserver(() => fitText(scale,
+      value => el.style.setProperty("--paper-scale", value),
+      () => fitsFrame(text) && fitsFrame(el)));
     observer.observe(el.parentElement);
     return () => observer.disconnect();
   }, [scale, node.text, node.quote, node.file, node.sourcePage]);
@@ -404,7 +451,7 @@ function BoardCode({ node, update, editing, previewEvents, editorRef, isGrid }) 
   const [autoZoom, setAutoZoom] = useState(1);
   useLayoutEffect(() => {
     if (node.codeZoom != null) return;
-    // Measure the box, not its contents. A longer snippet should scroll at the same size.
+    // Auto sets the preferred size. FittedBoxText also accounts for the actual lines.
     const observer = new ResizeObserver(([{ contentRect: { width, height } }]) => {
       const ratio = Math.min(width / 418, height / 232);
       setAutoZoom(isGrid ? clampDocumentZoom(Math.round(ratio * 20) / 20, 0.8, 1.5) : ratio);
@@ -420,13 +467,15 @@ function BoardCode({ node, update, editing, previewEvents, editorRef, isGrid }) 
         sizeControl={<BoxTextSize zoom={node.codeZoom} autoZoom={clampDocumentZoom(autoZoom)}
           change={codeZoom => update(node.id, { codeZoom }, true)} />}
         onLanguage={editing ? language => update(node.id, { language }, true) : undefined}>
-        {editing ? (
-          <textarea ref={editorRef} className="box-textarea" autoFocus wrap="off"
-            aria-label={t("Conteúdo do bloco de código")} spellCheck={false}
-            autoCapitalize="off" autoCorrect="off"
-            placeholder={t("Cole o código, comando ou texto pronto para copiar…")}
-            value={node.text} onChange={e => update(node.id, { text: e.target.value })} />
-        ) : null}
+        <FittedBoxText text={node.text} editing={editing} zoom={node.codeZoom ?? autoZoom}>
+          {editing ? (
+            <textarea ref={editorRef} className="box-textarea" autoFocus wrap="off"
+              aria-label={t("Conteúdo do bloco de código")} spellCheck={false}
+              autoCapitalize="off" autoCorrect="off"
+              placeholder={t("Cole o código, comando ou texto pronto para copiar…")}
+              value={node.text} onChange={e => update(node.id, { text: e.target.value })} />
+          ) : <CodeContent code={node.text} language={node.language.toLowerCase()} />}
+        </FittedBoxText>
       </CodeBox>
     </div>
   );
@@ -2996,40 +3045,42 @@ export default function Board({
           {node.type === "markdown" && (
             <>
               {!freeCanvas && <div className="box-mini-bar">{textSizeControl(node)}</div>}
-              {isEditing ? (
-                <textarea
-                  className="box-textarea"
-                  ref={textEditor}
-                  autoFocus
-                  style={{ zoom: node.markdownZoom }}
-                  aria-label={t("Conteúdo Markdown do box")}
-                  spellCheck={false}
-                  value={node.text}
-                  onChange={(e) => updateNode(node.id, { text: e.target.value })}
-                />
-              ) : (
-                <div
-                  className="box-md-preview"
-                  style={{ "--note-zoom": node.markdownZoom }}
-                  {...previewEvents}
-                >
-                  <Preview
-                    text={node.text || t("*Clique aqui para editar.*")}
-                    file={file}
-                    vault={vault}
-                    entries={entries}
-                    dark={boxDark}
-                    navigate={navigate}
-                    notify={notify}
-                    onMissing={onMissing}
-                    onTask={freeCanvas ? (line, source) => {
-                      setSelectedIds(new Set([node.id]));
-                      updateNode(node.id, {text: toggleTask(source,line)}, true);
-                    } : undefined}
-                    compact
+              <FittedBoxText text={node.text} editing={isEditing} zoom={node.markdownZoom}>
+                {isEditing ? (
+                  <textarea
+                    className="box-textarea"
+                    ref={textEditor}
+                    autoFocus
+                    style={{ zoom: node.markdownZoom }}
+                    aria-label={t("Conteúdo Markdown do box")}
+                    spellCheck={false}
+                    value={node.text}
+                    onChange={(e) => updateNode(node.id, { text: e.target.value })}
                   />
-                </div>
-              )}
+                ) : (
+                  <div
+                    className="box-md-preview"
+                    style={{ "--note-zoom": node.markdownZoom }}
+                    {...previewEvents}
+                  >
+                    <Preview
+                      text={node.text || t("*Clique aqui para editar.*")}
+                      file={file}
+                      vault={vault}
+                      entries={entries}
+                      dark={boxDark}
+                      navigate={navigate}
+                      notify={notify}
+                      onMissing={onMissing}
+                      onTask={freeCanvas ? (line, source) => {
+                        setSelectedIds(new Set([node.id]));
+                        updateNode(node.id, {text: toggleTask(source,line)}, true);
+                      } : undefined}
+                      compact
+                    />
+                  </div>
+                )}
+              </FittedBoxText>
             </>
           )}
 
