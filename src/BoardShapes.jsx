@@ -141,7 +141,7 @@ const shapeColors = [
   "#991b1b", "#9a3412", "#854d0e", "#166534", "#16365f", "#581c87",
 ];
 
-function ShapeColor({ label, title, value, change, allowTransparent = false }) {
+export function ShapeColor({ label, title, value, change, allowTransparent = false }) {
   const id = useId();
   const popover = useRef(null);
   const transparent = value === "transparent";

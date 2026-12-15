@@ -1,3 +1,4 @@
+import { BoardText, TextToolbar, boardTextStyle, textBounds } from "./BoardText";
 import { fitText } from "./boardTextFit";
 import { ShapeFace, ShapeLayer, ShapeMenu, ShapeToolbar, isShapeTool, shapeDefaults, shapeStyle } from "./BoardShapes";
 import { toggleTask } from "./noteNavigation";
@@ -6,7 +7,7 @@ import { CanvasTools, CanvasFormat, BoxTextSize } from "./CanvasTools";
 import { newEdge, normalizeEdge } from "./connections.mjs";
 import { ConnectionLayer, ConnectionPorts, ConnectionPopup } from "./BoardConnections";
 import { CanvasNavigation, CanvasMap, AreaFrames, canvasAreas, bounds } from "./CanvasNavigation";
-import { Shapes, StickyNote, PanelLeft, Map as MapIcon } from "lucide-react";
+import { Type as TextIcon, Shapes, StickyNote, PanelLeft, Map as MapIcon } from "lucide-react";
 import YouTubeBox from "./YouTubeBox";
 import { youtubeVideo } from "../desktop/youtube.mjs";
 import AnnotationToolbar, { useAnnotationTools } from "./AnnotationToolbar";
@@ -127,6 +128,7 @@ const BOX_META = {
   html: { label: "HTML", color: "#059669", Icon: FileCode2 },
   youtube: { label: "YouTube", color: "#dc2626", Icon: Video },
   mermaid: { label: "Mermaid", color: "#d97706", Icon: GitFork },
+  freeText: { label: "Texto", color: "#3169b0", Icon: TextIcon },
   shape: { label: "Forma", color: "#3169b0", Icon: Shapes },
   sticky: { label: "Post-it", color: "#cf992a", Icon: StickyNote },
 };
@@ -157,6 +159,7 @@ function normalizeNode(raw, index) {
     }),
     titleStyle: normalizeTitleStyle(raw.titleStyle),
     ...(type === "shape" && shapeStyle(raw)),
+    ...(type === "freeText" && boardTextStyle(raw)),
     ...(Array.isArray(raw.annotations) && { annotations: raw.annotations.filter(validAnnotation) }),
     customTitle,
     title: typeof raw.title === "string" && (raw.title || customTitle) ? raw.title : fallbackTitle,
@@ -937,6 +940,9 @@ export default function Board({
         setConnectMode(false);
         setConnectFrom(null);
         setPointerTool("select");
+      } else if (e.key.toLowerCase() === "t" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
+        e.preventDefault();
+        rootRef.current?.querySelector(".text-trigger")?.click();
       } else if (e.key.toLowerCase() === "v" && !e.metaKey && !e.ctrlKey) {
         chooseTool("select");
       } else if (e.key.toLowerCase() === "h" && !e.metaKey && !e.ctrlKey) {
@@ -1243,9 +1249,11 @@ export default function Board({
   const htmlEntries = entries.filter((e) => e.kind === "html");
 
   const addNode = (type, atPoint = null, spec = {}, origin = null) => {
-    if (freeCanvas || type === "shape") chooseTool("select");
+    if (freeCanvas || type === "shape" || type === "freeText") chooseTool("select");
     const count = board.nodes.length;
     const defaults = {
+      freeText: { title: "", width: 68, height: 29, titleStyle: { size: 20, align: "left" },
+        ink: (isDarkHex(board.background?.color) ?? dark) ? "#f5f5f5" : "#222222" },
       shape: shapeDefaults("square"),
       sticky: { title: t("Post-it"), width: 265, height: 205, backgroundColor: "#fff0aa" },
       excalidraw: {
@@ -1317,7 +1325,13 @@ export default function Board({
     commit((prev) => {
       let placed;
       const baseNode = prev.layout === "pages" ? clampNodeToPageWidth(node, PAGE_WIDTH) : node;
-      if (atPoint) {
+      if (atPoint && type === "freeText") {
+        const x = Math.round(atPoint.x);
+        placed = { ...baseNode,
+          x: prev.layout === "pages" ? Math.max(PAGE_PAD, Math.min(width - PAGE_PAD - baseNode.width, x)) : Math.max(0, x),
+          y: Math.max(0, Math.round(atPoint.y - baseNode.height / 2)),
+        };
+      } else if (atPoint) {
         const rawX = Math.max(type === "shape" ? 0 : 12, Math.round(atPoint.x - baseNode.width / 2));
         const clampedX =
           prev.layout === "pages"
@@ -1353,7 +1367,7 @@ export default function Board({
       setConnectMode(false);
       requestAnimationFrame(()=>viewportRef.current?.querySelector(".selected .sticky-text")?.focus());
     }
-    if (["shape", "markdown", "code", "mermaid", "youtube"].includes(type)) setEditingId(id);
+    if (["freeText", "shape", "markdown", "code", "mermaid", "youtube"].includes(type)) setEditingId(id);
   };
 
   useEffect(() => {
@@ -1368,7 +1382,13 @@ export default function Board({
     }), recordUndo);
   };
 
-  const removeNodes = (idsSet) => {
+  const updateText = (node, patch, recordUndo = false) => {
+    const limit = board.layout === "pages" ? PAGE_WIDTH - PAGE_PAD - node.x : 1200;
+    const bounds = textBounds({ ...node, ...patch }, limit);
+    updateNode(node.id, { ...patch, ...bounds }, recordUndo);
+  };
+
+  const removeNodes = (idsSet, recordUndo = true) => {
     if (!idsSet.size) return;
     commit((prev) => ({
       ...prev,
@@ -1376,7 +1396,7 @@ export default function Board({
       edges: prev.edges.filter(
         (e) => !idsSet.has(e.fromNode) && !idsSet.has(e.toNode),
       ),
-    }));
+    }), recordUndo);
     setSelectedIds((prev) => new Set([...prev].filter((id) => !idsSet.has(id))));
     if (idsSet.has(connectFrom)) setConnectFrom(null);
     if (idsSet.has(editingId)) setEditingId(null);
@@ -1401,7 +1421,7 @@ export default function Board({
         const clone = {
           ...node,
           id: newId,
-          title: node.type === "shape" ? node.title : node.title.trim() ? node.title + t(" (cópia)") : "",
+          title: ["shape", "freeText"].includes(node.type) ? node.title : node.title.trim() ? node.title + t(" (cópia)") : "",
           scene: node.scene ? structuredClone(node.scene) : null,
         };
         const pos = freePosition(existing, clone, width);
@@ -1709,7 +1729,7 @@ export default function Board({
 
   const switchLayout = (nextLayout) => {
     canvasOptions?.closest("[popover]")?.hidePopover();
-    if (isShapeTool(pointerTool)) chooseTool("select");
+    if (isShapeTool(pointerTool) || pointerTool === "freeText") chooseTool("select");
     if (nextLayout === board.layout) {
       if (inMap) showNav(false);
       return;
@@ -2272,6 +2292,11 @@ export default function Board({
           commit(prev=>({...prev,nodes:prev.nodes.map(n=>ids.has(n.id)?{...n,area}:n)}));
         }}/>}
       <div className="board-body">
+        {selectedNode?.type === "freeText" && selectedNode.title.trim() && <TextToolbar node={selectedNode} viewport={viewportRef} zoom={zoom}
+          update={patch => updateText(selectedNode, patch, true)}
+          edit={() => setEditingId(selectedNode.id)}
+          duplicate={() => duplicateNodes(selectedIds)}
+          remove={() => removeNode(selectedNode.id)} />}
         {selectedShape && <ShapeToolbar node={selectedShape} viewport={viewportRef} zoom={zoom}
           update={patch => updateNode(selectedShape.id, patch, true)}
           edit={() => setEditingId(selectedShape.id)}
@@ -2481,7 +2506,7 @@ export default function Board({
                   ))}
                 {edgeLayer}
                 {worldLayer}
-                {board.nodes.length === 0 && !isShapeTool(pointerTool) && !annotating && !boardInk.length && (
+                {board.nodes.length === 0 && pointerTool !== "freeText" && !isShapeTool(pointerTool) && !annotating && !boardInk.length && (
                   <div className={"board-empty board-empty-floating" + (isPages ? " in-pages" : "")}>
                     <h2>{isPages ? t("Quadro paginado") : t("Quadro infinito")}</h2>
                     <p>
@@ -2520,6 +2545,12 @@ export default function Board({
                   </div>
                 )}
                 {board.nodes.map((node) => renderBox(node, false))}
+                {pointerTool === "freeText" && !spaceDown && (
+                  <div className="shape-layer board-text-layer" onClick={e => {
+                    e.stopPropagation();
+                    addNode("freeText", clientToWorld(e.clientX, e.clientY));
+                  }} onMouseDown={e => { if (e.button === 0) e.stopPropagation(); }} />
+                )}
                 {isShapeTool(pointerTool) && !spaceDown && (
                   <ShapeLayer key={pointerTool} kind={pointerTool} toWorld={clientToWorld}
                     insert={(point, spec) => addNode("shape", point, spec)} />
@@ -2693,7 +2724,7 @@ export default function Board({
             onClick={()=>{setConnectMode(false);setEditingId(null);setPointerTool(annotating?"select":"annotate")}}><Pencil size={16}/></button>
         </div>}
         <span className="dock-label">{t("Inserir box:")}</span>
-        {(freeCanvas ? ["markdown", "code", "pdf", "image", "mermaid", "youtube", "sticky"] : Object.keys(BOX_META).filter(type => type !== "shape")).map(type => {
+        {(freeCanvas ? ["markdown", "code", "pdf", "image", "mermaid", "youtube", "sticky"] : Object.keys(BOX_META).filter(type => type !== "shape" && type !== "freeText")).map(type => {
           const meta = BOX_META[type];
           const Icon = meta.Icon;
           return (
@@ -2710,6 +2741,11 @@ export default function Board({
             </button>
           );
         })}
+        <button type="button" className="dock-btn text-trigger" title={t("Texto") + " (T)"}
+          aria-label={t("Texto")} aria-keyshortcuts="T" aria-pressed={pointerTool === "freeText"}
+          onClick={() => isSpatial ? chooseTool(pointerTool === "freeText" ? "select" : "freeText") : addNode("freeText")}>
+          <TextIcon size={16}/>{t("Texto")}
+        </button>
         <ShapeMenu active={pointerTool} choose={kind => {
           if (isSpatial) chooseTool(kind);
           else addNode("shape", null, shapeDefaults(kind));
@@ -2780,6 +2816,7 @@ export default function Board({
   function renderBox(node, isGrid) {
     const { titleStyle } = node;
     const isShape = node.type === "shape";
+    const isText = node.type === "freeText";
     const rename = title => updateNode(node.id, { title, customTitle: true });
     const linkFile = (file, fallback = node.title) => {
       const patch = { file };
@@ -2851,20 +2888,26 @@ export default function Board({
         data-node-id={node.id}
         data-type={node.type}
         data-compact={scales?.chrome < 1 ? "" : undefined}
-        data-tiny={!isGrid && Math.min(node.width, node.height) < 40 ? "" : undefined}
+        data-tiny={!isText && !isGrid && Math.min(node.width, node.height) < 40 ? "" : undefined}
         data-linked={node.file ? "" : undefined}
         data-custom-title={node.customTitle || node.title !== t("Post-it") ? "" : undefined}
         data-colored={node.backgroundColor ? (boxDark ? "dark" : "light") : undefined}
         style={frameStyle}
-        onDoubleClick={isShape && canConnect && !connectMode ? () => setEditingId(node.id) : undefined}
+        onDoubleClick={(isShape || isText) && canConnect && !connectMode ? () => setEditingId(node.id) : undefined}
         onMouseDown={(e) => {
           // Let the preview finish its click before selecting and re-rendering this box.
           if (freeCanvas && !connectMode && e.target.closest(".box-md-preview input[type=checkbox]")) return;
           handleNodeMouseDown(e, node.id);
-          if (isShape ? !isGrid && !e.shiftKey : easyGrabBody) startBoxDrag(e, node, isMultiSelected);
+          if ((isShape || isText) ? !isGrid && !e.shiftKey : easyGrabBody) startBoxDrag(e, node, isMultiSelected);
         }}
       >
-        {isShape ? (
+        {isText ? (
+          <BoardText node={node} edit={isEditing} update={patch => updateText(node, patch)}
+            finish={() => {
+              if (!node.title.trim()) removeNodes(new Set([node.id]), false);
+              else setEditingId(current => current === node.id ? null : current);
+            }} />
+        ) : isShape ? (
           <ShapeFace node={node} edit={isEditing} rename={rename}
             finish={() => setEditingId(current => current === node.id ? null : current)} />
         ) : <>
@@ -3231,7 +3274,7 @@ export default function Board({
               x: e.clientX, y: e.clientY, origin: {id, side}, point: isGrid ? null : point,
             });
           }}/>}
-        {!isGrid && RESIZE_DIRECTIONS.map((direction) => (
+        {!isGrid && !isText && RESIZE_DIRECTIONS.map((direction) => (
           <div
             key={direction}
             className="box-resize-handle"

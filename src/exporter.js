@@ -1,3 +1,4 @@
+import { BoardText } from "./BoardText";
 import { restoreConnectors } from "./drawingGeometry.mjs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -75,6 +76,7 @@ function wrapDocument(title, bodyHtml, prefs) {
     .diagram { margin: 12px 0; text-align:center; break-inside:avoid; }
     .export-scene { display:block; margin:10px auto; overflow:hidden; }
     .export-scene + .export-scene { break-before:page; }
+    .export-text { display:grid; align-items:center; min-width:0; break-inside:avoid; }
     .export-shape { position:relative; break-inside:avoid; }
     .export-box { display:flex; flex-direction:column; border: 1px solid #deded4; border-radius: 12px; background: #ffffff; overflow: hidden; break-inside: avoid; }
     .export-box-head { padding: 10px 14px; background: #f3f2ec; border-bottom: 1px solid #deded4; font-family: -apple-system, sans-serif; font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; }
@@ -286,6 +288,11 @@ export async function buildExportHtml({
         : node.type === "shape" && node.shape === "square"
           ? ` style="width:min(100%,220px);aspect-ratio:1;place-self:center"`
           : ` style="min-height:${Math.max(220, Math.min(node.height, 360))}px"`;
+      if (node.type === "freeText") {
+        const text = renderToStaticMarkup(React.createElement(BoardText, { node }));
+        cards.push(`<section class="export-text"${position}>${text}</section>`);
+        continue;
+      }
       if (node.type === "shape") {
         const shape = exportShape(node, gridFrame?.boxes?.find(box => box.id === node.id) ?? node);
         cards.push(`<section class="export-shape"${position}>${shape}</section>`);
