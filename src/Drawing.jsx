@@ -4,6 +4,7 @@ import { displayElement, portableElement, Excalidraw, serializeAsJSON, MainMenu 
 import "@excalidraw/excalidraw/index.css";
 
 import DrawingTools from "./DrawingTools";
+import DrawingBackground from "./DrawingBackground";
 import { currentItems, defaults, guidesKey } from "./drawingStyles";
 
 function LaserGlyph() {
@@ -123,7 +124,7 @@ export default function Drawing({ initial, change, dark, fitOnOpen = false }) {
           <MainMenu>
             <MainMenu.DefaultItems.Export />
             <MainMenu.DefaultItems.SaveAsImage />
-            <MainMenu.DefaultItems.ChangeCanvasBackground />
+            {api && <DrawingBackground api={api} />}
           </MainMenu>
         </Excalidraw>
       </div>

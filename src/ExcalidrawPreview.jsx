@@ -65,7 +65,7 @@ function sceneKey(scene, dark) {
   const sig = scene.elements
     .map((e) => `${e.id}:${e.version}:${e.versionNonce}:${e.isDeleted ? 1 : 0}`)
     .join(",");
-  return `inline:${dark ? "d" : "l"}:${sig}`;
+  return `inline:${dark ? "d" : "l"}:${scene.appState?.viewBackgroundColor}:${sig}`;
 }
 
 const ExcalidrawPreview = memo(function ExcalidrawPreview({
@@ -126,7 +126,7 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
         elements: (marked?.elements || data.elements).map(displayElement),
         appState: {
           ...(data.appState || {}),
-          exportWithDarkMode: dark,
+          exportWithDarkMode: false,
           exportBackground: false,
         },
         files: data.files || {},
@@ -134,6 +134,8 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
       });
       if (!active) return;
       marked?.tag(svg);
+      // Use the whole viewport, including letterboxing outside the SVG viewBox.
+      svg.style.backgroundColor = data.appState?.viewBackgroundColor || "#ffffff";
       svg.style.width = "100%";
       svg.style.height = "100%";
       svg.style.maxWidth = "100%";

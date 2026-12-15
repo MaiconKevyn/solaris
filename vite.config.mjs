@@ -28,6 +28,12 @@ const drawingActions = {
   name: "solaris-drawing-actions",
   transform(code, id) {
     if (!/\/@excalidraw\/excalidraw\/dist\/(dev|prod)\/index\.js$/.test(id)) return;
+    // Only the editor UI follows dark mode. Paint original colors in both live
+    // layers, including raster images that would otherwise be pre-inverted.
+    const paintState = /appState:\s*this\.state,(?=[^{}]{0,240}renderConfig:\s*\{\s*imageCache:\s*this\.imageCache,\s*isExporting:\s*(?:false|!1),\s*renderGrid:)/g;
+    if (code.match(paintState)?.length !== 2)
+      this.error("Recheck Excalidraw canvas theme integration.");
+    code = code.replace(paintState, 'appState:{...this.state,theme:"light"},');
     const anchor = "registerAction:";
     if (code.split(anchor).length !== 2 || !code.includes("this.actionManager.registerAction("))
       this.error("Recheck the Excalidraw action API integration.");

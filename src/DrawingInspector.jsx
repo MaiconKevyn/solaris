@@ -27,13 +27,18 @@ import {
 } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
 import { FONT_FAMILY, arialFaces } from "./drawingEngine";
-import { borders, fills, inks, favorites, saveDefaults, baseStyle } from "./drawingStyles";
+import { checkColor, borders, fills, inks, favorites } from "./drawingColors.mjs";
+import { saveDefaults, baseStyle } from "./drawingStyles";
 
 function Palette({ label, colors, value, change }) {
+  const selected = value.toLowerCase();
   return (
     <div className="di-colors" role="group" aria-label={label}>
       <div className="di-line">
         <span>{label}</span>
+        <small className="di-hex">
+          {value === "transparent" ? t("Sem fundo") : value.toUpperCase()}
+        </small>
         <label className="di-picker" title={t("Cor personalizada")}>
           <Pipette size={14} />
           <input
@@ -45,19 +50,19 @@ function Palette({ label, colors, value, change }) {
         </label>
       </div>
       <div className="di-grid">
-        {colors.map((color, i) => {
+        {colors.map((color) => {
           const name = label + " · " + (color === "transparent" ? t("Sem fundo") : color.toUpperCase());
           return (
             <button
               key={color}
               title={name}
               aria-label={name}
-              aria-pressed={value === color}
-              style={{ backgroundColor: color, color: colors === fills && i < 20 ? "#172239" : "white" }}
+              aria-pressed={selected === color}
+              style={{ backgroundColor: color, color: checkColor(color) }}
               className={color === "transparent" ? "di-empty" : ""}
               onClick={() => change(color)}
             >
-              {value === color && <Check size={15} strokeWidth={3} />}
+              {selected === color && <Check size={15} strokeWidth={3} />}
             </button>
           );
         })}

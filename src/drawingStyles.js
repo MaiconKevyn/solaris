@@ -7,76 +7,8 @@ import {
   ROUNDNESS,
 } from "./drawingEngine";
 import { isBox } from "./drawingGeometry.mjs";
+import { borders, inks } from "./drawingColors.mjs";
 
-export const fills = [
-  "transparent",
-  "#ffd6df",
-  "#ffdfbf",
-  "#fff0af",
-  "#c7f6bf",
-  "#b9f5e6",
-  "#cfe7ff",
-  "#d7d8ff",
-  "#e6ceff",
-  "#ffc4ef",
-  "#ff999d",
-  "#ffb27d",
-  "#ffe074",
-  "#c9ec68",
-  "#79e3a6",
-  "#70dfdf",
-  "#86c4ff",
-  "#a5adff",
-  "#ce99fc",
-  "#ff90da",
-  "#fa4343",
-  "#ff7327",
-  "#efb619",
-  "#86c723",
-  "#11b967",
-  "#00afa8",
-  "#168ce9",
-  "#5268f0",
-  "#954ee4",
-  "#e640a0",
-];
-export const borders = [
-  "#20242b",
-  "#df2835",
-  "#c75a15",
-  "#c68a04",
-  "#12813b",
-  "#008883",
-  "#1557da",
-  "#4854ba",
-  "#8435be",
-  "#c51b81",
-];
-export const inks = [
-  "#13171d",
-  "#545861",
-  "#808994",
-  "#354a65",
-  "#113d8b",
-  "#005c36",
-  "#51642c",
-  "#754519",
-  "#911e3b",
-  "#5a1a68",
-];
-export const favorites = [
-  [4, 4, 5],
-  [6, 6, 4],
-  [2, 2, 7],
-  [8, 8, 9],
-  [3, 3, 7],
-  [1, 1, 8],
-].map(([f, b, i]) => ({
-  backgroundColor: fills[f],
-  strokeColor: borders[b],
-  ink: inks[i],
-  fillStyle: "solid",
-}));
 export const baseStyle = {
   strokeColor: borders[0],
   backgroundColor: "transparent",

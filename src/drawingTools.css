@@ -165,18 +165,22 @@
   gap: 6px;
 }
 .di-grid {
-  grid-template-columns: repeat(10, minmax(0, 1fr));
-  gap: 5px;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 4px;
 }
 .di-presets button {
   border: 1.5px solid;
   font: 500 16px Arial;
   height: 34px;
 }
+.di-hex {
+  margin-left: auto;
+  font-family: ui-monospace, monospace;
+}
 .di-grid button {
-  aspect-ratio: 1;
-  height: auto;
-  box-shadow: inset 0 0 0 1px #0000000c;
+  height: clamp(18px, 1.85cqw, 23px);
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent);
 }
 :is(.di-grid, .di-presets) button:is(:hover, [aria-pressed="true"]) {
   outline: 1.5px solid var(--accent);
@@ -363,4 +367,105 @@
   border: 1px solid var(--accent);
   padding: 8px 14px;
   color: var(--fg);
+}
+
+/* The toolbar keeps its theme. Colors on the sheet, in text editing and in
+   native swatches must match the document, including in dark mode. */
+.drawing-stage .excalidraw.theme--dark {
+  --theme-filter: none;
+}
+.drawing-stage .excalidraw .dropdown-menu-container:has(.di-paper) {
+  width: min(336px, calc(100cqw - 32px));
+  max-height: calc(100cqh - 84px);
+  scrollbar-width: thin;
+}
+.drawing-stage .di-paper {
+  margin: 7px 4px 4px;
+  border-top: 1px solid var(--default-border-color);
+  padding: 10px 4px 4px;
+  color: var(--color-on-surface);
+  font: 13px var(--ui);
+}
+.di-paper-heading,
+.di-paper-custom,
+.di-paper-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.di-paper-heading {
+  justify-content: space-between;
+  margin-bottom: 9px;
+}
+.di-paper button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 6px;
+}
+.di-paper-heading button {
+  width: 26px;
+  height: 25px;
+}
+.di-paper-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+}
+.di-paper-grid button {
+  min-width: 0;
+  height: 29px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-on-surface) 16%, transparent);
+}
+.di-paper-grid button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+.di-paper-custom {
+  margin-top: 14px;
+  font-size: 12px;
+}
+.di-paper-custom > * {
+  border: 1px solid var(--default-border-color);
+  border-radius: 7px;
+  height: 32px;
+  padding: 0 8px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.di-paper-picker {
+  position: relative;
+}
+.di-paper-picker span {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px #8885;
+}
+.di-paper-picker input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+}
+.di-paper-custom input[type="text"] {
+  flex: 1;
+  background: var(--input-bg-color);
+  color: inherit;
+  font:
+    13px ui-monospace,
+    monospace;
+}
+.di-paper-custom input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+.di-paper-custom .di-paper-clear {
+  padding: 0 10px;
+  white-space: nowrap;
+}
+.di-paper-picker:focus-within,
+.di-paper-clear[aria-pressed="true"] {
+  outline: 2px solid var(--color-primary);
 }

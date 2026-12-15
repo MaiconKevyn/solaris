@@ -24,6 +24,8 @@ O Solaris abre um caderno de exemplo. Clique no nome **Meu caderno** ou pression
 Abra um desenho ou use o lápis de uma cena incorporada no quadro. Ao selecionar uma caixa, o painel **Estilo da caixa** oferece seis combinações prontas, cores independentes para fundo, borda e texto, espessura, cantos, traçado, opacidade e fonte. Em janelas estreitas, abra o painel pelo botão à direita. O ícone de ajustes exibe também os controles originais.
 
 - **Padrão.** Novos retângulos começam com cantos arredondados, traço Arquiteto e fonte Arial. Use **Salvar como padrão** para reutilizar o estilo ao abrir outros desenhos neste Mac. As caixas existentes mantêm a formatação.
+- **Fundo** oferece 12 colunas em tons do claro ao escuro. O tema da interface preserva as cores do desenho. Com preenchimento sólido e opacidade de 100%, o fundo da caixa corresponde à amostra.
+- **Fundo do canvas** fica no menu ☰ do desenho. Escolha entre 48 cores, use o seletor personalizado ou digite um código HEX e pressione Enter. **Sem fundo** deixa o desenho transparente.
 - **Alinhar texto** permite combinar esquerda, centro ou direita com topo, meio ou base dentro da caixa.
 - **Alinhar caixas** aparece ao selecionar duas ou mais caixas com **Shift + clique**. Escolha uma borda ou um eixo central. Com três ou mais caixas, **Distribuir** iguala os espaços na horizontal ou na vertical.
 - **Guias de alinhamento** vêm ativadas. Ao arrastar, linhas temporárias indicam o encaixe entre bordas ou centros. Segure **⌘** durante o arraste para suspender o encaixe ou desmarque a opção no painel. A grade e as guias funcionam separadamente.
