@@ -5,7 +5,7 @@ const { t } = require("./i18n.mjs");
 
 const digest = (input) => createHash("sha256").update(input).digest("hex");
 const filePattern = /^(\d+)-([a-f0-9]{64})-([a-f0-9]{64})\.rev$/;
-const eligible = (name) => /\.(md|markdown|sboard)$/i.test(name);
+const eligible = (name) => /\.(md|markdown|sboard|ipynb)$/i.test(name);
 const defaults = { days: 30, mb: 100 };
 const normalize = (opts) => ({
   days: Math.min(

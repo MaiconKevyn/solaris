@@ -1,5 +1,6 @@
 const path = require("node:path").posix;
 const { randomUUID, createHash } = require("node:crypto");
+const { sourceText } = require("./notebook.mjs");
 const { destination } = require("./links.mjs");
 const { t } = require("./i18n.mjs");
 const hash = (value) => createHash("sha256").update(value).digest("hex");
@@ -10,16 +11,21 @@ const stale = () =>
   );
 
 function patched(doc, content, edits) {
+  const book = doc.kind === "notebook" && JSON.parse(content);
   const board = doc.kind === "board" && JSON.parse(content);
   for (const { ref, replacement } of edits.sort(
     (a, b) => (b.ref.start || 0) - (a.ref.start || 0),
   )) {
     const splice = (s) =>
       s.slice(0, ref.start) + replacement + s.slice(ref.end);
-    if (!board) content = splice(content);
+    if (book) {
+      const cell = book.cells[ref.cell];
+      cell.source = splice(sourceText(cell.source));
+    } else if (!board) content = splice(content);
     else if (ref.style === "file") board.nodes[ref.node].file = replacement;
     else board.nodes[ref.node].text = splice(board.nodes[ref.node].text);
   }
+  if (book) return JSON.stringify(book, null, 1);
   return board ? JSON.stringify(board, null, 2) : content;
 }
 

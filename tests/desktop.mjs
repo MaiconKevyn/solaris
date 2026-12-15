@@ -64,7 +64,13 @@ async function zoomByWheel(page, target, deltaY, zoomControl, expected) {
 
 try {
   let page = await launch();
+  // Returning to a focused Canvas hides the file tree and its creation menu.
+  const showFiles = async (name = "Alternar barra lateral") => {
+    if (await page.locator(".app.folded").isVisible())
+      await page.getByRole("button", { name, exact: true }).click();
+  };
   const fileAction = async name => {
+    await showFiles();
     await page.getByRole("button", { name: "Criar ou importar" }).click();
     await page.getByRole("menuitem", { name, exact: true }).click();
   };
@@ -848,6 +854,8 @@ try {
     assert.deepEqual(nodes.map(n => n.text), legacyNodes.map(n => n.text));
   });
   await page.getByRole("tab", { name: "Quadro", exact: true }).click();
+  await page.locator('.tab-item.active [title="Quadro.sboard"]').waitFor({ state: "attached" });
+  await showFiles();
   await page.getByRole("tab", { name: "Antigo", exact: true }).click();
   await page.locator(".board-box").nth(1).waitFor();
   assert.equal(await page.getByRole("button", { name: "Separar blocos", exact: true }).count(), 0);
@@ -1301,7 +1309,11 @@ try {
   assert.ok((await nativeMenuLabels()).includes("View"));
   await page.locator("nav").getByTitle("Quadro.sboard", { exact: true }).click();
   await page.getByRole("toolbar", { name: "Add a box to the board" }).waitFor();
+  await showFiles("Toggle sidebar");
   await page.getByRole("button", { name: "Create or import", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Create or import", exact: true }).click();
+  await page.getByRole("menuitem", { name: "New Jupyter notebook (.ipynb)", exact: true }).waitFor();
+  await page.keyboard.press("Escape");
   await page.locator("nav").getByTitle("Mapa.excalidraw", { exact: true }).click();
   await page.getByTestId("toolbar-rectangle").waitFor({ state: "attached" });
   assert.equal(await page.getByTestId("toolbar-rectangle").getAttribute("aria-label"), "Rectangle");

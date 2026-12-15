@@ -10,6 +10,8 @@ import { annotationExtent } from "./annotationGeometry";
 import { getLanguage, t } from "../desktop/i18n.mjs";
 import DOMPurify from "dompurify";
 import { titleFontFamily } from "./BoxTitleSettings";
+import { parseNotebook, sourceText } from "../desktop/notebook.mjs";
+import { NotebookOutput } from "./NotebookOutput";
 import { CodeContent } from "./Preview";
 import { renderNoteExport } from "./renderNoteExport";
 import {
@@ -151,6 +153,23 @@ export async function buildExportHtml({
     return (
       body || wrapDocument(title, `<p>${t("Documento vazio.")}</p>`, prefs)
     );
+  }
+
+  if (kind === "notebook") {
+    const book = parseNotebook(body);
+    if (!book) throw new Error(t("Notebook inválido ou incompatível."));
+    const parts = [];
+    for (const cell of book.cells) {
+      const source = sourceText(cell.source);
+      if (cell.cell_type === "markdown") {
+        parts.push(await renderNoteExport({ body: source, name, vault, entries, exportName, format }));
+      } else {
+        parts.push(renderToStaticMarkup(React.createElement(CodeContent, { code: source, language: "python" })));
+        for (const output of cell.outputs || [])
+          parts.push(renderToStaticMarkup(React.createElement(NotebookOutput, { output })));
+      }
+    }
+    return wrapDocument(title, '<style>pre{white-space:pre-wrap;overflow-wrap:anywhere}.nb-plot,table{break-inside:avoid}</style>' + parts.join("\n"), prefs);
   }
 
   if (kind === "drawing") {

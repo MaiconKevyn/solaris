@@ -1,3 +1,4 @@
+import { parseNotebook, sourceText } from "../desktop/notebook.mjs";
 import NoteEditor from "./NoteEditor";
 import { setLanguage, t } from "../desktop/i18n.mjs";
 import { useLanguage } from "./useLanguage";
@@ -43,6 +44,7 @@ import {
   Lock,
   Maximize2,
   Minimize2,
+  NotebookPen,
   MoreHorizontal,
   PanelLeft,
   Palette,
@@ -106,6 +108,7 @@ import "./study.css";
 import "./freeCanvas.css";
 
 window.EXCALIDRAW_ASSET_PATH = "solaris://app/";
+const Notebook = lazy(() => import("./Notebook"));
 const Drawing = lazy(() => import("./Drawing"));
 const PdfAnnotator = lazy(() => import("./PdfAnnotator"));
 const api = window.solaris;
@@ -144,6 +147,7 @@ function saveBookmarks(vaultName, list) {
 
 const types = {
   note: "Nota Markdown",
+  notebook: "Notebook Jupyter",
   board: "Quadro Modular",
   drawing: "Desenho Excalidraw",
   html: "Documento HTML",
@@ -156,6 +160,7 @@ function inferKind(entries, name) {
   const found = entries.find((e) => e.name === name)?.kind;
   if (found) return found;
   if (!name) return "note";
+  if (/\.ipynb$/i.test(name)) return "notebook";
   if (/\.excalidraw$/i.test(name)) return "drawing";
   if (/\.(sboard|canvas)$/i.test(name)) return "board";
   if (/\.html?$/i.test(name)) return "html";
@@ -362,6 +367,7 @@ function App() {
   const dark =
     prefs.theme === "dark" || (prefs.theme === "system" && systemDark);
 
+  const executing = useRef(false);
   const lock = useRef(false),
     scope = useRef(null),
     input = useRef(null),
@@ -457,7 +463,11 @@ function App() {
     });
   }
 
-  async function run(action) {
+  async function run(action, allowExecution = false) {
+    if (executing.current && !allowExecution) {
+      notify(t("Aguarde a execução ou interrompa o kernel para sair do notebook."));
+      return;
+    }
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
@@ -642,6 +652,15 @@ function App() {
       patchViewState(vault.storageKey, file.name, { mdMode: mode });
   }, [vault, file?.name, mode]);
 
+  const previousTabs = useRef([]);
+  useEffect(() => {
+    for (const name of previousTabs.current) {
+      if (/\.ipynb$/i.test(name) && !openTabs.includes(name) && vault)
+        api.stopPython(vault.id, name).catch(() => {});
+    }
+    previousTabs.current = openTabs;
+  }, [openTabs, vault]);
+
   function claimLegacy() {
     const paths = new Set(entries.map(entry => entry.name));
     importLegacyState(vault.name, vault.storageKey, paths);
@@ -808,6 +827,11 @@ function App() {
   function defaultTargetFolder() {
     if (selectedFolder !== null) return selectedFolder;
     return parent(file?.name);
+  }
+
+  function notebookChoice(folder) {
+    return { label: t("Novo notebook Jupyter (.ipynb)"), icon: NotebookPen,
+      onClick: () => newItem("notebook", folder) };
   }
 
   function boardChoices(folder) {
@@ -1123,7 +1147,16 @@ function App() {
       const doc = await api.read(vault.id, boardPath);
       const parsed = parseBoard(doc.content);
       if (!parsed) throw new Error(t("Não foi possível ler o quadro de destino."));
-      const size = { width: 380, height: 320 };
+      if (nodeSpec.plot) {
+        const response = await fetch(nodeSpec.plot);
+        const saved = await api.savePastedImage(vault.id, parent(boardPath), {
+          bytes: new Uint8Array(await response.arrayBuffer()),
+          mime: response.headers.get("content-type"), name: nodeSpec.title,
+        });
+        nodeSpec = { ...nodeSpec, file: saved.name };
+        setEntries(await api.list(vault.id));
+      }
+      const size = { width: nodeSpec.plot ? 560 : 380, height: 320 };
       parsed.nodes.push({
         id: "box-" + crypto.randomUUID().slice(0, 8),
         type: nodeSpec.type,
@@ -1323,6 +1356,7 @@ function App() {
       { type: "header", label: folder ? t("Criar em ") + folder : t("Criar na raiz do cofre") },
       { label: t("Nova nota Markdown (.md)"), icon: FileText, onClick: () => newItem("note", folder) },
       ...boardChoices(folder),
+      notebookChoice(folder),
       { label: t("Novo desenho (.excalidraw)"), icon: PenTool, onClick: () => newItem("drawing", folder) },
       { label: t("Novo HTML (.html)"), icon: FileCode2, onClick: () => newItem("html", folder) },
       { label: t("Nova pasta"), icon: FolderPlus, onClick: () => newItem("folder", folder) },
@@ -1401,6 +1435,7 @@ function App() {
             onClick: () => newItem("note", entry.name),
           },
           ...boardChoices(entry.name),
+          notebookChoice(entry.name),
           {
             label: t("Novo desenho (.excalidraw)"),
             icon: PenTool,
@@ -1465,7 +1500,7 @@ function App() {
 
     const dir = parent(entry.name);
     const isFav = bookmarks.includes(entry.name);
-    const exportable = !/\.canvas$/i.test(entry.name) && ["note", "board", "drawing", "html"].includes(entry.kind);
+    const exportable = !/\.canvas$/i.test(entry.name) && ["note", "notebook", "board", "drawing", "html"].includes(entry.kind);
     const wikiName = entry.kind === "note" ? title(entry.name) : leaf(entry.name);
 
     setCtxMenu({
@@ -1490,6 +1525,7 @@ function App() {
           onClick: () => newItem("note", dir),
         },
         ...boardChoices(dir),
+        notebookChoice(dir),
         {
           label: t("Novo desenho (.excalidraw)"),
           icon: PenTool,
@@ -1636,11 +1672,12 @@ function App() {
     if (cmd === "close") {
       savePosition();
       flushViewState();
-      run(() => api.closeReady());
+      run(() => api.closeReady(), true);
       return;
     }
     if (cmd === "save") {
-      run(async () => {});
+      if (executing.current) draft.flush().catch(e => notify(e.message));
+      else run(async () => {});
       return;
     }
     if (cmd === "palette") {
@@ -1648,10 +1685,11 @@ function App() {
       return;
     }
     if (modal || lock.current || !vault) return;
-    if (cmd === "refresh") refresh();
+    if (cmd === "refresh" && !executing.current) refresh();
     if (cmd === "choose") choose();
     if (cmd === "note") newItem("note");
     if (cmd === "board") newItem("board");
+    if (cmd === "notebook") newItem("notebook");
     if (cmd === "drawing") newItem("drawing");
     if (cmd === "html") newItem("html");
     if (cmd === "export") openExportModal();
@@ -1673,7 +1711,7 @@ function App() {
   useDocumentWheelZoom(noteZoomRef, adjustMdZoom, kind === "note" && Boolean(file));
   const deferredBody = useDeferredValue(body);
   useEffect(() => {
-    if (!hit || hit.name !== file?.name || deferredBody !== body) return;
+    if (kind !== "note" || !hit || hit.name !== file?.name || deferredBody !== body) return;
     const id = requestAnimationFrame(() => revealLine(editorRef.current,proseWrapRef.current,hit,body));
     return () => { cancelAnimationFrame(id); CSS.highlights.delete("solaris-hit"); };
   },[hit,file?.viewId,mode,deferredBody,body]);
@@ -1789,7 +1827,7 @@ function App() {
   const filteredSlashCommands = useMemo(() => {
     if (!slashMenu) return [];
     const q = slashMenu.query.toLocaleLowerCase();
-    if (slashMenu.wiki) return entries.filter(e=>e.kind==="note" && e.name.toLowerCase().includes(q))
+    if (slashMenu.wiki) return entries.filter(e=>["note","notebook"].includes(e.kind) && e.name.toLowerCase().includes(q))
       .slice(0,8).map(({name})=>({
         id:name, cmd:"[[", label:name, run:range=>insertMarkdownSnippet("[[/"+name+"]]",range),
       }));
@@ -1804,14 +1842,14 @@ function App() {
   useEffect(() => {
     if (slashMenu) document.querySelector(".slash-item.active")?.scrollIntoView({block:"nearest"});
   },[slashMenu,slashIndex]);
-  const outline = useMemo(
-    () => (kind === "note" ? extractOutline(deferredBody) : []),
-    [kind, deferredBody],
-  );
-  const tags = useMemo(
-    () => (kind === "note" ? extractTags(deferredBody) : []),
-    [kind, deferredBody],
-  );
+  const narrative = useMemo(() => {
+    if (kind === "note") return deferredBody;
+    if (kind !== "notebook" || !showInspector) return "";
+    return parseNotebook(deferredBody)?.cells.filter(c => c.cell_type === "markdown")
+      .map(c => sourceText(c.source)).join("\n\n") || "";
+  }, [kind, deferredBody, showInspector]);
+  const outline = useMemo(() => extractOutline(narrative), [narrative]);
+  const tags = useMemo(() => extractTags(narrative), [narrative]);
   const activeSnippetsCss = useMemo(
     () =>
       snippets
@@ -1821,12 +1859,12 @@ function App() {
     [snippets, prefs.enabledSnippets],
   );
   const wordCount = useMemo(
-    () => (deferredBody.trim() ? deferredBody.trim().split(/\s+/).length : 0),
-    [deferredBody],
+    () => (kind === "note" && deferredBody.trim() ? deferredBody.trim().split(/\s+/).length : 0),
+    [deferredBody, kind],
   );
   const legacyCanvas = /\.canvas$/i.test(file?.name || "");
   const canExport =
-    file && !legacyCanvas && ["note", "board", "drawing", "html", "pdf"].includes(kind);
+    file && !legacyCanvas && ["note", "notebook", "board", "drawing", "html", "pdf"].includes(kind);
 
   const paletteCommands = useMemo(
     () => [
@@ -1837,6 +1875,20 @@ function App() {
         hint: "⌘N",
         icon: FileText,
         run: () => newItem("note"),
+      },
+      {
+        id: "new-notebook",
+        label: t("Novo notebook Jupyter (.ipynb)"),
+        keywords: "python células kernel pandas",
+        icon: NotebookPen,
+        run: () => newItem("notebook"),
+      },
+      {
+        id: "example-notebook",
+        label: t("Exploração de exemplo"),
+        keywords: "jupyter python pandas energia solar",
+        icon: NotebookPen,
+        run: () => newItem("notebook", defaultTargetFolder(), "example"),
       },
       {
         id: "new-board",
@@ -2078,7 +2130,7 @@ function App() {
                     >
                       <TabIcon size={13} />
                       <span>
-                        {["note", "drawing", "board"].includes(tabKind) && !/\.canvas$/i.test(tabName)
+                        {["note", "drawing", "board", "notebook"].includes(tabKind) && !/\.canvas$/i.test(tabName)
                           ? title(tabName)
                           : leaf(tabName)}
                       </span>
@@ -2191,7 +2243,7 @@ function App() {
                     <Star size={12} className="star-filled" />
                     <BmIcon className="sidebar-file-icon" size={13} />
                     <span>
-                      {["note", "drawing", "board"].includes(bmKind)
+                      {["note", "drawing", "board", "notebook"].includes(bmKind)
                         ? title(bm)
                         : leaf(bm)}
                     </span>
@@ -2740,6 +2792,17 @@ function App() {
                   </div>
                 )}
 
+                {kind === "notebook" && (
+                  <Suspense fallback={<p className="hint">{t("Notebook Jupyter")}</p>}>
+                    <Notebook key={file.viewId} initial={file.content} file={file.name}
+                      vault={vault.id} entries={entries} dark={dark} notify={notify}
+                      change={edit} navigate={navigate} onMissing={setLinkPrompt}
+                      executing={executing} busy={busy} hit={hit}
+                      zoom={mdZoom} onStep={adjustMdZoom} onReset={() => updateMdFormat({ mdZoom: 1 })}
+                      boards={boardsList} pin={pinToBoard}
+                      example={() => newItem("notebook", parent(file.name), "example")} />
+                  </Suspense>
+                )}
                 {legacyCanvas && <CanvasReader content={file.content} busy={busy}
                   convert={(warnings) => { setConversion(warnings); setModal("convert"); }} />}
                 {kind === "board" && !legacyCanvas && (
@@ -2856,7 +2919,7 @@ function App() {
               {showInspector && (
                 <aside className="inspector" aria-label={t("Índice e Backlinks")}>
                   <button className="close-index" onClick={() => setShowInspector(false)}>{t("Fechar índice")}</button>
-                  {kind === "note" && (
+                  {["note","notebook"].includes(kind) && (
                     <>
                       <div className="inspector-section">
                         <h3>{t("Índice")}</h3>
@@ -2867,7 +2930,7 @@ function App() {
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    if (mode === "edit") setMode("split");
+                                    if (kind === "note" && mode === "edit") setMode("split");
                                     requestAnimationFrame(() => {
                                       document
                                         .getElementById(h.id)
@@ -2939,12 +3002,12 @@ function App() {
                 <Check size={14} />
                 {t(status)}
               </span>
-              {(kind==="note" || (kind==="board" && !legacyCanvas)) &&
+              {(kind==="note" || kind==="notebook" || (kind==="board" && !legacyCanvas)) &&
                 <button className="versions" disabled={busy} onClick={showVersions}>{t("Histórico local")}</button>}
               <span>
                 {kind === "note"
                   ? wordCount + (wordCount === 1 ? t(" palavra") : t(" palavras"))
-                  : types[kind]}
+                  : t(types[kind] || "Anexo")}
               </span>
             </footer>}
           </>

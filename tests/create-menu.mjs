@@ -12,7 +12,7 @@ await withApp(async c => {
   assert.equal(await p.locator(".tree-head button").count(), 1);
   await plus.click();
   await menu.getByText("Criar em Projetos").waitFor();
-  assert.equal(await menu.getByRole("menuitem").count(), 10);
+  assert.equal(await menu.getByRole("menuitem").count(), 11);
   await c.shot("create-menu");
   await plus.click();
   assert.equal(await menu.count(), 0);

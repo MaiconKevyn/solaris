@@ -52,7 +52,7 @@ export function destination(raw, source, entries, style = "markdown") {
   if (!local) return {};
   const { paths, leaves } = lookup(entries);
   const suffixes = wiki
-    ? ["", ".md", ".markdown", ".sboard", ".excalidraw"]
+    ? ["", ".md", ".markdown", ".sboard", ".excalidraw", ".ipynb"]
     : [""];
   const choose = (names) =>
     names.length === 1 ? { name: names[0] } : { choices: names };

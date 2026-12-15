@@ -10,6 +10,7 @@ import {
   FileText,
   FileCode2,
   FileSpreadsheet,
+  NotebookPen,
 } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
 import {
@@ -20,10 +21,11 @@ import {
 
 export const leaf = (path) => path?.split("/").pop() || "";
 export const title = (path) =>
-  leaf(path).replace(/\.(?:md|markdown|excalidraw|sboard|canvas)$/i, "");
+  leaf(path).replace(/\.(?:md|markdown|excalidraw|ipynb|sboard|canvas)$/i, "");
 export const fileIcons = {
   folder: Folder,
   board: LayoutGrid,
+  notebook: NotebookPen,
   drawing: PenTool,
   note: FileText,
   html: FileCode2,

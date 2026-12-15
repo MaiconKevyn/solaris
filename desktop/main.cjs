@@ -38,6 +38,7 @@ protocol.registerSchemesAsPrivileged([
     },
   },
 ]);
+let closeKernels;
 let vault,
   win,
   allowClose = false;
@@ -170,6 +171,16 @@ function registerIPC() {
       return fn(...args);
     });
   }
+  closeKernels = require("./jupyter.cjs").notebookService({
+    app, dialog, getWindow: () => win, getVault: () => vault, handle,
+  });
+  handle("copyPlot", data => {
+    if (typeof data !== "string" || !/^data:image\/(png|jpeg);base64,/.test(data))
+      throw new Error(t("Imagem inválida."));
+    const image = nativeImage.createFromDataURL(data);
+    if (image.isEmpty()) throw new Error(t("Imagem inválida."));
+    clipboard.writeImage(image);
+  });
   handle("current", descriptor, false);
   handle("setLanguage", async (language) => {
     if (!languages.includes(language)) throw new Error(t("Idioma inválido."));
@@ -189,6 +200,7 @@ function registerIPC() {
     await fs.readdir(root);
     await fs.writeFile(configPath() + ".tmp", JSON.stringify({ root }));
     await fs.rename(configPath() + ".tmp", configPath());
+    closeKernels();
     vault.index.stop();
     vault = openNotebook(root);
     return descriptor();
@@ -463,6 +475,10 @@ function updateMenu() {
             click: () => send("board"),
           },
           {
+            label: t("Novo notebook Jupyter (.ipynb)"),
+            click: () => send("notebook"),
+          },
+          {
             label: t("Novo desenho"),
             click: () => send("drawing"),
           },
@@ -579,7 +595,9 @@ function createWindow() {
       send("close");
     }
   });
+  win.webContents.on("render-process-gone", closeKernels);
   win.on("closed", () => {
+    closeKernels();
     win = null;
   });
   win.loadURL("solaris://app/index.html");

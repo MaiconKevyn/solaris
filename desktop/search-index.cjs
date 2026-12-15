@@ -1,6 +1,7 @@
 const { watch } = require("node:fs");
 const { setImmediate: pause } = require("node:timers/promises");
 const { destination } = require("./links.mjs");
+const { parseNotebook, sourceText } = require("./notebook.mjs");
 const { references } = require("./markdown.mjs");
 const { t } = require("./i18n.mjs");
 
@@ -24,6 +25,16 @@ function documentFields(entry, content) {
   let text = content;
   if (entry.kind === "html") text = htmlText(content);
   if (entry.kind === "note") refs.push(...references(content));
+  if (entry.kind === "notebook") {
+    const book = parseNotebook(content);
+    if (!book) throw new Error("Invalid notebook");
+    text = book.cells.map((cell, index) => {
+      const source = sourceText(cell.source);
+      if (cell.cell_type === "markdown")
+        for (const ref of references(source)) refs.push({ ...ref, cell: index });
+      return source;
+    }).join("\n");
+  }
   if (entry.kind === "board") {
     const board = JSON.parse(content);
     const lines = [board.title];
@@ -115,7 +126,7 @@ class SearchIndex {
       const included = new Set();
       const jobs = [];
       for (const entry of list) {
-        if (!["board", "note", "html"].includes(entry.kind)) continue;
+        if (!["board", "note", "html", "notebook"].includes(entry.kind)) continue;
         included.add(entry.name);
         if (all || !this.files.has(entry.name) || dirty.has(entry.name))
           jobs.push(entry);

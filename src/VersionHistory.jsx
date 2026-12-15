@@ -1,3 +1,4 @@
+import { parseNotebook, sourceText } from "../desktop/notebook.mjs";
 import React, { useState, useEffect } from "react";
 import { t, getLanguage } from "../desktop/i18n.mjs";
 
@@ -29,6 +30,12 @@ export default function VersionHistory({
   Modal,
   busy,
 }) {
+  const readable = text => /\.ipynb$/i.test(name)
+    ? parseNotebook(text)?.cells.map(c => [
+        c.cell_type, sourceText(c.source),
+        ...(c.outputs || []).map(o => sourceText(o.text) || sourceText(o.data?.["text/plain"]) || o.output_type),
+      ].join("\n")).join("\n\n") ?? text
+    : text;
   const [data, setData] = useState(initial),
     [id, select] = useState(initial.versions[0]?.id);
   const [old, setOld] = useState(null),
@@ -84,7 +91,7 @@ export default function VersionHistory({
                 <p>{t("Versões idênticas")}</p>
               ) : (
                 <div className="history-compare">
-                  {compare(old, current).map(([before, delta, after], i) => (
+                  {compare(readable(old), readable(current)).map(([before, delta, after], i) => (
                     <section key={i}>
                       <strong>{i ? t("Atual") : t("Anterior")}</strong>
                       <pre>

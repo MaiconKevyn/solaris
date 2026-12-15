@@ -1,5 +1,6 @@
 const { getLanguage, t } = require("./i18n.mjs");
 const { canvasPreview } = require("./canvas.mjs");
+const { newNotebook } = require("./notebook.mjs");
 const { SearchIndex } = require("./search-index.cjs");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -7,13 +8,14 @@ const { createHash, randomUUID } = require("node:crypto");
 
 const revision = (text) => createHash("sha256").update(text).digest("hex");
 const isNote = (name) => /\.(md|markdown)$/i.test(name);
+const isNotebook = (name) => /\.ipynb$/i.test(name);
 const isDrawing = (name) => /\.excalidraw$/i.test(name);
 const isBoard = (name) => /\.(sboard|canvas)$/i.test(name);
 const isHtml = (name) => /\.html?$/i.test(name);
 const isPdf = (name) => /\.pdf$/i.test(name);
 const isWord = (name) => /\.docx?$/i.test(name);
 const isEditable = (name) =>
-  isNote(name) || isDrawing(name) || isBoard(name) || isHtml(name);
+  isNote(name) || isNotebook(name) || isDrawing(name) || isBoard(name) || isHtml(name);
 
 const emptyDrawing = () =>
   JSON.stringify(
@@ -71,6 +73,7 @@ const emptyHtml = (title = t("Documento")) => `<!doctype html>
 
 function classify(name) {
   if (isNote(name)) return "note";
+  if (isNotebook(name)) return "notebook";
   if (isDrawing(name)) return "drawing";
   if (isBoard(name)) return "board";
   if (isHtml(name)) return "html";
@@ -304,10 +307,12 @@ class Vault {
   }
 
   async createUntitled(folder, kind, layout) {
-    const extensions = { note: ".md", drawing: ".excalidraw", board: ".sboard", html: ".html" };
+    const extensions = { note: ".md", notebook: ".ipynb", drawing: ".excalidraw", board: ".sboard", html: ".html" };
     if (!Object.hasOwn(extensions, kind)) throw new Error(t("Tipo de arquivo inválido."));
     for (let index = 1; ; index++) {
-      const stem = index === 1 ? t("Sem título") : t("Sem título {0}", index);
+      const stem = kind === "notebook" && layout === "example"
+        ? t("Energia solar") + (index === 1 ? "" : " " + index)
+        : index === 1 ? t("Sem título") : t("Sem título {0}", index);
       const base = stem + extensions[kind];
       const name = folder ? folder + "/" + base : base;
       try {
@@ -326,11 +331,20 @@ class Vault {
     }
     const valid =
       (kind === "note" && isNote(name)) ||
+      (kind === "notebook" && isNotebook(name)) ||
       (kind === "drawing" && isDrawing(name)) ||
       (kind === "board" && /\.sboard$/i.test(name)) ||
       (kind === "html" && isHtml(name));
     if (!valid) throw new Error(t("Extensão inválida."));
     const stem = path.parse(name).name;
+    if (kind === "notebook") {
+      const content = layout === "example"
+        ? await fs.readFile(path.join(__dirname, "Energia solar.ipynb"), "utf8")
+        : JSON.stringify(newNotebook(), null, 1);
+      await fs.writeFile(await this.resolve(name, true), content, { flag: "wx" });
+      this.index.changed(name);
+      return;
+    }
     const body =
       kind === "drawing"
         ? emptyDrawing()
@@ -393,7 +407,7 @@ class Vault {
 
   async createCopy(name, content) {
     const { dir, name: stem, ext } = path.posix.parse(name);
-    if (!isNote(name) && !/\.sboard$/i.test(name)) throw new Error(t("Arquivo inválido."));
+    if (!isNotebook(name) && !isNote(name) && !/\.sboard$/i.test(name)) throw new Error(t("Arquivo inválido."));
     for (let i = 1; ; i++) {
       const candidate = path.posix.join(dir, stem + (i === 1 ? "" : " " + i) + ext);
       try {
@@ -686,7 +700,7 @@ class Vault {
         return { name: copy, revision: revision(content), conflict: true };
       }
       const archived = await this.history?.save(name,current);
-      if (this.history && (isNote(name) || isBoard(name))) {
+      if (this.history && (isNote(name) || isNotebook(name) || isBoard(name))) {
         const latest = await fs.readFile(await this.resolve(name));
         if (revision(latest) !== base) throw new Error(t("Arquivo alterado. Atualize o cofre."));
       }

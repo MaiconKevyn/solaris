@@ -1,6 +1,6 @@
 # Solaris
 
-Um caderno local para macOS. Abra uma pasta do Finder e trabalhe diretamente nos seus arquivos Markdown e desenhos Excalidraw. O app funciona offline, inclusive para renderizar diagramas e carregar as fontes de desenho.
+Um caderno local para macOS. Abra uma pasta do Finder e trabalhe diretamente nos seus arquivos Markdown, notebooks Jupyter e desenhos Excalidraw. O app funciona offline, inclusive para renderizar diagramas e carregar as fontes de desenho.
 
 ## Primeira abertura
 
@@ -62,6 +62,27 @@ Abra um desenho ou use o lápis de uma cena incorporada no quadro. Ao selecionar
 - **Quadros.** Arquivos `.canvas` abrem em leitura. Revise as diferenças e use **Criar cópia .sboard** para editar. Grupos e links do Canvas são representados como texto. A cópia de trabalho tem nome próprio. As saídas HTML e PDF guardam o layout e as anotações do quadro. Vídeos aparecem como links.
 - **PDF.** Digite o número da página e pressione Enter. Abra **⌘ F** ou a lupa para procurar texto selecionável. Enter avança e ⇧ Enter volta. Esc fecha a busca. Páginas digitalizadas sem camada de texto precisam de OCR externo para permitir a pesquisa.
 - **Sessão.** Em **Configurações**, escolha **Retomar sessão neste cofre** para guardar abas, arquivo ativo, modo e pastas recolhidas. A preferência vem ativada. A primeira abertura carrega o conteúdo da aba ativa. Favoritos e posição de leitura são separados pelo caminho completo da pasta. Para importar preferências antigas guardadas apenas pelo nome, confirme manualmente em qual pasta aplicá-las.
+
+## Notebooks Jupyter
+
+Em **Arquivos → + → Novo notebook Jupyter (.ipynb)**, crie células de Python e Markdown. Para começar com um exemplo pronto, clique em **Exploração de exemplo** no notebook vazio ou abra a paleta com **⌘ P** e procure **Sample exploration** na interface em inglês. Cada abertura do exemplo cria uma cópia independente no cofre. O [arquivo de exemplo](desktop/Energia%20solar.ipynb) já contém os resultados de uma simulação de três usinas em 30 dias.
+
+- **Executar.** Use **Shift + Enter** para rodar e avançar ou **⌘ + Enter** para ficar na célula. **Executar tudo** percorre as células na ordem até um erro ou interrupção. Interrompa uma operação longa pelo quadrado. Reinicie o kernel para apagar as variáveis. Para sair durante o processamento, primeiro interrompa a execução.
+- **Editar.** Dê dois cliques no texto para editar o Markdown. A barra superior insere células abaixo da selecionada. As ações ao passar o mouse permitem mover, converter, duplicar e remover. Limpe os resultados antes de converter uma célula de código para Markdown. Os resultados salvos continuam disponíveis sem iniciar o Python.
+- **Usar com outros arquivos.** A pasta do notebook é o diretório inicial do Python. Importe CSVs ao lado dele e use `pd.read_csv("dados.csv")`. Use links como `[[Energia solar.ipynb]]` nas notas. Copie uma figura para colar em uma nota ou use **Fixar no quadro** para salvar uma imagem ao lado do quadro selecionado. A exportação PDF/HTML inclui o código e os resultados disponíveis.
+- **Ambiente.** O botão **Python** mostra o executável. Escolha o arquivo `bin/python` de um ambiente com `ipykernel` e `jupyter-client`. A seleção vale para o app e encerra as sessões anteriores. Cada notebook usa um kernel independente. Alternar entre abas preserva o estado. Fechar a aba, renomear ou mover o arquivo, mudar de cofre e sair do app encerram a sessão correspondente.
+- **Confiança.** A abertura de um arquivo não executa as células. A primeira execução pede confirmação e roda com as permissões do usuário. Revise o código e o ambiente antes de autorizar. Os resultados podem conter dados privados e acompanham o arquivo ao compartilhá-lo.
+- **Compatibilidade.** O editor abre notebooks v4 e executa Python local. Mostra texto, erros, tabelas HTML filtradas e imagens PNG/JPEG. A execução limita as saídas por célula a 8 MiB ou 2.000 itens. Saídas importadas de tipos desconhecidos permanecem no arquivo até limpar ou executar a célula. Kernels remotos, entrada interativa por `input()` e widgets JavaScript não são suportados.
+
+Para preparar um ambiente padrão em outro Mac com Python 3.11 ou superior, rode na raiz do repositório uma vez com acesso à internet.
+
+```sh
+ambiente="$HOME/Library/Application Support/Solaris/jupyter"
+python3 -m venv "$ambiente"
+"$ambiente/bin/python" -m pip install -r desktop/requirements-jupyter.txt
+```
+
+O ambiente fica fora do app e é preservado nas atualizações. O teste `npm run test:notebook` usa um perfil temporário e o Python desse ambiente ou o executável indicado em `SOLARIS_PYTHON`. Consulte o [plano de integração](docs/jupyter.md).
 
 ## Executar ou gerar o aplicativo
 
