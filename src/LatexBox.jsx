@@ -20,10 +20,64 @@ function PreviewButton({ vault, file, navigate, interactive, zoom }) {
     return () => observer.disconnect();
   }, []);
 
+  const press = useRef(null);
+  const allowClick = useRef(false);
+
+  function start(event) {
+    if (!event.isPrimary || event.button !== 0) return;
+    allowClick.current = false;
+    if (!interactive || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+
+    const pages = event.target.closest(".tex-pages");
+    const rect = pages?.getBoundingClientRect();
+    // Account for board zoom and the CSS scaling of small boxes.
+    const scale = rect?.width ? pages.offsetWidth / rect.width : 1;
+    if (pages && ((event.clientX - rect.left) * scale >= pages.clientWidth ||
+        (event.clientY - rect.top) * scale >= pages.clientHeight)) return;
+
+    press.current = {
+      id: event.pointerId, x: event.clientX, y: event.clientY,
+      pages, scale, left: pages?.scrollLeft, top: pages?.scrollTop, dragged: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function move(event) {
+    const drag = press.current;
+    if (!drag || drag.id !== event.pointerId) return;
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    // Once the pointer crosses the threshold, returning to the start is still a drag.
+    if (!drag.dragged && Math.hypot(dx, dy) <= 4) return;
+    drag.dragged = true;
+    if (drag.pages) {
+      drag.pages.scrollLeft = drag.left - dx * drag.scale;
+      drag.pages.scrollTop = drag.top - dy * drag.scale;
+    }
+  }
+
+  function finish(event) {
+    if (press.current?.id !== event.pointerId) return;
+    if (event.type === "pointerup") {
+      move(event);
+      const rect = event.currentTarget.getBoundingClientRect();
+      allowClick.current = !press.current.dragged &&
+        event.clientX >= rect.left && event.clientX < rect.right &&
+        event.clientY >= rect.top && event.clientY < rect.bottom;
+    }
+    press.current = null;
+  }
+
   return <button type="button" ref={button} className="latex-box-open latex-box-preview"
+    data-pannable={interactive && zoom > 1 ? "" : undefined}
     aria-label={t("Abrir código e PDF")} title={t("Abrir código e PDF")}
+    onPointerDown={start} onPointerMove={move} onPointerUp={finish}
+    onLostPointerCapture={finish} onPointerCancel={finish}
     onClick={event => {
-      if (interactive && !event.shiftKey && !event.metaKey && !event.ctrlKey) navigate(file);
+      // Keyboard activation has no pointer sequence.
+      const activate = event.detail === 0 || allowClick.current;
+      allowClick.current = false;
+      if (activate && interactive && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey)
+        navigate(file);
     }}>
     {visible && <Suspense fallback={t("Compilando…")}>
       <LatexPreview vault={vault} file={file} zoom={zoom} />

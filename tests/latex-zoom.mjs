@@ -42,6 +42,35 @@ Em um triângulo retângulo, os catetos $a$ e $b$ e a hipotenusa $c$ satisfazem
     }, modifier);
     assert.ok(canceled);
   }
+  async function checkPan() {
+    const pages = box.locator(".tex-pages");
+    const scroll = () => pages.evaluate(el => [el.scrollLeft, el.scrollTop]);
+    const frame = await pages.boundingBox();
+    const scale = frame.width / await pages.evaluate(el => el.offsetWidth);
+    const x = Math.round(frame.x + frame.width / 2);
+    const y = Math.round(frame.y + frame.height / 2);
+    async function drag(...points) {
+      await p.mouse.move(x, y);
+      await p.mouse.down();
+      for (const [dx, dy] of points)
+        await p.mouse.move(x + dx, y + dy, { steps: 6 });
+      await p.mouse.up();
+      await p.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+      assert.equal(await p.locator(".tex-workspace").count(), 0);
+      assert.deepEqual(await pages.boundingBox(), frame);
+    }
+    await drag([-42, -58]);
+    const [left, top] = await scroll();
+    assert.ok(Math.abs(left * scale - 42) <= 1 && Math.abs(top * scale - 58) <= 1, JSON.stringify({ left, top }));
+    await drag([22, 30], [0, 0]);
+    assert.deepEqual(await scroll(), [left, top]);
+    await drag([frame.width, frame.height]);
+    assert.deepEqual(await scroll(), [0, 0]);
+    // Dragging against the scroll limit must not count as a click either.
+    await drag([35, 35]);
+    assert.deepEqual(await scroll(), [0, 0]);
+    assert.equal(await zoom.innerText(), "125%");
+  }
   for (const layout of ["grid", "canvas", "pages"]) {
     await c.open(layout + ".sboard");
     await canvas.waitFor({ timeout: 310000 });
@@ -81,11 +110,17 @@ Em um triângulo retângulo, os catetos $a$ e $b$ e a hipotenusa $c$ satisfazem
     await c.open(layout + ".sboard");
     await canvas.waitFor();
     assert.equal(await zoom.innerText(), "125%");
+    if (layout === "canvas") {
+      await p.locator(".board-zoom-hud").getByRole("button", { name: "Aumentar zoom" }).click();
+      await eventually(async () => assert.equal(await boardZoom.innerText(), "120%"));
+    }
+    await checkPan();
+    if (layout === "canvas") assert.equal(await boardZoom.innerText(), "120%");
     await sheet.click({ position: { x: 110, y: 125 } });
     await p.locator(".tex-editor .cm-content").waitFor();
     await p.locator(".tex-output canvas").first().waitFor();
     assert.equal(await p.locator(".tex-fit").innerText(), "100%");
-    console.log("OK · lupas, gestos, ajuste, persistência e clique em " + layout);
+    console.log("OK · lupas, gestos, ajuste, persistência, arraste e clique em " + layout);
   }
   assert.equal(await c.read("Artigo.tex"), source);
 });

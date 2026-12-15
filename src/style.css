@@ -3575,7 +3575,9 @@ main { container: document / inline-size; }
   cursor: pointer;
   background: var(--hover);
 }
-.latex-box-preview .tex-pages { position: absolute; inset: 0; padding: 6px; }
+.latex-box-preview[data-pannable] { cursor: grab; touch-action: none; }
+.latex-box-preview[data-pannable]:active { cursor: grabbing; }
+.latex-box-preview .tex-pages { user-select: none; position: absolute; inset: 0; padding: 6px; }
 .latex-box-preview .tex-sheet { margin-bottom: 6px; }
 .latex-box-preview .tex-sheet:last-child { margin-bottom: 0; }
 .latex-box-preview:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
