@@ -32,8 +32,7 @@ export function CanvasTools({ active, choose, connecting }) {
   return (
     <div
       className="canvas-rail"
-      role="toolbar"
-      aria-orientation="vertical"
+      role="group"
       aria-label={t("Ferramentas do canvas")}
     >
       {tools.map(([key, Icon, label, hint]) => (

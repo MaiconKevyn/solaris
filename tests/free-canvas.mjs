@@ -78,12 +78,27 @@ await withApp(async (c) => {
   assert.equal(await rail.count(), 0);
   await c.btn("Canvas Livre").click();
   await rail.waitFor();
+  const viewport = p.locator(".board-viewport");
+  const edge = (await viewport.boundingBox()).x;
+  const title = await note.locator(".box-title-input").boundingBox();
+  await p.mouse.move(title.x + 40, title.y + title.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(edge + 4, title.y + title.height / 2, { steps: 10 });
+  await p.mouse.up();
+  await eventually(async () => {
+    assert.equal((await note.boundingBox()).x, edge);
+    assert.equal((await saved()).nodes.find(n => n.id === "idea").x, 0);
+  });
   for (const [w, h] of [
     [780, 540],
     [1120, 720],
     [1480, 850],
   ]) {
     await c.size(w, h);
+    const dock = await p.locator(".board-dock").boundingBox();
+    const tools = await rail.boundingBox();
+    assert.ok(tools.width > tools.height && tools.y >= dock.y && tools.y + tools.height <= dock.y + dock.height);
+    assert.ok(dock.y > (await viewport.boundingBox()).y + (await viewport.boundingBox()).height / 2);
     for (const el of await p
       .locator(".canvas-rail button, .board-dock > button, .board-zoom-hud button")
       .all()) {

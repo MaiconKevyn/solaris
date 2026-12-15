@@ -183,11 +183,11 @@ export function limitMove(node, others, wanted) {
   return { ...node, x, y };
 }
 
-export function resizeBox(node, others, direction, dx, dy, maxWidth = Infinity) {
+export function resizeBox(node, others, direction, dx, dy, maxWidth = Infinity, leftEdge = 12) {
   const right = node.x + node.width;
   const bottom = node.y + node.height;
   let x1 = node.x, x2 = right, y1 = node.y, y2 = bottom;
-  if (direction.includes("w")) x1 = Math.max(12, Math.min(right - 220, node.x + Math.round(dx)));
+  if (direction.includes("w")) x1 = Math.max(leftEdge, Math.min(right - 220, node.x + Math.round(dx)));
   if (direction.includes("e")) x2 = Math.min(maxWidth, Math.max(node.x + 220, right + Math.round(dx)));
   if (direction.includes("n")) y1 = Math.max(12, Math.min(bottom - 150, node.y + Math.round(dy)));
   if (direction.includes("s")) y2 = Math.max(node.y + 150, bottom + Math.round(dy));
@@ -220,7 +220,7 @@ export function nodesInRect(nodes, rect) {
 }
 
 // Move a selected group as a rigid body while respecting board margins and unselected obstacles.
-export function moveGroup(origNodes, selectedSet, rawDx, rawDy, snap = 0, maxWidth = Infinity) {
+export function moveGroup(origNodes, selectedSet, rawDx, rawDy, snap = 0, maxWidth = Infinity, leftEdge = 12) {
   const moving = origNodes.filter((n) => selectedSet.has(n.id));
   if (!moving.length) return origNodes;
   const fixed = origNodes.filter((n) => !selectedSet.has(n.id));
@@ -236,7 +236,7 @@ export function moveGroup(origNodes, selectedSet, rawDx, rawDy, snap = 0, maxWid
     dy = Math.round((minY + dy) / snap) * snap - minY;
   }
 
-  dx = Math.max(12 - minX, dx);
+  dx = Math.max(leftEdge - minX, dx);
   if (Number.isFinite(maxWidth)) {
     dx = Math.min(maxWidth - maxRight, dx);
   }

@@ -619,10 +619,6 @@ export default function Board({
 
   const clampZoom = (z) => Math.max(0.25, Math.min(3, +z.toFixed(3)));
 
-  // The floating rail occupies a fixed screen inset outside the scaled canvas.
-  const canvasInset = useCallback(() => boardRef.current?.layout === "canvas"
-    ? stageRef.current?.offsetLeft || 0 : 0, []);
-
   const zoomAt = useCallback((nextZoomRaw, clientX, clientY) => {
     const vp = viewportRef.current;
     const prevZoom = zoomRef.current;
@@ -630,8 +626,7 @@ export default function Board({
     if (Math.abs(nextZoom - prevZoom) < 0.001) return;
     if (vp) {
       const rect = vp.getBoundingClientRect();
-      const inset = canvasInset();
-      const offsetX = typeof clientX === "number" ? clientX - rect.left - inset : (rect.width - inset) / 2;
+      const offsetX = typeof clientX === "number" ? clientX - rect.left : rect.width / 2;
       const offsetY =
         typeof clientY === "number" ? clientY - rect.top : rect.height / 2;
       pendingZoomAnchorRef.current = {
@@ -643,7 +638,7 @@ export default function Board({
       };
     }
     setZoom(nextZoom);
-  }, [canvasInset]);
+  }, []);
 
   const stepZoom = useCallback(
     (delta) => {
@@ -671,7 +666,7 @@ export default function Board({
       maxX = Math.max(maxX, n.x + n.width);
       maxY = Math.max(maxY, n.y + n.height);
     }
-    const width = vp.clientWidth - canvasInset();
+    const width = vp.clientWidth;
     const pad = 48;
     const contentW = Math.max(200, maxX - minX + pad * 2);
     const contentH = Math.max(200, maxY - minY + pad * 2);
@@ -961,7 +956,7 @@ export default function Board({
   }, [vaultName, file, zoom]);
   const newBoxRef = useRef(null);
   const needsSeparation = useMemo(() => hasOverlap(board?.nodes || []), [board?.nodes]);
-  const canvasWidth = () => ((viewportRef.current?.clientWidth || 1100) - canvasInset()) / zoom;
+  const canvasWidth = () => (viewportRef.current?.clientWidth || 1100) / zoom;
   useLayoutEffect(() => {
     if (!newBoxRef.current) return;
     viewportRef.current?.querySelector(".board-box.selected")?.scrollIntoView({
@@ -1042,12 +1037,13 @@ export default function Board({
       const isPages = boardRef.current?.layout === "pages";
       const maxWidth = isPages ? PAGE_WIDTH - PAGE_PAD : Infinity;
 
+      const leftEdge = !companion && boardRef.current?.layout === "canvas" ? 0 : 12;
       if (act.kind === "group-drag") {
         setBoard((prev) => {
           if (!prev) return prev;
           return {
             ...prev,
-            nodes: moveGroup(act.origNodes, act.selectedSet, dx, dy, snap, maxWidth),
+            nodes: moveGroup(act.origNodes, act.selectedSet, dx, dy, snap, maxWidth, leftEdge),
           };
         });
         ensureInfiniteExtent();
@@ -1061,10 +1057,10 @@ export default function Board({
           nodes: prev.nodes.map((n) => {
             if (n.id !== act.id) return n;
             if (act.kind === "resize") {
-              const bounds = resizeBox(act.original, prev.nodes, act.direction, dx, dy, maxWidth);
+              const bounds = resizeBox(act.original, prev.nodes, act.direction, dx, dy, maxWidth, leftEdge);
               return { ...n, ...bounds };
             }
-            const minX = isPages ? PAGE_PAD : 12;
+            const minX = isPages ? PAGE_PAD : leftEdge;
             let nextX = Math.max(minX, Math.round(act.origX + dx));
             if (isPages) {
               nextX = Math.min(Math.max(PAGE_PAD, PAGE_WIDTH - PAGE_PAD - n.width), nextX);
@@ -1107,7 +1103,7 @@ export default function Board({
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
     };
-  }, [change]);
+  }, [change, companion]);
 
   React.useImperativeHandle(insertRef, () => (spec) => addNode(spec.type, null, spec));
   if (!board) {
@@ -1321,7 +1317,7 @@ export default function Board({
     if (!sel.size) return;
     commit((prev) => ({
       ...prev,
-      nodes: moveGroup(prev.nodes, sel, dx, dy),
+      nodes: moveGroup(prev.nodes, sel, dx, dy, 0, Infinity, freeCanvas ? 0 : 12),
     }));
   };
   pasteNodeRef.current = async (detected) => {
@@ -1555,7 +1551,7 @@ export default function Board({
   function focusNodes(nodes) {
     const vp = viewportRef.current;
     const box = bounds(nodes);
-    const width = vp.clientWidth - canvasInset();
+    const width = vp.clientWidth;
     const nextZoom = clampZoom(Math.min(1.2, width/(box.width+60), vp.clientHeight/(box.height+110)));
     const worldX = box.x+box.width/2, worldY = box.y+box.height/2;
     const offsetX = width/2, offsetY = vp.clientHeight/2;
@@ -2145,8 +2141,6 @@ export default function Board({
           commit(prev=>({...prev,nodes:prev.nodes.map(n=>ids.has(n.id)?{...n,area}:n)}));
         }}/>}
       <div className="board-body">
-        {freeCanvas && <CanvasTools choose={chooseTool} connecting={connectFrom}
-          active={connectMode ? "connect" : annotating && annotationTools.settings.tool === "eraser" ? "eraser" : pointerTool} />}
         {selectedNote && <CanvasFormat node={selectedNote} viewport={viewportRef} zoom={zoom}
           change={text => {
             setEditingId(selectedNote.id);
@@ -2540,6 +2534,8 @@ export default function Board({
 
 
       <div className="board-dock" role="toolbar" aria-label={t("Adicionar box ao quadro")}>
+        {freeCanvas && <CanvasTools choose={chooseTool} connecting={connectFrom}
+          active={connectMode ? "connect" : annotating && annotationTools.settings.tool === "eraser" ? "eraser" : pointerTool} />}
         {companion && isCanvas && <div className="canvas-tools">
           <button className="icon" title={t("Selecionar")} aria-pressed={pointerTool==="select"}
             onClick={()=>{setConnectMode(false);setPointerTool("select")}}><MousePointer2 size={16}/></button>
