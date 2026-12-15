@@ -1,5 +1,6 @@
 import React, { memo } from "react";
-import { Copy, Pin } from "lucide-react";
+import { plotSource } from "./notebookStudio.mjs";
+import { Expand, Copy, Pin } from "lucide-react";
 import DOMPurify from "dompurify";
 import { sourceText } from "../desktop/notebook.mjs";
 import { t } from "../desktop/i18n.mjs";
@@ -14,15 +15,34 @@ function safeTable(html) {
   });
 }
 
-export const NotebookOutput = memo(function NotebookOutput({ output, vault, boards, pin, notify }) {
-  const data = output.data || {};
-  for (const mime of ["image/png", "image/jpeg"]) {
-    const bytes = sourceText(data[mime]).replace(/\s/g, "");
-    if (!bytes || !/^[A-Za-z0-9+/]+=*$/.test(bytes)) continue;
-    const plot = "data:" + mime + ";base64," + bytes;
+export const NotebookOutput = memo(function NotebookOutput({
+  output,
+  vault,
+  boards,
+  pin,
+  notify,
+  onExpand,
+  inkId,
+  children,
+}) {
+  const plot = plotSource(output);
+  if (plot) {
     return (
       <div className="nb-plot">
-        <img src={plot} alt={t("Gráfico do notebook")} />
+        <div className="nb-frame" data-ink={inkId}>
+          <img src={plot} alt={t("Gráfico do notebook")} onDoubleClick={onExpand} />
+          {children}
+          {onExpand && (
+            <button
+              className="nb-expand"
+              title={t("Ampliar gráfico")}
+              aria-label={t("Ampliar gráfico")}
+              onClick={onExpand}
+            >
+              <Expand size={16} />
+            </button>
+          )}
+        </div>
         {vault && (
           <div className="nb-plot-actions">
             <button
@@ -61,6 +81,13 @@ export const NotebookOutput = memo(function NotebookOutput({ output, vault, boar
       </div>
     );
   }
+  return <TextOutput output={output} />;
+});
+
+// Formatting a table with hundreds of rows should not run again on every
+// keystroke, pointer gesture or slide change in the surrounding notebook.
+const TextOutput = memo(function TextOutput({ output }) {
+  const data = output.data || {};
   const table = safeTable(sourceText(data["text/html"]));
   if (table) return <div className="nb-table" dangerouslySetInnerHTML={{ __html: table }} />;
   const error = output.output_type === "error";

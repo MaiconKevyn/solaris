@@ -42,6 +42,8 @@ export function parseNotebook(text) {
     // IDs are part of the v4.5 schema. Earlier notebooks acquire them on edit.
     book.nbformat_minor = Math.max(book.nbformat_minor, 5);
     const ids = new Set();
+    const reserved = new Set(book.cells.map(cell => cell?.id));
+    const nextSuffix = new Map();
     for (const cell of book.cells) {
       if (
         !record(cell) ||
@@ -57,8 +59,17 @@ export function parseNotebook(text) {
           !(cell.execution_count === null || Number.isInteger(cell.execution_count)))
       )
         return null;
-      if (typeof cell.id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(cell.id) || ids.has(cell.id))
-        cell.id = crypto.randomUUID();
+      if (typeof cell.id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(cell.id) || ids.has(cell.id)) {
+        // Keep references to legacy cells stable across read-only sessions.
+        let hash = 2166136261;
+        for (const ch of cell.cell_type + sourceText(cell.source))
+          hash = Math.imul(hash ^ ch.codePointAt(0), 16777619);
+        const base = "cell-" + (hash >>> 0).toString(36);
+        let suffix = nextSuffix.get(base) || 0;
+        do cell.id = base + "-" + suffix++;
+        while (ids.has(cell.id) || reserved.has(cell.id));
+        nextSuffix.set(base, suffix);
+      }
       ids.add(cell.id);
     }
     return book;

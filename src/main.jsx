@@ -331,6 +331,7 @@ function App() {
     [sidebar, showSidebar] = useState(true);
   // The study and map workspaces borrow the file column while they are active.
   const [workspace,setWorkspace] = useState("");
+  const [notebookTools, setNotebookTools] = useState(null);
   const [canvasHeader, setCanvasHeader] = useState(null);
   const [canvasOptions, setCanvasOptions] = useState(null);
   const [freeCanvas, setFreeCanvas] = useState(false);
@@ -2399,6 +2400,7 @@ function App() {
                 {titleField}
               </div>
               <div className="actions">
+                {kind === "notebook" && <div ref={setNotebookTools} className="nb-slot" />}
                 {kind === "notebook" && (
                   <div className="segment notebook-width" role="group" aria-label={t("Largura do notebook")}>
                     {[
@@ -2841,7 +2843,7 @@ function App() {
 
                 {kind === "notebook" && (
                   <Suspense fallback={<p className="hint">{t("Notebook Jupyter")}</p>}>
-                    <Notebook key={file.viewId} initial={file.content} file={file.name}
+                    <Notebook key={file.viewId} tools={notebookTools} storageKey={vault.storageKey} initial={file.content} file={file.name}
                       layout={mdLayout}
                       vault={vault.id} entries={entries} dark={dark} notify={notify}
                       change={edit} navigate={navigate} onMissing={setLinkPrompt}

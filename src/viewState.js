@@ -24,8 +24,10 @@ export function flushViewState() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
   } catch {
-    // ignore quota errors
+    dirty = true;
+    return false;
   }
+  return true;
 }
 
 function scheduleFlush() {
@@ -53,13 +55,18 @@ export function patchViewState(vaultName, filePath, patch, immediate = false) {
     all[vaultName] = {};
   }
   const bucket = all[vaultName];
+  const previous = bucket[filePath];
   bucket[filePath] = {
     ...(bucket[filePath] || {}),
     ...patch,
     updatedAt: Date.now(),
   };
 
-  const keys = Object.keys(bucket);
+  // Saved annotation strokes and presentations are authored content, not disposable scroll hints.
+  const keys = Object.keys(bucket).filter((key) => {
+    const studio = bucket[key]?.notebook;
+    return !studio?.marks?.length && !studio?.routes?.length;
+  });
   if (keys.length > MAX_ENTRIES_PER_VAULT) {
     keys
       .sort((a, b) => (bucket[a]?.updatedAt || 0) - (bucket[b]?.updatedAt || 0))
@@ -67,8 +74,13 @@ export function patchViewState(vaultName, filePath, patch, immediate = false) {
       .forEach((k) => delete bucket[k]);
   }
   dirty = true;
-  if (immediate) flushViewState();
-  else scheduleFlush();
+  if (!immediate) scheduleFlush();
+  else if (flushViewState() === false) {
+    if (previous) bucket[filePath] = previous;
+    else delete bucket[filePath];
+    return false;
+  }
+  return true;
 }
 
 export function renameViewState(vaultName, oldPath, newPath) {

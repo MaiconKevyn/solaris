@@ -1,5 +1,11 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  Presentation,
+  Palette,
+  ListOrdered,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  ChevronRight,
   ArrowDown,
   ArrowUp,
   BookOpen,
@@ -13,7 +19,7 @@ import {
   LoaderCircle,
   Pencil,
   Play,
-  Plus,
+  FilePlus2,
   RotateCcw,
   Square,
   Terminal,
@@ -22,13 +28,20 @@ import {
 } from "lucide-react";
 import { newCell, parseNotebook, sourceText } from "../desktop/notebook.mjs";
 import { t } from "../desktop/i18n.mjs";
-import LaserOverlay, { LaserToolIcon } from "./LaserOverlay";
+import { createPortal } from "react-dom";
+import { getViewState, patchViewState } from "./viewState";
+import NotebookDesign, { designStyle } from "./NotebookDesign";
+import NotebookRoutes from "./NotebookRoutes";
+import NotebookStage from "./NotebookStage";
+import { Marks, useNotebookLaser } from "./NotebookLaser";
+import { describeCells, highlights, resolveSteps } from "./notebookStudio.mjs";
 import PythonEditor from "./PythonEditor";
 import { NotebookOutput } from "./NotebookOutput";
 import Preview from "./Preview";
 import ZoomControls from "./ZoomControls";
 import { useDocumentWheelZoom } from "./documentWheelZoom";
 import "./notebook.css";
+import "./notebookStudio.css";
 
 const api = window.solaris;
 function Tool({ icon: Icon, label, text, ...props }) {
@@ -82,7 +95,79 @@ export default function Notebook(props) {
   const [progress, setProgress] = useState("");
   const [dirty, setDirty] = useState(new Set());
   const [env, setEnv] = useState({});
-  const [laser, setLaser] = useState(false);
+  const { tools, storageKey } = props;
+  const [prefs, setPrefs] = useState(() => getViewState(storageKey, file)?.notebook || {});
+  const [dialog, panel] = useState(null);
+  const [stage, present] = useState(null);
+  const anchor = useRef(null);
+  const { reader = false, style = {}, marks = [], routes = [], route } = prefs;
+  const activeRoute = routes.find((r) => r.id === route);
+  const theme =
+    style.theme && style.theme !== "auto"
+      ? style.theme
+      : reader
+        ? dark
+          ? "night"
+          : "editorial"
+        : "auto";
+  const isDark = theme === "auto" ? dark : ["stage", "night"].includes(theme);
+  const foldKey = reader ? "readFolds" : "editFolds";
+  const { all = reader, exceptions = [] } = prefs[foldKey] || {};
+  function update(change) {
+    const next = { ...prefs, ...change };
+    const authored = "marks" in change || "routes" in change;
+    if (patchViewState(storageKey, file, { notebook: next }, authored) === false) {
+      notify(t("Sem espaço para salvar as preferências do notebook."));
+      return false;
+    }
+    setPrefs(next);
+    return true;
+  }
+  function keepPosition(change) {
+    const pane = scroll.current,
+      top = pane.getBoundingClientRect().top;
+    const cell = Array.from(pane.querySelectorAll(".nb-cell")).find(
+      (el) => el.getBoundingClientRect().bottom > top,
+    );
+    if (cell && pane.scrollTop > 0) anchor.current = { cell, y: cell.getBoundingClientRect().top };
+    update(change);
+  }
+  useLayoutEffect(() => {
+    if (anchor.current) {
+      const { cell, y } = anchor.current;
+      scroll.current.scrollTop += cell.getBoundingClientRect().top - y;
+      anchor.current = null;
+    }
+  }, [prefs]);
+  function switchMode(reader) {
+    showSettings(false);
+    if (reader) edit(null);
+    keepPosition({ reader });
+  }
+  function openStage(steps = activeRoute?.steps, plot) {
+    const items = describeCells(book.cells);
+    const sequence = plot
+      ? items.flatMap((i) => i.images.map((img) => ({ cell: img.cell, plot: img.position })))
+      : steps || highlights(items);
+    const resolved = resolveSteps(items, sequence);
+    if (!resolved.length) {
+      notify(t("Nenhuma etapa disponível. Confira o roteiro."));
+      return;
+    }
+    panel(null);
+    present({
+      steps: resolved,
+      start: plot
+        ? Math.max(
+            0,
+            resolved.findIndex(
+              (item) => item.image.cell === plot.cell && item.image.position === plot.position,
+            ),
+          )
+        : 0,
+      gallery: !!plot,
+    });
+  }
   const [settings, showSettings] = useState(false);
   const [error, warn] = useState("");
   const [removed, setRemoved] = useState(null);
@@ -91,29 +176,14 @@ export default function Notebook(props) {
     cancel = useRef(false);
   const model = useRef(book);
   useDocumentWheelZoom(scroll, onStep);
-  useEffect(() => {
-    if (!scroll.current) return;
-    function shortcut(event) {
-      if (
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.repeat ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.shiftKey ||
-        event.target.isContentEditable ||
-        event.target.closest?.("input, textarea, select, dialog, [role=dialog]")
-      )
-        return;
-      if (event.key.toLowerCase() === "l") {
-        event.preventDefault();
-        setLaser((active) => !active);
-      } else if (event.key === "Escape") setLaser(false);
-    }
-    window.addEventListener("keydown", shortcut);
-    return () => window.removeEventListener("keydown", shortcut);
-  }, []);
+  const saveMarks = (marks) => update({ marks });
+  const laser = useNotebookLaser({
+    root: scroll,
+    vault,
+    saved: marks,
+    save: saveMarks,
+    paused: !!stage || !!dialog,
+  });
   useEffect(
     () =>
       api.onPythonProgress((id, text) => {
@@ -206,7 +276,7 @@ export default function Notebook(props) {
     }
   }
   async function run(list, forward = false, restart = false) {
-    if (locked || executing.current || !python) return;
+    if (reader || locked || executing.current || !python) return;
     executing.current = true;
     cancel.current = false;
     warn("");
@@ -284,71 +354,154 @@ export default function Notebook(props) {
     }
   }
   const executable = cells.filter((c) => c.cell_type === "code" && sourceText(c.source).trim());
+  const items = dialog === "routes" ? describeCells(cells) : [];
+  const previewProps = { dark: isDark, file, vault, entries, navigate, notify, onMissing };
   return (
-    <div className="notebook">
-      <div className="nb-bar">
+    <div className="notebook" data-reader={reader} data-theme-nb={theme} style={designStyle(style)}>
+      {tools &&
+        createPortal(
+          <div role="group" aria-label={t("Modo do notebook")} className="segment nb-modes">
+            <Tool
+              icon={Code2}
+              label={t("Explorar")}
+              text={t("Explorar")}
+              aria-pressed={!reader}
+              onClick={() => switchMode(false)}
+            />
+            <Tool
+              icon={BookOpen}
+              label={t("Ler")}
+              text={t("Ler")}
+              aria-pressed={reader}
+              disabled={locked}
+              onClick={() => switchMode(true)}
+            />
+            <Tool
+              icon={Presentation}
+              label={t("Apresentar")}
+              text={t("Apresentar")}
+              title={t("Apresentar") + " · " + (activeRoute?.name || t("Automático"))}
+              disabled={locked || blank}
+              onClick={() => openStage()}
+            />
+          </div>,
+          tools,
+        )}
+      {dialog === "design" && (
+        <NotebookDesign
+          style={style}
+          change={(style) => keepPosition({ style })}
+          close={() => panel(null)}
+        />
+      )}
+      {dialog === "routes" && (
+        <NotebookRoutes
+          items={items}
+          automatic={highlights(items)}
+          routes={routes}
+          active={activeRoute}
+          save={update}
+          close={() => panel(null)}
+          present={openStage}
+        />
+      )}
+      {stage && (
+        <NotebookStage
+          {...stage}
+          preview={previewProps}
+          name={stage.gallery ? t("Gráficos") : activeRoute?.name || t("Automático")}
+          close={() => present(null)}
+          theme={style.theme || "auto"}
+          saved={marks}
+          save={saveMarks}
+        />
+      )}
+      <div className="nb-bar" data-laser={laser.active}>
+        {!reader && (
+          <>
+            <Tool
+              icon={Code2}
+              label={t("Adicionar código")}
+              text={t("Código")}
+              disabled={locked}
+              onClick={() => insert(newCell())}
+            />
+            <Tool
+              icon={FilePlus2}
+              label={t("Adicionar Markdown")}
+              text="Markdown"
+              disabled={locked}
+              onClick={() => insert(newCell("markdown"))}
+            />
+            <i />
+            <Tool
+              icon={Play}
+              label={t("Executar tudo")}
+              text={t("Executar tudo")}
+              disabled={locked || !python || !executable.length}
+              onClick={() => run(executable)}
+            />
+            <Tool
+              icon={Square}
+              label={t("Interromper")}
+              disabled={!running}
+              onClick={() => stop()}
+            />
+            <Tool
+              icon={RotateCcw}
+              label={t("Reiniciar kernel")}
+              disabled={locked || !env.version}
+              onClick={() => run([], false, true)}
+            />
+            <Tool
+              icon={Eraser}
+              label={t("Limpar saídas")}
+              disabled={locked || !cells.some((c) => c.outputs?.length)}
+              onClick={() => save(cells.map(cleared))}
+            />
+            <i />
+          </>
+        )}
         <Tool
-          icon={Plus}
-          label={t("Adicionar código")}
-          text={t("Código")}
-          disabled={locked}
-          onClick={() => insert(newCell())}
+          icon={all ? ChevronsUpDown : ChevronsDownUp}
+          label={all ? t("Expandir todos os códigos") : t("Recolher todos os códigos")}
+          text={reader ? (all ? t("Mostrar código") : t("Ocultar código")) : null}
+          disabled={!cells.some((c) => c.cell_type === "code")}
+          onClick={() => keepPosition({ [foldKey]: { all: !all } })}
         />
         <Tool
-          icon={Plus}
-          label={t("Adicionar Markdown")}
-          text="Markdown"
+          icon={Palette}
+          label={t("Estilo do notebook")}
+          text={t("Estilo")}
+          onClick={() => panel("design")}
+        />
+        <Tool
+          icon={ListOrdered}
+          label={t("Roteiros")}
+          text={t("Roteiros")}
           disabled={locked}
-          onClick={() => insert(newCell("markdown"))}
+          onClick={() => panel("routes")}
         />
         <i />
-        <Tool
-          icon={Play}
-          label={t("Executar tudo")}
-          text={t("Executar tudo")}
-          disabled={locked || !python || !executable.length}
-          onClick={() => run(executable)}
-        />
-        <Tool icon={Square} label={t("Interromper")} disabled={!running} onClick={() => stop()} />
-        <Tool
-          icon={RotateCcw}
-          label={t("Reiniciar kernel")}
-          disabled={locked || !env.version}
-          onClick={() => run([], false, true)}
-        />
-        <Tool
-          icon={Eraser}
-          label={t("Limpar saídas")}
-          disabled={locked || !cells.some((c) => c.outputs?.length)}
-          onClick={() => save(cells.map(cleared))}
-        />
-        <i />
-        <Tool
-          icon={LaserToolIcon}
-          className="laser-tool-btn"
-          label={t("Laser")}
-          text={t("Laser")}
-          title={t("Laser vermelho · Arraste para apontar (L) · Esc para sair")}
-          aria-pressed={laser}
-          aria-keyshortcuts="L"
-          onClick={() => setLaser((active) => !active)}
-        />
+        {laser.tools}
         <div className="nb-space" />
-        <button
-          className="nb-kernel"
-          title={env.standard && !env.version ? t("Ambiente automático") : env.python}
-          aria-label={t("Ambiente Python")}
-          aria-expanded={settings}
-          onClick={() => showSettings(!settings)}
-        >
-          {running ? (
-            <LoaderCircle size={15} className="nb-spin" />
-          ) : (
-            <span className={env.version ? "nb-ready" : ""} />
-          )}
-          {running === true ? phase : "Python" + (env.version ? " " + env.version : "")}
-          <ChevronDown size={13} />
-        </button>
+        {!reader && (
+          <button
+            className="nb-kernel"
+            title={env.standard && !env.version ? t("Ambiente automático") : env.python}
+            aria-label={t("Ambiente Python")}
+            aria-expanded={settings}
+            onClick={() => showSettings(!settings)}
+          >
+            {running ? (
+              <LoaderCircle size={15} className="nb-spin" />
+            ) : (
+              <span className={env.version ? "nb-ready" : ""} />
+            )}
+            {running === true ? phase : "Python" + (env.version ? " " + env.version : "")}
+            <ChevronDown size={13} />
+          </button>
+        )}
         <ZoomControls {...{ zoom, onStep, onReset }} />
       </div>
       {settings && (
@@ -396,7 +549,7 @@ export default function Notebook(props) {
           <Tool icon={X} label={t("Fechar")} onClick={() => warn("")} />
         </div>
       )}
-      {removed && (
+      {!reader && removed && (
         <div className="nb-message">
           {t("Célula removida.")}
           <button
@@ -412,21 +565,18 @@ export default function Notebook(props) {
         </div>
       )}
       <div className="nb-scroll" ref={scroll}>
-        {laser && (
-          <div className="nb-laser">
-            <LaserOverlay active label={t("Ponteiro laser do notebook")} />
-          </div>
-        )}
+        {laser.layer}
         <div className="nb-sheet" data-layout={layout} style={{ zoom }}>
           {cells.map((cell, i) => {
             const { id, cell_type: type } = cell;
             const code = type === "code",
               markdown = type === "markdown";
-            const active = id === selected;
+            const active = !reader && id === selected;
+            const folded = code && all !== exceptions.includes(id);
             const source = sourceText(cell.source);
             const preview = markdown && editing !== id && source.length > 0;
             const toggle = () => {
-              if (locked) return;
+              if (reader || locked) return;
               edit(preview ? id : null);
               select(id);
               if (preview) focusCell(id);
@@ -435,12 +585,14 @@ export default function Notebook(props) {
               <section
                 key={id}
                 id={"cell-" + id}
+                data-ink={id}
+                data-folded={folded}
                 tabIndex={-1}
                 className={"nb-cell nb-" + type + (active ? " active" : "")}
                 onMouseDown={() => select(id)}
                 onFocus={() => select(id)}
                 onKeyDown={(e) => {
-                  if (locked || e.defaultPrevented || e.key !== "Enter") return;
+                  if (reader || locked || e.defaultPrevented || e.key !== "Enter") return;
                   if (e.shiftKey || e.metaKey || e.ctrlKey) {
                     e.preventDefault();
                     if (code) run([cell], e.shiftKey);
@@ -451,102 +603,129 @@ export default function Notebook(props) {
                   } else if (e.target === e.currentTarget && preview) toggle();
                 }}
               >
-                <div className="nb-gutter">
+                <Marks marks={laser.marks} id={id} />
+                {!reader && (
+                  <div className="nb-gutter">
+                    {code ? (
+                      <>
+                        <Tool
+                          icon={running === id ? LoaderCircle : Play}
+                          className={running === id ? "nb-spin" : ""}
+                          label={t("Executar célula {0}", i + 1)}
+                          disabled={locked || !python}
+                          onClick={() => run([cell])}
+                        />
+                        <small>[{running === id ? "*" : (cell.execution_count ?? " ")}]</small>
+                      </>
+                    ) : markdown ? (
+                      <Tool
+                        icon={preview ? Pencil : Check}
+                        disabled={locked}
+                        label={preview ? t("Editar Markdown") : t("Visualizar Markdown")}
+                        onClick={toggle}
+                      />
+                    ) : (
+                      <FileText size={15} />
+                    )}
+                  </div>
+                )}
+                <div className="nb-main">
                   {code ? (
                     <>
                       <Tool
-                        icon={running === id ? LoaderCircle : Play}
-                        className={running === id ? "nb-spin" : ""}
-                        label={t("Executar célula {0}", i + 1)}
-                        disabled={locked || !python}
-                        onClick={() => run([cell])}
+                        className="nb-fold"
+                        aria-expanded={!folded}
+                        icon={folded ? ChevronRight : ChevronDown}
+                        label={
+                          folded
+                            ? t("Expandir código da célula {0}", i + 1)
+                            : t("Recolher código da célula {0}", i + 1)
+                        }
+                        text={reader || folded ? t("Código") : null}
+                        onClick={() =>
+                          keepPosition({
+                            [foldKey]: {
+                              all,
+                              exceptions: exceptions.includes(id)
+                                ? exceptions.filter((item) => item !== id)
+                                : [...exceptions, id],
+                            },
+                          })
+                        }
                       />
-                      <small>[{running === id ? "*" : (cell.execution_count ?? " ")}]</small>
+                      <div hidden={folded}>
+                        <PythonEditor
+                          source={source}
+                          dark={isDark}
+                          disabled={locked || reader}
+                          onChange={(value) => {
+                            if (cell.outputs.length) setDirty((prev) => new Set(prev).add(id));
+                            patch(id, { source: value });
+                          }}
+                          onRun={(forward) => run([cell], forward)}
+                        />
+                      </div>
                     </>
-                  ) : markdown ? (
-                    <Tool
-                      icon={preview ? Pencil : Check}
-                      disabled={locked}
-                      label={preview ? t("Editar Markdown") : t("Visualizar Markdown")}
-                      onClick={toggle}
-                    />
-                  ) : (
-                    <FileText size={15} />
-                  )}
-                </div>
-                <div className="nb-main">
-                  {code ? (
-                    <PythonEditor
-                      source={source}
-                      dark={dark}
-                      disabled={locked}
-                      onChange={(value) => {
-                        if (cell.outputs.length) setDirty((prev) => new Set(prev).add(id));
-                        patch(id, { source: value });
-                      }}
-                      onRun={(forward) => run([cell], forward)}
-                    />
                   ) : preview ? (
                     <div onDoubleClick={toggle}>
-                      <Preview
-                        text={source}
-                        {...{ dark, file, vault, entries, navigate, notify, onMissing }}
-                      />
+                      <Preview text={source} {...previewProps} />
                     </div>
                   ) : (
                     <textarea
                       className="nb-text"
                       aria-label={markdown ? "Markdown" : "Raw"}
                       placeholder={markdown ? "Markdown" : "Raw"}
-                      readOnly={locked}
+                      readOnly={locked || reader}
                       value={source}
                       onChange={(e) => patch(id, { source: e.target.value })}
                     />
                   )}
-                  <div className="nb-tools">
-                    {!cell.attachments && (markdown || code) && (
+                  {!reader && (
+                    <div className="nb-tools">
+                      {!cell.attachments && (markdown || code) && (
+                        <Tool
+                          icon={code ? FileText : Code2}
+                          label={code ? t("Converter em Markdown") : t("Converter em código")}
+                          disabled={locked || !!cell.outputs?.length}
+                          onClick={() => {
+                            const converted = {
+                              ...newCell(code ? "markdown" : "code"),
+                              id,
+                              source,
+                              metadata: cell.metadata,
+                            };
+                            save(cells.map((c) => (c === cell ? converted : c)));
+                            edit(code ? id : null);
+                            focusCell(id);
+                          }}
+                        />
+                      )}
                       <Tool
-                        icon={code ? FileText : Code2}
-                        label={code ? t("Converter em Markdown") : t("Converter em código")}
-                        disabled={locked || !!cell.outputs?.length}
-                        onClick={() => {
-                          const converted = {
-                            ...newCell(code ? "markdown" : "code"),
-                            id,
-                            source,
-                            metadata: cell.metadata,
-                          };
-                          save(cells.map((c) => (c === cell ? converted : c)));
-                          edit(code ? id : null);
-                          focusCell(id);
-                        }}
+                        icon={ArrowUp}
+                        label={t("Mover célula para cima")}
+                        disabled={locked || !i}
+                        onClick={() => move(i, -1)}
                       />
-                    )}
-                    <Tool
-                      icon={ArrowUp}
-                      label={t("Mover célula para cima")}
-                      disabled={locked || !i}
-                      onClick={() => move(i, -1)}
-                    />
-                    <Tool
-                      icon={ArrowDown}
-                      label={t("Mover célula para baixo")}
-                      disabled={locked || i === cells.length - 1}
-                      onClick={() => move(i, 1)}
-                    />
-                    <Tool
-                      icon={Copy}
-                      label={t("Duplicar célula")}
-                      disabled={locked}
-                      onClick={() => insert({ ...cleared(cell), id: crypto.randomUUID() }, i + 1)}
-                    />
-                    <Tool
-                      icon={Trash2}
-                      label={t("Remover célula")}
-                      disabled={locked}
-                      onClick={() => remove(i)}
-                    />
-                  </div>
+                      <Tool
+                        icon={ArrowDown}
+                        label={t("Mover célula para baixo")}
+                        disabled={locked || i === cells.length - 1}
+                        onClick={() => move(i, 1)}
+                      />
+                      <Tool
+                        icon={Copy}
+                        label={t("Duplicar célula")}
+                        disabled={locked}
+                        onClick={() => insert({ ...cleared(cell), id: crypto.randomUUID() }, i + 1)}
+                      />
+                      <Tool
+                        icon={Trash2}
+                        label={t("Remover célula")}
+                        disabled={locked}
+                        onClick={() => remove(i)}
+                      />
+                    </div>
+                  )}
                   {running === id && progress && (
                     <pre className="nb-progress" role="status">
                       {progress}
@@ -558,7 +737,17 @@ export default function Notebook(props) {
                         <small>{t("Código alterado desde a última execução.")}</small>
                       )}
                       {cell.outputs.map((output, j) => (
-                        <NotebookOutput key={j} {...{ output, vault, boards, pin, notify }} />
+                        <NotebookOutput
+                          key={j}
+                          {...{ output, boards, pin, notify }}
+                          vault={reader ? null : vault}
+                          inkId={id + "-" + j}
+                          onExpand={
+                            locked ? null : () => openStage(null, { cell: id, position: j })
+                          }
+                        >
+                          <Marks marks={laser.marks} id={id + "-" + j} />
+                        </NotebookOutput>
                       ))}
                     </div>
                   )}
@@ -566,7 +755,7 @@ export default function Notebook(props) {
               </section>
             );
           })}
-          {blank && (
+          {!reader && blank && (
             <div className="nb-start">
               <div>
                 <Code2 size={15} /> <kbd>Shift + Enter</kbd> {t("Executar e avançar")}

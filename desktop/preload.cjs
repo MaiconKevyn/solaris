@@ -3,7 +3,7 @@ const api = {};
 for (const action of [
   "current",
   "pythonInfo", "choosePython", "startPython", "runPython",
-  "interruptPython", "stopPython", "copyPlot",
+  "interruptPython", "stopPython", "copyPlot", "notebookDetail", "notebookFullscreen",
   "choose",
   "setLanguage",
   "list",

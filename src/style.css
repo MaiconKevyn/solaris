@@ -3471,7 +3471,7 @@ main { container: document / inline-size; }
   .markup-opacity { font-size:12px; }
   .markup-row .markup-group { gap: 1px; }
   .markup-tool-btn { width: 28px; }
-  .toolbar .segment:not(.notebook-width) button svg { display:none; }
+  .toolbar .segment:not(.notebook-width, .nb-modes) button svg { display:none; }
   .toolbar .actions { gap:2px; }
   .toolbar .type { flex-basis:100%; }
   .pdf-annotator .doc-subbar-group { flex-wrap:wrap; }
