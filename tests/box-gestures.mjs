@@ -41,3 +41,73 @@ for (const type of ["Excalidraw", "HTML"]) {
     console.log("OK", type, "movimento, tamanho, persistência e edição");
   });
 }
+
+await withApp(async c => {
+  const file = "Tamanhos.sboard";
+  const types = ["sticky", "markdown", "code", "excalidraw", "image", "pdf", "html", "mermaid", "youtube"];
+  const nodes = types.map((type, i) => ({
+    id: type, type, x: 60 + (i % 3) * 315, y: 50 + Math.floor(i / 3) * 206,
+    width: 265, height: 190, title: type === "sticky" ? "Post-it" : type,
+    text: type === "mermaid" ? "flowchart LR\nA --> B" : "Ideia para amanhã",
+  }));
+  await c.write(file, JSON.stringify({ layout: "canvas", nodes, edges: [] }));
+  const p = await c.launch();
+  await c.size(1400, 900);
+  const box = type => p.locator(`[data-node-id="${type}"]`);
+  const resize = async (type, width, height) => {
+    const frame = box(type);
+    const handle = frame.locator('[data-direction="se"]');
+    const before = await frame.boundingBox();
+    const r = await handle.boundingBox();
+    const x = r.x + r.width / 2, y = r.y + r.height / 2;
+    assert.ok(await handle.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+    }), type);
+    await p.mouse.move(x, y);
+    await p.mouse.down();
+    await p.mouse.move(x + width - before.width, y + height - before.height, { steps: 5 });
+    await p.mouse.up();
+    await eventually(async () => {
+      assert.deepEqual(await frame.boundingBox(), { ...before, width, height }, type);
+    }, 1500);
+  };
+  const field = box("sticky").locator(".sticky-text");
+  const font = () => field.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  await field.waitFor();
+  await p.evaluate(() => document.fonts.ready);
+  const original = await font();
+  for (const type of types) {
+    await resize(type, 84, 61);
+    const body = await box(type).locator(".board-box-body").boundingBox();
+    assert.ok(body.height > 30 && body.width <= 84, type);
+  }
+  const small = await font();
+  assert.ok(small > 0 && small < original);
+  await c.shot("boxes-compactos");
+  await resize("sticky", 1, 1);
+  await resize("sticky", 305, 202);
+  assert.ok(await font() > original);
+  await p.keyboard.press("Meta+z");
+  await eventually(async () => assert.equal((await box("sticky").boundingBox()).width, 1));
+  await p.keyboard.press("Meta+Shift+z");
+  await eventually(async () => assert.equal((await box("sticky").boundingBox()).width, 305));
+  const text = "Revisar o relatório com a equipe.\n".repeat(10);
+  await field.fill(text);
+  await resize("sticky", 120, 90);
+  const fitted = await font();
+  assert.ok(fitted > 0 && fitted < small);
+  assert.ok(await field.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth));
+  await eventually(async () => {
+    const saved = JSON.parse(await c.read(file)).nodes;
+    assert.equal(saved[0].text, text);
+    for (const n of saved) assert.deepEqual([n.width, n.height], n.type === "sticky" ? [120, 90] : [84, 61]);
+  });
+  await c.close();
+  const reopened = await c.launch();
+  const restored = reopened.locator(".sticky-text");
+  assert.equal(await restored.inputValue(), text);
+  await reopened.evaluate(() => document.fonts.ready);
+  await eventually(async () => assert.equal(await restored.evaluate(el => parseFloat(getComputedStyle(el).fontSize)), fitted));
+  console.log("OK · nove formatos compactos, post-it em 1 × 1, ampliação, desfazer, refazer e reabertura");
+});

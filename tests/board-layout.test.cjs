@@ -32,7 +32,7 @@ test("arraste e redimensionamento param nas quatro bordas dos vizinhos", async (
   assert.deepEqual([resized.width, resized.height], [285, 230]);
   assert.deepEqual(resizeBox(box, sides, "nw", -500, -500), { x: 285, y: 275, width: 265, height: 225 });
   assert.deepEqual(resizeBox(box, [], "nw", -500, -500), { x: 12, y: 12, width: 538, height: 488 });
-  assert.deepEqual(resizeBox(box, [], "nw", 500, 500), { x: 330, y: 350, width: 220, height: 150 });
+  assert.deepEqual(resizeBox(box, [], "nw", 500, 500), { x: 549, y: 499, width: 1, height: 1 });
 });
 
 test("separar uma pilha antiga mantém os blocos livres e seus conteúdos", async () => {
@@ -333,9 +333,22 @@ test("highlight de linha de pasta (estilos solid e grouped) e guia nos arquivos 
   assert.equal(findAncestorProjectGuide("Design/Logo.md", folderColors, folderHighlights), null);
 });
 
-test("Markdown permite caixas compactas mantendo a borda oposta fixa", async () => {
+test("redimensionar pelas oito alças mantém a borda oposta e permite voltar a ampliar", async () => {
   const { resizeBox } = await layout;
-  const box = { id: "a", type: "markdown", x: 40, y: 40, width: 320, height: 220 };
-  assert.deepEqual(resizeBox(box, [], "nw", 500, 500), { x: 180, y: 164, width: 180, height: 96 });
-  assert.deepEqual(resizeBox(box, [], "se", -500, -500), { x: 40, y: 40, width: 180, height: 96 });
+  const box = { id: "a", x: 40, y: 40, width: 320, height: 220 };
+  for (const direction of ["n", "e", "s", "w", "ne", "nw", "se", "sw"]) {
+    const dx = direction.includes("w") ? 500 : -500;
+    const dy = direction.includes("n") ? 500 : -500;
+    const tiny = resizeBox(box, [], direction, dx, dy);
+    assert.deepEqual(tiny, {
+      x: direction.includes("w") ? 359 : 40,
+      y: direction.includes("n") ? 259 : 40,
+      width: /[we]/.test(direction) ? 1 : 320,
+      height: /[ns]/.test(direction) ? 1 : 220,
+    });
+    assert.deepEqual(resizeBox(tiny, [], direction, -Math.sign(dx) * 319, -Math.sign(dy) * 219),
+      { x: 40, y: 40, width: 320, height: 220 });
+  }
+  assert.equal(resizeBox(box, [], "e", 5000, 0).width, 5320);
+  assert.equal(resizeBox(box, [], "e", 5000, 0, 936).width, 896);
 });

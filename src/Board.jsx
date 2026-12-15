@@ -64,6 +64,7 @@ import {
   PAGE_WIDTH,
   activePageIndex,
   alignNodes,
+  boxScales,
   clampNodeToPageWidth,
   computeInfiniteCanvasBounds,
   computePageCount,
@@ -157,8 +158,8 @@ function normalizeNode(raw, index) {
     title: typeof raw.title === "string" && (raw.title || customTitle) ? raw.title : fallbackTitle,
     x: Number.isFinite(raw.x) ? raw.x : 40 + (index % 3) * 340,
     y: Number.isFinite(raw.y) ? raw.y : 40 + Math.floor(index / 3) * 280,
-    width: Number.isFinite(raw.width) ? raw.width : type === "excalidraw" ? 420 : 320,
-    height: Number.isFinite(raw.height) ? raw.height : type === "excalidraw" ? 300 : 240,
+    width: Number.isFinite(raw.width) ? Math.max(1, raw.width) : type === "excalidraw" ? 420 : 320,
+    height: Number.isFinite(raw.height) ? Math.max(1, raw.height) : type === "excalidraw" ? 300 : 240,
     text: typeof raw.text === "string" ? raw.text : "",
     ...(type === "code" && {
       language: typeof raw.language === "string" ? raw.language : "",
@@ -340,7 +341,56 @@ export function parseBoard(rawContent) {
   }
 }
 
-function BoardCode({ node, update, editing, previewEvents, editorRef }) {
+// Use the editor's actual line breaks and reserve room for quotes and PDF links.
+function fitStickyText(paper, field, scale) {
+  const fits = value => {
+    paper.style.setProperty("--paper-scale", value);
+    return field.scrollHeight <= field.clientHeight && field.scrollWidth <= field.clientWidth &&
+      paper.scrollHeight <= paper.clientHeight && paper.scrollWidth <= paper.clientWidth;
+  };
+  // Restart at the requested size so growing after a shrink is reversible.
+  if (fits(scale)) return;
+  let low = 0, high = scale;
+  for (let i = 0; i < 8; i++) {
+    const mid = (low + high) / 2;
+    if (fits(mid)) low = mid;
+    else high = mid;
+  }
+  paper.style.setProperty("--paper-scale", low || high);
+}
+
+function StickyPaper({ node, scale, onSource, update }) {
+  const paper = useRef(null);
+  const field = useRef(null);
+  useLayoutEffect(() => {
+    const el = paper.current;
+    const text = field.current;
+    if (scale == null) {
+      el.style.removeProperty("--paper-scale");
+      return;
+    }
+    // Measure after the board has laid out its header, including on first open.
+    // Observe the frame, not the padding or text we're about to change.
+    const observer = new ResizeObserver(() => fitStickyText(el, text, scale));
+    observer.observe(el.parentElement);
+    return () => observer.disconnect();
+  }, [scale, node.text, node.quote, node.file, node.sourcePage]);
+
+  return (
+    <div className="sticky-paper" data-fit={scale != null ? "" : undefined} ref={paper}>
+      {node.file && node.sourcePage && <button className="sticky-source" title={node.file}
+        onClick={() => onSource(node)}>
+        <FileText size="1em"/><span>{node.file.split("/").pop()} · {t("p. {0}",node.sourcePage)}</span><ExternalLink size="1em"/>
+      </button>}
+      {node.quote && <blockquote><mark>“{node.quote}”</mark></blockquote>}
+      <textarea ref={field} className="sticky-text" aria-label={t("Texto do post-it")}
+        placeholder={t("Escreva uma ideia…")} value={node.text}
+        onChange={e => update(node.id, { text: e.target.value })}/>
+    </div>
+  );
+}
+
+function BoardCode({ node, update, editing, previewEvents, editorRef, isGrid }) {
   const container = useRef(null);
   const [autoZoom, setAutoZoom] = useState(1);
   useLayoutEffect(() => {
@@ -348,17 +398,17 @@ function BoardCode({ node, update, editing, previewEvents, editorRef }) {
     // Measure the box, not its contents. A longer snippet should scroll at the same size.
     const observer = new ResizeObserver(([{ contentRect: { width, height } }]) => {
       const ratio = Math.min(width / 418, height / 232);
-      setAutoZoom(clampDocumentZoom(Math.round(ratio * 20) / 20, 0.8, 1.5));
+      setAutoZoom(isGrid ? clampDocumentZoom(Math.round(ratio * 20) / 20, 0.8, 1.5) : ratio);
     });
     observer.observe(container.current);
     return () => observer.disconnect();
-  }, [node.codeZoom]);
+  }, [node.codeZoom, isGrid]);
 
   return (
     <div ref={container} className="board-code prose compact"
       style={{ "--code-scale": node.codeZoom ?? autoZoom }} {...(editing ? {} : previewEvents)}>
       <CodeBox code={node.text} language={node.language}
-        sizeControl={<BoxTextSize zoom={node.codeZoom} autoZoom={autoZoom}
+        sizeControl={<BoxTextSize zoom={node.codeZoom} autoZoom={clampDocumentZoom(autoZoom)}
           change={codeZoom => update(node.id, { codeZoom }, true)} />}
         onLanguage={editing ? language => update(node.id, { language }, true) : undefined}>
         {editing ? (
@@ -2690,6 +2740,7 @@ export default function Board({
     const isEditing = editingId === node.id;
     const isConnectSource = (connectMode && connectFrom === node.id) || linkDrag?.target === node.id;
     const boxDark = node.backgroundColor ? isDarkHex(node.backgroundColor) : dark;
+    const scales = isGrid ? null : boxScales(node);
     const frameStyle = {
       "--box-bg": node.backgroundColor || undefined,
       ...(isGrid
@@ -2746,6 +2797,8 @@ export default function Board({
         }
         data-node-id={node.id}
         data-type={node.type}
+        data-compact={scales?.chrome < 1 ? "" : undefined}
+        data-tiny={!isGrid && Math.min(node.width, node.height) < 40 ? "" : undefined}
         data-linked={node.file ? "" : undefined}
         data-custom-title={node.customTitle || node.title !== t("Post-it") ? "" : undefined}
         data-colored={node.backgroundColor ? (boxDark ? "dark" : "light") : undefined}
@@ -2759,6 +2812,7 @@ export default function Board({
       >
         <header
           className={"board-box-head" + (isGrid ? "" : " draggable")}
+          style={{ zoom: scales?.chrome }}
           data-title-align={titleStyle.align}
           data-untitled={!node.title.trim() || (freeCanvas && node.type === "sticky" &&
             !node.customTitle && node.title === t("Post-it")) ? "" : undefined}
@@ -2857,19 +2911,12 @@ export default function Board({
           {freeCanvas && deleteButton}
         </header>
 
-        <div className="board-box-body">
+        <div className="board-box-body" style={{ zoom: node.type === "sticky" ? undefined : scales?.content }}>
           {(annotating || node.annotations?.length > 0) && <AnnotationLayer className="board-box-ink"
             settings={annotationTools.settings} items={node.annotations} editing={annotating && !spaceDown}
             onChange={(items, history = true) => updateNode(node.id, { annotations: items }, history)} />}
-          {node.type === "sticky" && <div className="sticky-paper">
-            {node.file && node.sourcePage && <button className="sticky-source" title={node.file}
-              onClick={()=>onSource(node)}>
-              <FileText size={14}/><span>{node.file.split("/").pop()} · {t("p. {0}",node.sourcePage)}</span><ExternalLink size={13}/>
-            </button>}
-            {node.quote && <blockquote><mark>“{node.quote}”</mark></blockquote>}
-            <textarea className="sticky-text" aria-label={t("Texto do post-it")} placeholder={t("Escreva uma ideia…")}
-              value={node.text} onChange={e=>updateNode(node.id,{text:e.target.value})}/>
-          </div>}
+          {node.type === "sticky" && <StickyPaper node={node} scale={scales?.content}
+            onSource={onSource} update={updateNode} />}
           {node.type === "excalidraw" && (
             <DrawingViewport
               active={framing}
@@ -2887,7 +2934,7 @@ export default function Board({
           )}
 
           {node.type === "code" && (
-            <BoardCode node={node} update={updateNode} editing={isEditing}
+            <BoardCode node={node} update={updateNode} editing={isEditing} isGrid={isGrid}
               previewEvents={previewEvents} editorRef={textEditor} />
           )}
           {node.type === "markdown" && (

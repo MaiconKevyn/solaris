@@ -15,6 +15,7 @@ import {
   PAGE_WIDTH,
   PAGE_HEIGHT,
   PAGE_STRIDE,
+  boxScales,
 } from "./boardLayout.mjs";
 import { parseBoard } from "./Board";
 
@@ -237,17 +238,18 @@ export async function buildExportHtml({
         });
       }
       const { font, size, align } = node.titleStyle;
+      const scales = grid ? { chrome: 1, content: 1 } : boxScales(node);
       const fullTitle = align !== "left" || size > 16;
       const position = !grid
         ? ` style="position:absolute;left:${node.x}px;top:${node.y}px;width:${node.width}px;height:${node.height}px"`
         : ` style="min-height:${Math.max(220, Math.min(node.height, 360))}px"`;
       cards.push(`
         <section class="export-box"${position}>
-          <div class="export-box-head${fullTitle ? " full-title" : ""}">
+          <div class="export-box-head${fullTitle ? " full-title" : ""}" style="zoom:${scales.chrome}">
             <span class="export-box-title" style="font-family:${titleFontFamily(font)};font-size:${size}px;text-align:${align}">${escapeHtml(node.title)}</span>
             <span class="export-box-type" style="opacity:0.65;text-transform:uppercase;font-size:11px;">${escapeHtml(node.type)}</span>
           </div>
-          <div class="export-box-body" data-type="${escapeHtml(node.type)}" style="position:relative;background:${node.backgroundColor || "#fff"}"><div style="zoom:${node.markdownZoom || (node.type === "mermaid" ? node.diagramZoom : 1)}">${inner}</div>${renderAnnotationSvg(node.annotations)}</div>
+          <div class="export-box-body" data-type="${escapeHtml(node.type)}" style="position:relative;zoom:${scales.content};background:${node.backgroundColor || "#fff"}"><div style="zoom:${node.markdownZoom || (node.type === "mermaid" ? node.diagramZoom : 1)}">${inner}</div>${renderAnnotationSvg(node.annotations)}</div>
         </section>
       `);
     }

@@ -1245,6 +1245,7 @@ footer span,
 .connection-port[data-side="bottom"] { bottom: 6px; left: calc(50% - 7px); }
 .connection-port[data-side="left"] { left: 6px; top: calc(50% - 7px); }
 .connection-port[data-side="right"] { right: 6px; top: calc(50% - 7px); }
+.board-viewport:has(.box-resize-handle:active) iframe,
 .connecting iframe, .pick-connection .board-box > :not(.connection-port) { pointer-events: none; }
 .pick-connection .board-box { cursor: crosshair; }
 .board-bento.has-connections {
@@ -1575,6 +1576,30 @@ footer span,
 .box-resize-handle[data-direction="se"] {
   background: linear-gradient(135deg, transparent 50%, var(--line) 50%);
 }
+
+/* Move the hit areas out of the compact title strip and editor. */
+.board-box[data-compact] {
+  overflow: visible;
+  .box-resize-handle[data-direction="n"] { top: -6px; }
+  .box-resize-handle[data-direction="s"] { bottom: -6px; }
+  .box-resize-handle[data-direction="e"] { right: -6px; }
+  .box-resize-handle[data-direction="w"] { left: -6px; }
+  .connection-port { scale: .7; }
+}
+/* Keep the corners separate even at one board unit. */
+.board-box[data-tiny] {
+  border: 0;
+  border-radius: 0;
+  outline: 1px solid var(--line);
+  .box-resize-handle { z-index: 6; }
+  .box-resize-handle[data-direction="n"], .box-resize-handle[data-direction="s"] { left: 0; right: 0; }
+  .box-resize-handle[data-direction="e"], .box-resize-handle[data-direction="w"] { top: 0; bottom: 0; }
+  .box-resize-handle[data-direction="nw"] { translate: -100% -100%; }
+  .box-resize-handle[data-direction="ne"] { translate: 100% -100%; }
+  .box-resize-handle[data-direction="sw"] { translate: -100% 100%; }
+  .box-resize-handle[data-direction="se"] { translate: 100% 100%; }
+}
+.board-box[data-tiny].selected { outline-color: var(--accent); }
 
 /* Floating Board Dock */
 .board-dock {

@@ -249,7 +249,10 @@
 .free-canvas .board-box[data-type="sticky"] { border-radius: 7px; box-shadow: var(--canvas-shadow); }
 .free-canvas .board-box[data-type="sticky"]:not([data-custom-title]) .board-box-head { padding-block: 3px; }
 .free-canvas .board-box[data-type="sticky"]:not([data-custom-title]) .box-title-input:not(:focus) { opacity: 0; }
-.free-canvas .sticky-paper textarea { font-size: 21px; padding-inline: 4px; }
+.free-canvas .sticky-paper textarea {
+  font-size: calc(21px * var(--paper-scale));
+  padding-inline: calc(4px * var(--paper-scale));
+}
 .free-canvas .box-resize-handle[data-direction="se"] { background: transparent; }
 .free-canvas .board-box.selected .box-resize-handle:is([data-direction="se"],[data-direction="sw"],[data-direction="ne"],[data-direction="nw"]) {
   border: 1.5px solid var(--accent);
@@ -265,6 +268,8 @@
   position: absolute;
   inset: -8px;
 }
+.free-canvas .board-box.selected[data-tiny] .box-resize-handle[data-direction] { margin: 0; }
+.free-canvas .board-box.selected[data-tiny] .box-resize-handle::before { display: none; }
 .free-canvas .board-box-head.draggable .box-title-input:not(:focus) { cursor: grab; }
 /* A PDF iframe may receive the pointer before its parent gets a hover event. */
 .free-canvas .board-box:has(iframe) .connection-port { pointer-events: auto; }

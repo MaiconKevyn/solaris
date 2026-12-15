@@ -283,35 +283,38 @@
   overflow: auto;
   display: flex;
   flex-direction: column;
-  padding: 4px 14px 12px;
-  gap: 10px;
+  --paper-scale: 1;
+  padding: calc(4px * var(--paper-scale)) calc(14px * var(--paper-scale)) calc(12px * var(--paper-scale));
+  gap: calc(10px * var(--paper-scale));
   color: var(--fg);
 }
 .sticky-paper textarea {
   flex: 1;
   width: 100%;
-  min-height: 48px;
+  min-height: 1.5em;
   resize: none;
-  padding: 2px;
+  padding: calc(2px * var(--paper-scale));
   background: transparent;
   border: none;
   font:
-    18px/1.45 "Noteworthy",
+    calc(18px * var(--paper-scale))/1.45 "Noteworthy",
     "Bradley Hand",
     var(--ui);
   outline: none;
 }
+/* A scrollbar would change line wrapping during the fit calculation. */
+.sticky-paper[data-fit] textarea { scrollbar-width: none; }
 .sticky-paper textarea::placeholder {
   color: var(--muted);
 }
 .sticky-source {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: .38em;
   flex: none;
-  padding: 4px 0 9px;
+  padding: .3em 0 .7em;
   border-bottom: 1px solid var(--line);
-  font-size: 13px;
+  font-size: calc(13px * var(--paper-scale));
   font-weight: 550;
   border-radius: 0;
   color: var(--fg);
@@ -323,7 +326,7 @@
 .sticky-paper blockquote {
   margin: 0;
   font:
-    19px/1.35 Georgia,
+    calc(19px * var(--paper-scale))/1.35 Georgia,
     serif;
   overflow-wrap: anywhere;
 }
@@ -638,7 +641,7 @@
   border-radius: 10px;
 }
 .study-split .sticky-paper blockquote {
-  font-size: 20px;
+  font-size: calc(20px * var(--paper-scale));
 }
 @container board (width < 470px) {
   .companion.canvas-mode .dock-btn {

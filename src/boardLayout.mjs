@@ -183,16 +183,26 @@ export function limitMove(node, others, wanted) {
   return { ...node, x, y };
 }
 
+// Scale the contents independently of the frame, handles and connection ports.
+export function boxScales({ type, width, height }) {
+  const chrome = Math.min(1, width / 220, height / 150);
+  // The harmonic mean responds to either edge, with more weight on the shorter axis.
+  if (type === "sticky") return { chrome, content: 2 / (265 / width + 205 / height) };
+  if (type === "markdown") {
+    return { chrome, content: Math.min(width / 220, height / 150, 2 / (320 / width + 240 / height)) };
+  }
+  return { chrome, content: chrome };
+}
+
 export function resizeBox(node, others, direction, dx, dy, maxWidth = Infinity, leftEdge = 12) {
   const right = node.x + node.width;
   const bottom = node.y + node.height;
-  const minWidth = node.type === "markdown" ? 180 : 220;
-  const minHeight = node.type === "markdown" ? 96 : 150;
+  // A single board unit keeps the frame selectable when the pointer crosses the opposite edge.
   let x1 = node.x, x2 = right, y1 = node.y, y2 = bottom;
-  if (direction.includes("w")) x1 = Math.max(leftEdge, Math.min(right - minWidth, node.x + Math.round(dx)));
-  if (direction.includes("e")) x2 = Math.min(maxWidth, Math.max(node.x + minWidth, right + Math.round(dx)));
-  if (direction.includes("n")) y1 = Math.max(12, Math.min(bottom - minHeight, node.y + Math.round(dy)));
-  if (direction.includes("s")) y2 = Math.max(node.y + minHeight, bottom + Math.round(dy));
+  if (direction.includes("w")) x1 = Math.min(right - 1, Math.max(leftEdge, node.x + Math.round(dx)));
+  if (direction.includes("e")) x2 = Math.max(node.x + 1, Math.min(maxWidth, right + Math.round(dx)));
+  if (direction.includes("n")) y1 = Math.min(bottom - 1, Math.max(12, node.y + Math.round(dy)));
+  if (direction.includes("s")) y2 = Math.max(node.y + 1, bottom + Math.round(dy));
 
   // Keep the opposite edge fixed when the dragged edge reaches another box.
   for (const other of others) {

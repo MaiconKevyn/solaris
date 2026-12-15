@@ -52,14 +52,14 @@ for (const layout of ["canvas", "grid", "pages"]) {
     assert.equal(await a.locator("h2").innerText(), "Leitura");
     const prose = a.locator(".prose");
     assert.equal(await zoom(prose), 0.8);
-    if (layout === "canvas") {
+    if (layout !== "grid") {
       const rect = await a.boundingBox();
       await p.mouse.move(rect.x + rect.width - 6, rect.y + rect.height - 6);
       await p.mouse.down();
       await p.mouse.move(rect.x + 130, rect.y + 64, { steps: 10 });
       await p.mouse.up();
       const resized = await a.boundingBox();
-      assert.deepEqual([resized.width, resized.height], [180, 96]);
+      assert.deepEqual([resized.width, resized.height], [136, 70]);
       assert.equal(await zoom(prose), 0.8);
       assert.equal(await size.inputValue(), "80");
       await c.shot("markdown-size");
@@ -67,11 +67,11 @@ for (const layout of ["canvas", "grid", "pages"]) {
     await eventually(async () => {
       const [saved] = JSON.parse(await c.read(file)).nodes;
       assert.equal(saved.markdownZoom, 0.8);
-      if (layout === "canvas") assert.deepEqual([saved.width, saved.height], [180, 96]);
+      if (layout !== "grid") assert.deepEqual([saved.width, saved.height], [136, 70]);
       assert.equal(saved.title, "");
       assert.equal(saved.text, "## Leitura");
     });
-    await a.locator(".board-box-head").hover({ position: { x: 65, y: 13 } });
+    await a.locator(".board-box-head").hover({ position: { x: 42, y: layout === "grid" ? 13 : 5 } });
     await a.getByTitle("Formatar título do box").click();
     await a.locator(".box-title-popover input").fill("Recuperado");
     assert.ok(await height(a) > await height(b));
