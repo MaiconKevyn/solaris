@@ -35,6 +35,7 @@
   background: transparent;
   color: inherit;
   text-align: inherit;
+  text-decoration-line: inherit;
   font: inherit;
 }
 .shape-title::placeholder { color: currentColor; opacity: .6; }
@@ -42,11 +43,22 @@
   display: flex;
   gap: 5px;
   position: absolute;
-  align-items: center;
+  flex-direction: column;
+  width: max-content;
   z-index: 20;
   max-width: calc(100% - 12px);
-  overflow-x: auto;
 }
+.shape-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  justify-content: space-between;
+}
+.shape-text-tools { border-top: 1px solid var(--line); padding-top: 5px; }
+.shape-text-tools select:first-child { width: 118px; }
+.shape-alignment { display: flex; gap: 2px; border-left: 1px solid var(--line); padding-left: 4px; }
+.shape-text-tools button[aria-pressed="true"] { background: var(--tint); color: var(--accent); }
 .shape-toolbar :is(button, input, select) { height: 28px; flex: none; }
 .shape-toolbar button { display: grid; place-items: center; width: 28px; padding: 0; }
 .shape-palette input[type="color"] { width: 26px; padding: 0; border: none; background: transparent; cursor: pointer; }

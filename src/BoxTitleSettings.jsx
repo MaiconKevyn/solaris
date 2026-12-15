@@ -2,14 +2,18 @@ import { getLanguage, t } from "../desktop/i18n.mjs";
 import React, { useId } from "react";
 import { AlignCenter, AlignLeft, AlignRight, CaseSensitive } from "lucide-react";
 
-const FONTS = {
+export const FONTS = {
   system: { label: "Sistema", css: "var(--ui, -apple-system), sans-serif" },
+  arial: { label: "Arial", css: "Arial, sans-serif" },
+  avenir: { label: "Avenir Next", css: "'Avenir Next', sans-serif" },
   georgia: { label: "Georgia", css: "Georgia, serif" },
   helvetica: { label: "Helvetica Neue", css: "'Helvetica Neue', Helvetica, sans-serif" },
   menlo: { label: "Menlo", css: "Menlo, monospace" },
+  times: { label: "Times New Roman", css: "'Times New Roman', serif" },
+  verdana: { label: "Verdana", css: "Verdana, sans-serif" },
 };
-const SIZES = [10, 12, 12.5, 14, 16, 18, 20, 24, 28, 32, 36, 48];
-const ALIGNMENTS = [
+export const SIZES = [10, 12, 12.5, 14, 16, 18, 20, 24, 28, 32, 36, 48];
+export const ALIGNMENTS = [
   { value: "left", label: "Alinhar à esquerda", Icon: AlignLeft },
   { value: "center", label: "Centralizar", Icon: AlignCenter },
   { value: "right", label: "Alinhar à direita", Icon: AlignRight },

@@ -158,8 +158,7 @@ function normalizeNode(raw, index) {
         Array.isArray(r) && r.length === 4 && r.every(v=>Number.isFinite(v) && v>=0 && v<=1)) : [],
       quote: typeof raw.quote === "string" ? raw.quote : "",
     }),
-    titleStyle: normalizeTitleStyle(raw.titleStyle),
-    ...(type === "shape" && shapeStyle(raw)),
+    ...(type === "shape" ? shapeStyle(raw) : { titleStyle: normalizeTitleStyle(raw.titleStyle) }),
     ...(Array.isArray(raw.annotations) && { annotations: raw.annotations.filter(validAnnotation) }),
     customTitle,
     title: typeof raw.title === "string" && (raw.title || customTitle) ? raw.title : fallbackTitle,
@@ -2906,6 +2905,7 @@ export default function Board({
       >
         {isShape ? (
           <ShapeFace node={node} edit={isEditing} rename={rename}
+            changeStyle={titleStyle => updateNode(node.id, { titleStyle }, true)}
             finish={() => setEditingId(current => current === node.id ? null : current)} />
         ) : <>
         <header

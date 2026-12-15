@@ -34,7 +34,24 @@ for (const layout of ["canvas", "pages", "grid"]) {
     await title.press("Meta+Enter");
     await p.keyboard.type("inicial");
     assert.equal(await title.inputValue(), "Etapa\ninicial");
+    const toggle = name => bar.getByRole("button", { name, exact: true });
+    await title.press("Meta+b");
+    await title.press("Meta+i");
+    await title.press("Meta+u");
+    await toggle("Tachado").click();
+    assert.ok(await title.evaluate(el => el === document.activeElement));
+    for (const name of ["Negrito", "Itálico", "Sublinhado", "Tachado"])
+      assert.equal(await toggle(name).getAttribute("aria-pressed"), "true");
+    assert.equal(await title.evaluate(el => getComputedStyle(el).textDecorationLine), "underline line-through");
+    await toggle("Tachado").click();
     await title.blur();
+    const faceStyle = el => {
+      const css = getComputedStyle(el);
+      return [css.fontFamily, css.fontSize, css.fontWeight, css.fontStyle, css.textDecorationLine, css.textAlign];
+    };
+    const expected = ["Georgia, serif", "24px", "700", "italic", "underline", "right"];
+    await bar.getByLabel("Fonte", { exact: true }).selectOption("georgia");
+    await toggle("Alinhar à direita").click();
     const colors = bar.locator(".shape-palette:popover-open");
     const openColor = name => bar.getByRole("button", { name, exact: true }).click();
     await openColor("Fundo");
@@ -64,9 +81,13 @@ for (const layout of ["canvas", "pages", "grid"]) {
       assert.equal(node.stroke, "#ad5211");
       assert.equal(node.ink, "#79310a");
       assert.equal(node.weight, 3);
-      assert.equal(node.titleStyle.size, 24);
+      assert.deepEqual(node.titleStyle, {
+        size: 24, font: "georgia", align: "right", bold: true, italic: true, underline: true, strike: false,
+      });
       if (layout !== "grid") assert.deepEqual([node.width, node.height], [170, 170]);
     });
+    assert.deepEqual(await box.getByText("Etapa").evaluate(faceStyle), expected);
+    await c.shot("tipografia-" + layout);
     const square = await box.boundingBox();
     assert.equal(square.width, square.height);
     await openColor("Fundo");
@@ -85,6 +106,7 @@ for (const layout of ["canvas", "pages", "grid"]) {
     await bar.waitFor({ state: "hidden" });
     await c.shot("texto-" + layout);
     await box.dblclick();
+    assert.deepEqual(await title.evaluate(faceStyle), expected);
     await title.fill("Coleta");
     await title.press("Enter");
     await p.keyboard.type("de");
@@ -117,11 +139,14 @@ for (const layout of ["canvas", "pages", "grid"]) {
       const html = await c.read("Saida.html");
       assert.match(html, /<polygon/);
       assert.match(html, /<rect[^>]+fill="transparent"[^>]+stroke="transparent"/);
+      for (const rule of ["font-family:Georgia, serif", "font-weight:700", "font-style:italic",
+        "text-decoration-line:underline", "text-align:right"]) assert.ok(html.includes(rule), rule);
       assert.match(html, /Coleta\nde\ndados/);
     }
     await c.open("Nota.md");
     await c.open(file);
     await box.getByText("Coleta").waitFor();
+    assert.deepEqual(await box.getByText("Coleta").evaluate(faceStyle), expected);
     assert.equal(await box.textContent(), "Coleta\nde\ndados");
     const rect = box.locator("rect").first();
     assert.equal(await rect.getAttribute("fill"), "transparent");
@@ -138,9 +163,14 @@ for (const layout of ["canvas", "pages", "grid"]) {
     await colors.getByRole("button", { name: "#3169b0" }).click();
     assert.equal(await rect.getAttribute("stroke"), "#3169b0");
     assert.equal(await rect.getAttribute("fill"), "#ffedd5");
+    await toggle("Negrito").click();
+    assert.equal(await toggle("Negrito").getAttribute("aria-pressed"), "false");
+    await p.keyboard.press("Meta+z");
+    await eventually(async () => assert.equal(await toggle("Negrito").getAttribute("aria-pressed"), "true"));
     await bar.getByTitle("Duplicar").click();
     const count = layout === "canvas" ? 3 : 2;
     await eventually(async () => assert.equal((await read()).nodes.length, count));
+    assert.deepEqual(await p.locator('.board-box[data-type="shape"]').last().getByText("Coleta").evaluate(faceStyle), expected);
     await bar.getByTitle("Excluir forma").click();
     await eventually(async () => assert.equal((await read()).nodes.length, count - 1));
     await p.keyboard.press("Meta+z");
