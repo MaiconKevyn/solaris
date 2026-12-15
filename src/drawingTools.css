@@ -32,7 +32,7 @@
 .di-overlay button {
   pointer-events: auto;
 }
-.di-overlay .di-port {
+.di-overlay :is(.di-port, .di-relink) {
   position: absolute;
   width: 21px;
   height: 21px;
@@ -45,7 +45,8 @@
   border-radius: 50%;
   background: transparent !important;
 }
-.di-port::before {
+.di-port::before,
+.di-relink::before {
   content: "";
   display: block;
   width: 8px;
@@ -55,7 +56,19 @@
   box-shadow: 0 0 0 1px #2563eb90;
   border-radius: 50%;
 }
-.di-port:is(:hover, :active)::before {
+.di-overlay .di-relink {
+  cursor: grab;
+  width: 24px;
+  height: 24px;
+}
+.di-relink::before {
+  background: white;
+  border-color: #3272ed;
+}
+.di-relink:active {
+  cursor: grabbing;
+}
+:is(.di-port, .di-relink):is(:hover, :active)::before {
   background: #1959d1;
   transform: scale(1.35);
 }

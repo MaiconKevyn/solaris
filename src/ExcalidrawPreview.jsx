@@ -1,3 +1,4 @@
+import { restoreConnectors } from "./drawingGeometry.mjs";
 import { useLanguage } from "./useLanguage";
 import { t } from "../desktop/i18n.mjs";
 import React, { lazy, memo, Suspense, useEffect, useRef, useState } from "react";
@@ -123,7 +124,7 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
       if (!active) return;
       const marked = interactive ? interactiveExport(data.elements) : null;
       const svg = await exportToSvg({
-        elements: (marked?.elements || data.elements).map(displayElement),
+        elements: restoreConnectors(marked?.elements || data.elements).map(displayElement),
         appState: {
           ...(data.appState || {}),
           exportWithDarkMode: false,

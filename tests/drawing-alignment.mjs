@@ -20,7 +20,12 @@ await withApp(async (c) => {
   const panel = p.locator(".drawing-inspector");
   const button = (name) => panel.getByRole("button", { name, exact: true });
   const guides = panel.getByLabel("Guias de alinhamento");
-  await eventually(async () => assert.ok(await guides.isChecked()));
+  // Wait for Excalidraw to measure the canvas before deriving drag positions.
+  await eventually(async () => {
+    const bounds = await canvas.boundingBox();
+    assert.ok(bounds?.width > 850 && bounds?.height > 700);
+    assert.ok(await guides.isChecked());
+  });
   const sync = () =>
     p.evaluate(
       () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
@@ -34,6 +39,7 @@ await withApp(async (c) => {
     await p.mouse.move(u, v, { steps: 15 });
     await sync();
   };
+  await sync();
   const b = await canvas.boundingBox();
   const [a, m, z] = [0.2, 0.48, 0.83].map((v) => Math.round(b.x + b.width * v));
   const y = Math.round(b.y + b.height * 0.5);
@@ -82,6 +88,7 @@ await withApp(async (c) => {
   await drag(slider.x + slider.width * 0.37, axis, slider.x + slider.width * 0.8, axis);
   await p.mouse.up();
   await eventually(async () => assert.ok((await boxes())[0].opacity > 70));
+  await sync();
   await p.keyboard.press("Meta+z");
   await eventually(async () => assert.equal((await boxes())[0].opacity, 37));
   await opacity.fill("100");

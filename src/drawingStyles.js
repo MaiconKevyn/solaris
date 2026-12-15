@@ -5,7 +5,6 @@ import {
   FONT_FAMILY,
   newElementWith,
   ROUNDNESS,
-  restoreElements,
 } from "./drawingEngine";
 import { isBox } from "./drawingGeometry.mjs";
 import { borders, inks } from "./drawingColors.mjs";
@@ -150,60 +149,5 @@ export function applyStyle(api, boxes, changes, options = {}) {
       : currentItems(changes),
     // The slider commits its entire drag as one native changeOpacity action.
     captureUpdate: options.preview ? CaptureUpdateAction.EVENTUALLY : CaptureUpdateAction.IMMEDIATELY,
-  });
-}
-
-export function connectBoxes(api, from, to, start, end) {
-  if (
-    !from ||
-    !to ||
-    from.id === to.id ||
-    from.locked ||
-    to.locked ||
-    Math.hypot(start.x - end.x, start.y - end.y) < 1
-  )
-    return;
-  // Let the native engine calculate focus/gap for both ends on disposable copies.
-  const parts = convertToExcalidrawElements(
-    [
-      from,
-      to,
-      {
-        type: "arrow",
-        x: start.x,
-        y: start.y,
-        points: [
-          [0, 0],
-          [end.x - start.x, end.y - start.y],
-        ],
-        start: { id: from.id },
-        end: { id: to.id },
-        strokeColor: "#505764",
-        strokeWidth: 2,
-        roughness: 0,
-        roundness: { type: ROUNDNESS.PROPORTIONAL_RADIUS },
-        endArrowhead: "arrow",
-        frameId: from.frameId === to.frameId ? from.frameId : null,
-      },
-    ],
-    { regenerateIds: false },
-  );
-  const arrow = parts.find((e) => e.type === "arrow");
-  if (!arrow?.startBinding || !arrow.endBinding) return;
-  const elements = api.getSceneElementsIncludingDeleted().map((e) =>
-    e.id === from.id || e.id === to.id
-      ? newElementWith(e, {
-          boundElements: [...(e.boundElements || []), { id: arrow.id, type: "arrow" }],
-        })
-      : e,
-  );
-  // Binding can shift the first local point away from [0, 0]. Normalize
-  // before the first midpoint drag, just as Excalidraw does on file open.
-  const [normalized] = restoreElements([arrow], null);
-  elements.push({ ...normalized, index: null });
-  api.updateScene({
-    elements,
-    appState: { selectedElementIds: { [to.id]: true }, selectedGroupIds: {} },
-    captureUpdate: CaptureUpdateAction.IMMEDIATELY,
   });
 }

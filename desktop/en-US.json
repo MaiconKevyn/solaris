@@ -1,4 +1,7 @@
 {
+  "Mover destino da seta": "Move arrow end",
+  "Mover origem da seta": "Move arrow start",
+  "Arraste para reconectar. Shift cria uma nova seta.": "Drag to reconnect. Shift creates a new arrow.",
   "Fundo do canvas": "Canvas background",
   "Código HEX do fundo": "Background HEX code",
   "Alinhar caixas": "Align boxes",

@@ -2,7 +2,17 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import { PanelRightOpen } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
 import { viewportCoordsToSceneCoords, CaptureUpdateAction, newElementWith } from "./drawingEngine";
-import { boxAt, edgePoints, closestEdge, isBox } from "./drawingGeometry.mjs";
+import {
+  boxAt,
+  edgePoints,
+  closestEdge,
+  connectorRoute,
+  dropSide,
+  edgeOffset,
+  endpoint,
+  isBox,
+  isSimpleArrow,
+} from "./drawingGeometry.mjs";
 import {
   labelStyle,
   applyStyle,
@@ -10,9 +20,9 @@ import {
   guidesKey,
   selection,
   readStyle,
-  connectBoxes,
   currentItems,
 } from "./drawingStyles";
+import { connectBoxes } from "./drawingConnectors";
 import DrawingInspector from "./DrawingInspector";
 import "./drawingTools.css";
 
@@ -31,8 +41,14 @@ function view(point, s) {
 function snapshot(elements, s, ink, verticalAlign) {
   const { boxes, onlyBoxes } = selection(elements, s);
   const box = boxes[0];
+  const linear = elements.find(
+    (e) => s.selectedElementIds[e.id] && !e.isDeleted && ["arrow", "line"].includes(e.type),
+  );
   return {
     count: boxes.length,
+    linear: linear?.id,
+    linearRevision: linear?.version,
+    editingLine: !!s.editingLinearElement,
     onlyBoxes,
     guides: s.objectsSnapModeEnabled,
     style: readStyle(elements, s, box, ink, verticalAlign),
@@ -143,7 +159,7 @@ export default function DrawingTools({ api, stage }) {
       }
     };
     function move(e) {
-      if (e.buttons || e.target.closest(".di-port")) return;
+      if (e.buttons || e.target.closest(".di-port,.di-relink")) return;
       if (!e.target.matches("canvas.interactive")) {
         setHover(null);
         return;
@@ -238,20 +254,78 @@ export default function DrawingTools({ api, stage }) {
   const s = api.getAppState();
   const elements = api.getSceneElements();
   const source = elements.find((e) => e.id === (drag?.source || hover || model.selected));
-  const ports =
-    model.canInteract && isBox(source) && !brush && !source.locked
-      ? edgePoints(source, 16 / s.zoom.value)
-      : [];
+  const active = model.canInteract && !brush && !s.editingLinearElement;
+  const handles = [];
+  const occupied = new Set();
+  if (active) {
+    for (const arrow of elements) {
+      if (arrow.type !== "arrow" || arrow.isDeleted) continue;
+      const selected = arrow.id === model.linear;
+      if (model.linear && !selected) continue;
+      for (const [index, binding] of [arrow.startBinding, arrow.endBinding].entries()) {
+        if (!binding || (!selected && binding.elementId !== source?.id)) continue;
+        const box = selected ? elements.find((e) => e.id === binding.elementId) : source;
+        if (!isBox(box)) continue;
+        const point = endpoint(arrow, index);
+        const side = closestEdge(box, point, point).side;
+        occupied.add(side);
+        if (
+          !isSimpleArrow(arrow) ||
+          !Array.isArray(arrow.customData?.solarisConnector?.sides) ||
+          box.locked
+        )
+          continue;
+        const label = t(index ? "Mover destino da seta" : "Mover origem da seta");
+        handles.push({ key: arrow.id + ":" + index, point, box, side, arrow, index, label });
+      }
+    }
+    if (!model.linear && isBox(source) && !source.locked) {
+      for (const point of edgePoints(source, 16 / s.zoom.value)) {
+        const side = point.side;
+        if (occupied.has(side)) continue;
+        // Leave the rotation handle accessible on selected boxes.
+        if (side === 0 && model.selected === source.id) {
+          point.x += (Math.cos(source.angle) * 22) / s.zoom.value;
+          point.y += (Math.sin(source.angle) * 22) / s.zoom.value;
+        }
+        handles.push({
+          key: side,
+          point,
+          side,
+          box: source,
+          label: t("Conectar") + " · " + t(sides[side]),
+        });
+      }
+    }
+  }
   function dragPosition(e) {
     const state = api.getAppState();
+    const scene = api.getSceneElements();
     const point = viewportCoordsToSceneCoords(e, state);
-    const origin = edgePoints(source, 5)[drag.side];
-    const target = boxAt(api.getSceneElements(), point, 10 / state.zoom.value, source.id);
-    const end = target ? closestEdge(target, point, origin) : point;
-    return { target, end, origin };
+    const arrow = drag.arrowId && scene.find((a) => a.id === drag.arrowId);
+    const reverse = drag.index === 0;
+    const fixed = arrow
+      ? scene.find((b) => b.id === (reverse ? arrow.endBinding : arrow.startBinding)?.elementId)
+      : source;
+    if (!isBox(fixed) || (drag.arrowId && !arrow)) return null;
+    const current = arrow?.customData?.solarisConnector;
+    const fixedSide = arrow ? current.sides[reverse ? 1 : 0] : drag.side;
+    const origin = edgePoints(fixed, 5)[fixedSide];
+    const target = boxAt(scene, point, 10 / state.zoom.value, fixed.id);
+    if (!target) return reverse ? { start: point, end: origin } : { start: origin, end: point };
+    const side = dropSide(target, point, origin);
+    const [from, to, ports] = reverse
+      ? [target, fixed, [side, fixedSide]]
+      : [fixed, target, [fixedSide, side]];
+    const offsets = [...(current?.offsets || [0, 0])];
+    if (arrow)
+      offsets[drag.index] =
+        target.id === drag.source ? edgeOffset(target, point, side, state.zoom.value) : 0;
+    const connector = { sides: ports, offsets };
+    return { arrow, from, to, connector, target, ...connectorRoute(from, to, connector) };
   }
-  const preview = drag && source && dragPosition(drag);
-  const p = preview && view(preview.origin, s),
+  const preview = drag?.moving && dragPosition(drag);
+  const p = preview && view(preview.start, s),
     q = preview && view(preview.end, s);
   const target = preview?.target || (brush && hover && source);
   return (
@@ -259,7 +333,7 @@ export default function DrawingTools({ api, stage }) {
       {panel}
       <div
         className="di-overlay"
-        data-replace={((show || brush) && !native && model.replaceMenu) || undefined}
+        data-replace={drag?.moving || ((show || brush) && !native && model.replaceMenu) || undefined}
         data-brush={!!brush || undefined}
       >
         {brush && !show && (
@@ -308,40 +382,61 @@ export default function DrawingTools({ api, stage }) {
             />
           </svg>
         )}
-        {ports.map((point, i) => {
+        {handles.map(({ key, point, box, side, arrow, index, label }) => {
           const pos = view(point, s);
-          // The native rotation handle sits above the midpoint of the top edge.
-          if (i === 0 && model.selected === source.id) {
-            pos.x += Math.cos(source.angle) * 22;
-            pos.y += Math.sin(source.angle) * 22;
-          }
           return (
             <button
-              className="di-port"
-              key={i}
-              aria-label={t("Conectar") + " · " + t(sides[i])}
-              title={t("Arraste até outra caixa")}
+              className={arrow ? "di-relink" : "di-port"}
+              key={key}
+              aria-label={label}
+              title={
+                arrow
+                  ? t("Arraste para reconectar. Shift cria uma nova seta.")
+                  : t("Arraste até outra caixa")
+              }
               style={{ left: pos.x, top: pos.y }}
               onPointerDown={(e) => {
-                if (e.button !== 0) return;
+                if (e.button !== 0 || !e.isPrimary || drag) return;
                 e.preventDefault();
                 e.stopPropagation();
                 focusCanvas();
                 e.currentTarget.setPointerCapture(e.pointerId);
-                setDrag({ source: source.id, side: i, clientX: e.clientX, clientY: e.clientY });
+                const reconnect = arrow && !e.shiftKey;
+                setDrag({
+                  source: box.id,
+                  side,
+                  arrowId: reconnect ? arrow.id : null,
+                  index: reconnect ? index : null,
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  pointerId: e.pointerId,
+                });
               }}
               onPointerMove={(e) => {
-                if (drag && e.currentTarget.hasPointerCapture(e.pointerId))
-                  setDrag({ ...drag, clientX: e.clientX, clientY: e.clientY });
+                if (drag?.pointerId !== e.pointerId || !e.currentTarget.hasPointerCapture(e.pointerId))
+                  return;
+                if (!drag.moving && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 4)
+                  return;
+                setDrag({ ...drag, moving: true, clientX: e.clientX, clientY: e.clientY });
               }}
               onPointerCancel={() => setDrag(null)}
               onLostPointerCapture={() => setDrag(null)}
               onPointerUp={(e) => {
-                if (!drag || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
-                const { target, origin, end } = dragPosition(e);
+                if (drag?.pointerId !== e.pointerId || !e.currentTarget.hasPointerCapture(e.pointerId))
+                  return;
+                const result = dragPosition(e);
                 setDrag(null);
                 setHover(null);
-                if (target) connectBoxes(api, source, target, origin, end);
+                if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 4) {
+                  if (drag.arrowId)
+                    api.updateScene({
+                      appState: { selectedElementIds: { [drag.arrowId]: true }, selectedGroupIds: {} },
+                      captureUpdate: CaptureUpdateAction.NEVER,
+                    });
+                  return;
+                }
+                if (result?.target)
+                  connectBoxes(api, result.from, result.to, result.connector, result.arrow);
               }}
             />
           );

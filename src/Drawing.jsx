@@ -3,6 +3,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { displayElement, portableElement, Excalidraw, serializeAsJSON, MainMenu } from "./drawingEngine";
 import "@excalidraw/excalidraw/index.css";
 
+import { restoreConnectors } from "./drawingGeometry.mjs";
+import { syncConnectors } from "./drawingConnectors";
 import DrawingTools from "./DrawingTools";
 import DrawingBackground from "./DrawingBackground";
 import { currentItems, defaults, guidesKey } from "./drawingStyles";
@@ -29,7 +31,7 @@ export default function Drawing({ initial, change, dark, fitOnOpen = false }) {
       if (scene.type !== "excalidraw" || !Array.isArray(scene.elements)) return null;
       return {
         ...scene,
-        elements: scene.elements.map(displayElement),
+        elements: restoreConnectors(scene.elements.map(displayElement)),
         appState: {
           ...scene.appState,
           ...currentItems(defaults()),
@@ -43,6 +45,7 @@ export default function Drawing({ initial, change, dark, fitOnOpen = false }) {
     }
   }, [initial, fitOnOpen]);
   const previous = useRef(null);
+  const connectorBounds = useRef(new Map());
   const apiRef = useRef(null);
   const stage = useRef(null);
   const [api, setApi] = useState(null);
@@ -106,6 +109,7 @@ export default function Drawing({ initial, change, dark, fitOnOpen = false }) {
           )}
           onChange={(elements, state, files) => {
             if (state.isLoading) return;
+            connectorBounds.current = syncConnectors(elements, connectorBounds.current);
             if (fitOnOpen && !fitted.current && state.width > 0 && state.height > 0 && apiRef.current) {
               fitted.current = true;
               apiRef.current.scrollToContent(undefined, {

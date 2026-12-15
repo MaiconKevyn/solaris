@@ -1,3 +1,4 @@
+import { restoreConnectors } from "./drawingGeometry.mjs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Connections } from "./BoardConnections";
@@ -100,7 +101,7 @@ async function sceneToCleanSvg(scene) {
   }
   const { exportToSvg, displayElement } = await import("./drawingEngine");
   const svg = await exportToSvg({
-    elements: scene.elements.map(displayElement),
+    elements: restoreConnectors(scene.elements).map(displayElement),
     appState: {
       ...(scene.appState || {}),
       exportWithDarkMode: false,
