@@ -145,7 +145,7 @@ export function PdfPages({ pdf, zoom = 100, onError }) {
   </span>;
 }
 
-export default function LatexPreview({ vault, file }) {
+export default function LatexPreview({ vault, file, zoom }) {
   const [source, setSource] = useState(null);
   const [readError, setReadError] = useState("");
   const { result, issue, pending, setIssue } = useLatexPdf({ vault, name: file, source });
@@ -171,7 +171,7 @@ export default function LatexPreview({ vault, file }) {
 
   const error = readError || issue?.error;
   return <>
-    {result && <PdfPages pdf={result.pdf} onError={setIssue} />}
+    {result && <PdfPages pdf={result.pdf} zoom={Math.round(zoom * 100)} onError={setIssue} />}
     {(error || pending) && <span className="latex-box-status" role="status">
       {error ? (issue?.line ? t("Linha {0}", issue.line) + " · " : "") + error : t("Compilando…")}
     </span>}

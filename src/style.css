@@ -3549,6 +3549,10 @@ main { container: document / inline-size; }
   .board-code .code-size button { display: none; }
 }
 
+.latex-box .zoom-group { flex: none; gap: 0; padding: 0 2px; }
+.latex-box .zoom-group .icon { width: 24px; height: 23px; }
+.latex-box .zoom-readout-btn { min-width: 42px; padding: 2px; }
+.latex-box .tex-pages { overflow-anchor: none; }
 .latex-box-open {
   flex: 1;
   display: grid;

@@ -6,7 +6,7 @@ import { newEdge, normalizeEdge } from "./connections.mjs";
 import { ConnectionLayer, ConnectionPorts, ConnectionPopup } from "./BoardConnections";
 import { CanvasNavigation, CanvasMap, AreaFrames, canvasAreas, bounds } from "./CanvasNavigation";
 import { Shapes, StickyNote, PanelLeft, Map as MapIcon } from "lucide-react";
-import LatexBox from "./LatexBox";
+import LatexBox, { clampLatexZoom } from "./LatexBox";
 import YouTubeBox from "./YouTubeBox";
 import { youtubeVideo } from "../desktop/youtube.mjs";
 import AnnotationToolbar, { useAnnotationTools } from "./AnnotationToolbar";
@@ -182,6 +182,7 @@ function normalizeNode(raw, index) {
     diagramZoom: Number.isFinite(raw.diagramZoom)
       ? Math.max(0.4, Math.min(3, raw.diagramZoom))
       : 1,
+    ...(type === "latex" && { latexZoom: clampLatexZoom(raw.latexZoom) }),
     ...(type === "markdown" && { markdownZoom: clampDocumentZoom(raw.markdownZoom) }),
   };
 }
@@ -2209,7 +2210,7 @@ export default function Board({
             outTitle={t("Diminuir zoom (⌘-)")}
             inTitle={t("Aumentar zoom (⌘+)")}
             resetTitle={t("Redefinir zoom para 100% (⌘0)")}
-            title={t("Use pinça no trackpad ou ⌘ + Scroll em qualquer parte do board")}
+            title={t("Pinça ou ⌘ + rolagem sobre o fundo do quadro")}
           >
             <button
               type="button"
@@ -2623,7 +2624,7 @@ export default function Board({
         className="board-zoom-hud"
         role="group"
         aria-label={t("Controles flutuantes de zoom")}
-        title={t("Pinça no trackpad ou ⌘ + Scroll em qualquer parte do board")}
+        title={t("Pinça ou ⌘ + rolagem sobre o fundo do quadro")}
       >
         {isPages && (
           <span className="board-page-pill" aria-label={t("Página atual")}>
@@ -2771,6 +2772,7 @@ export default function Board({
     const rename = title => updateNode(node.id, { title, customTitle: true });
     const linkFile = (file, fallback = node.title) => {
       const patch = { file };
+      if (node.type === "latex" && node.file !== file) patch.latexZoom = 1;
       if (!node.customTitle) patch.title = file ? file.split("/").pop() : fallback;
       updateNode(node.id, patch);
     };
@@ -2982,6 +2984,7 @@ export default function Board({
           {node.type === "latex" && (
             <LatexBox vault={vault} board={file} files={latexEntries} file={node.file}
               link={name => linkFile(name, "LaTeX")} navigate={navigate}
+              zoom={node.latexZoom} changeZoom={latexZoom => updateNode(node.id, { latexZoom })}
               refresh={onVaultChange} notify={notify} interactive={canConnect && !connectMode} />
           )}
           {node.type === "code" && (
