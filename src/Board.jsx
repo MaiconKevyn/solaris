@@ -176,7 +176,8 @@ function normalizeNode(raw, index) {
     file: typeof raw.file === "string" ? raw.file : "",
     scene: raw.scene || null,
     ...(type === "excalidraw" && raw.drawingView && { drawingView: drawingView(raw.drawingView) }),
-    backgroundColor: /^#[0-9a-f]{6}$/i.test(raw.backgroundColor) ? raw.backgroundColor : "",
+    backgroundColor: (type === "shape" && raw.backgroundColor === "transparent") ||
+      /^#[0-9a-f]{6}$/i.test(raw.backgroundColor) ? raw.backgroundColor : "",
     caption: typeof raw.caption === "string" ? raw.caption : "",
     allowScripts: Boolean(raw.allowScripts),
     diagramZoom: Number.isFinite(raw.diagramZoom)

@@ -226,6 +226,8 @@ export function CanvasMap({ viewport, nodes, areas, zoom, selected }) {
           width={n.width}
           height={n.height}
           rx="10"
+          stroke={n.backgroundColor === "transparent" ? n.stroke : undefined}
+          vectorEffect="non-scaling-stroke"
           fill={
             selected.has(n.id)
               ? "var(--accent)"

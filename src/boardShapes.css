@@ -56,6 +56,13 @@
 .shape-color span, .shape-toolbar .shape-swatches button {
   border: 1px solid #80808066; border-radius: 5px; width: 16px; height: 16px;
 }
+.shape-color .transparent-sample {
+  background-image: repeating-conic-gradient(#ccc 0 25%, white 0 50%);
+  background-size: 8px 8px;
+}
+.shape-toolbar .shape-clear-fill { width: 100%; margin-top: 8px; gap: 8px; }
+.shape-clear-fill[aria-pressed="true"] { background: var(--tint); color: var(--accent); }
+.shape-clear-fill svg { margin-left: auto; }
 /* Keep the shape visible during live color changes whenever there is room beside it. */
 .shape-toolbar { anchor-name: --shape-tools; }
 .shape-toolbar .shape-palette {
