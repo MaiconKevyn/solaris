@@ -2107,17 +2107,8 @@ function App() {
       </div>
 
       {filesVisible && (
-        <aside id="vault-sidebar" className="vault-sidebar">
+        <aside id="vault-sidebar" className="vault-sidebar" data-vault-id={readyVault}>
           <SidebarResizeHandle {...sidebarSize} />
-          <div className="brand">
-            <SolarisLogo size={30} className="brand-logo" />
-            Solaris
-          </div>
-          <button className="vault" data-vault-id={readyVault} onClick={choose} disabled={busy || !vault}>
-            <BookOpen />
-            <span>{vault?.name || t("Abrindo cofre")}</span>
-            <ChevronsUpDown />
-          </button>
           <div className="search-wrap">
             <div className="search">
               <Search size={15} />
@@ -2222,12 +2213,6 @@ function App() {
               </IconButton>
               <IconButton label={t("Nova pasta")} onClick={() => newItem("folder")}>
                 <FolderPlus />
-              </IconButton>
-              <IconButton
-                label={t("Importar arquivos")}
-                onClick={() => importFiles()}
-              >
-                <Upload />
               </IconButton>
               <IconButton
                 label={t("Expandir ou recolher pastas")}
@@ -3023,6 +3008,14 @@ function App() {
 
       {modal === "settings" && (
         <AppearanceStudio
+          notebook={vault?.name}
+          destination={defaultTargetFolder()}
+          busy={busy || !readyVault}
+          chooseNotebook={choose}
+          importFiles={() => {
+            setModal("");
+            importFiles();
+          }}
           language={language}
           changeLanguage={changeLanguage}
           resume={resume}

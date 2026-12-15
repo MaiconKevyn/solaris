@@ -87,11 +87,13 @@ export async function withApp(test) {
       const old = await ctx.page.evaluate(
         async () => (await window.solaris.current()).id,
       );
-      await ctx.page.locator(".vault").click();
+      await ctx.btn("Configurações").click();
+      await ctx.page.getByRole("tab", { name: "Importação" }).click();
+      await ctx.btn("Abrir outro caderno").click();
       await ctx.page.waitForFunction(
         (id) =>
-          document.querySelector(".vault")?.dataset.vaultId &&
-          document.querySelector(".vault").dataset.vaultId !== id &&
+          document.querySelector(".vault-sidebar")?.dataset.vaultId &&
+          document.querySelector(".vault-sidebar").dataset.vaultId !== id &&
           !document.querySelector(".new-note").disabled,
         old,
       );

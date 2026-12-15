@@ -1345,8 +1345,14 @@ try {
     },
     [existing, image],
   );
-  await page.locator("button.vault").click();
+  const openImportSettings = async () => {
+    await page.getByRole("button", { name: "Configurações", exact: true }).click();
+    await page.getByRole("tab", { name: "Importação" }).click();
+  };
+  await openImportSettings();
+  await page.getByRole("button", { name: "Abrir outro caderno" }).click();
   await page.getByRole("heading", { name: "Meu índice" }).waitFor();
+  await openImportSettings();
   await page.getByRole("button", { name: "Importar arquivos" }).click();
   await page.getByRole("button", { name: "Foto.png", exact: true }).click();
   await page.getByRole("img", { name: "Foto.png" }).waitFor();

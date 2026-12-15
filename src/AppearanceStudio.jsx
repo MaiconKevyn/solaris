@@ -1,6 +1,6 @@
 import { t } from "../desktop/i18n.mjs";
 import React, { useState } from "react";
-import { Plus, Trash2, X } from "lucide-react";
+import { BookOpen, Plus, Trash2, Upload, X } from "lucide-react";
 
 export const PRESETS = [
   { id: "paper", label: "Solaris Papel", accent: "#b25b32", swatch: "#fdfcf9" },
@@ -25,6 +25,7 @@ export const defaultAppearance = {
 };
 
 export default function AppearanceStudio({
+  notebook, destination, busy, chooseNotebook, importFiles,
   language,
   changeLanguage,
   resume, setResume, claimLegacy,
@@ -125,7 +126,30 @@ export default function AppearanceStudio({
         >
           {t("Idioma")}
         </button>
+        <button type="button" role="tab" aria-selected={tab === "import"}
+          onClick={() => setTab("import")}>
+          {t("Importação")}
+        </button>
       </div>
+
+      {tab === "import" && (
+        <div className="fields notebook-settings">
+          <section>
+            <strong>{t("Caderno atual")}</strong>
+            <p>{notebook || t("Abrindo cofre")}</p>
+            <button type="button" disabled={busy} aria-keyshortcuts="Meta+O" onClick={chooseNotebook}>
+              <BookOpen size={16} /> {t("Abrir outro caderno")} <kbd aria-hidden="true">⌘O</kbd>
+            </button>
+          </section>
+          <section>
+            <strong>{t("Pasta de destino")}</strong>
+            <p>{[notebook, destination].filter(Boolean).join(" / ")}</p>
+            <button type="button" disabled={busy} onClick={importFiles}>
+              <Upload size={16} /> {t("Importar arquivos")}
+            </button>
+          </section>
+        </div>
+      )}
 
       {tab === "language" && (
         <div className="fields">

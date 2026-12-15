@@ -366,26 +366,12 @@ aside {
   min-height: 0;
   padding: 0 14px;
 }
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font: 600 25px var(--heading-font, Georgia, serif);
-  margin: 18px 3px 16px;
-}
-.brand-logo {
-  flex-shrink: 0;
-  display: block;
-  border-radius: 8px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
-}
 .empty-logo {
   flex-shrink: 0;
   display: block;
   border-radius: 14px;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
 }
-.vault,
 .search,
 .new-note {
   display: flex;
@@ -394,26 +380,10 @@ aside {
   width: 100%;
   height: 34px;
 }
-.vault {
-  text-align: left;
-  background: var(--field);
-  border: 1px solid var(--line);
-  padding: 0 9px;
-  font-weight: 550;
-}
-.vault span,
 .entry span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.vault svg {
-  width: 16px;
-}
-.vault svg:last-child {
-  margin-left: auto;
-  width: 13px;
-  color: var(--muted);
 }
 .search {
   margin: 8px 0 10px;
@@ -1997,7 +1967,7 @@ dialog h2 {
   gap: 2px;
 }
 .search-wrap {
-  margin: 8px 0 10px;
+  margin: 14px 0 10px;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -3199,8 +3169,21 @@ dialog[open]:has(.studio-tabs) {
   height: min(550px, 90dvh);
   overflow: hidden;
 }
-.studio-tabs { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.studio-tabs button { font-weight: 550; }
+.studio-tabs { flex: none; display: grid; grid-template-columns: 1fr 1.25fr 1fr auto auto; }
+.studio-tabs button { font-weight: 550; padding-inline: 5px; }
+.notebook-settings section { min-width: 0; padding: 8px 0 16px; }
+.notebook-settings section + section { border-top: 1px solid var(--line); padding-top: 20px; }
+.notebook-settings p { color: var(--muted); overflow-wrap: anywhere; margin: 5px 0 12px; }
+.notebook-settings button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  background: var(--field);
+}
+.notebook-settings button:hover { background: var(--hover); }
+.notebook-settings kbd { color: var(--muted); margin-left: 10px; }
 dialog:has(.studio-tabs) .fields {
   min-height: 0;
   overflow-y: auto;
