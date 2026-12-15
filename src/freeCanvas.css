@@ -254,6 +254,7 @@
   padding-inline: calc(4px * var(--paper-scale));
 }
 .free-canvas .box-resize-handle[data-direction="se"] { background: transparent; }
+.board-box[data-type="freeText"].selected .box-resize-handle[data-direction],
 .free-canvas .board-box.selected .box-resize-handle:is([data-direction="se"],[data-direction="sw"],[data-direction="ne"],[data-direction="nw"]) {
   border: 1.5px solid var(--accent);
   background: var(--card);

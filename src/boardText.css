@@ -29,3 +29,12 @@
   background: var(--tint);
 }
 .shape-layer.board-text-layer { cursor: text; }
+
+/* Leave room to grab and edit short labels even at the smallest font size. */
+.board-root .board-box[data-type="freeText"].selected .box-resize-handle[data-direction]::before {
+  inset: -3px;
+}
+.board-root .board-box[data-type="freeText"] .connection-port[data-side="top"] { top: -6px; }
+.board-root .board-box[data-type="freeText"] .connection-port[data-side="bottom"] { bottom: -6px; }
+.board-root .board-box[data-type="freeText"] .connection-port[data-side="left"] { left: -6px; }
+.board-root .board-box[data-type="freeText"] .connection-port[data-side="right"] { right: -6px; }

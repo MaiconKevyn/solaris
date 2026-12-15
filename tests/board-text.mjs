@@ -69,6 +69,50 @@ for (const layout of ["canvas", "pages", "grid"]) {
     assert.equal(await box.textContent(), "Resumo <A>\nColeta");
     assert.equal(await box.getByText("Resumo").evaluate(el => getComputedStyle(el).fontWeight), "700");
     await box.click();
+    const corners = box.locator(".box-resize-handle");
+    assert.equal(await corners.count(), layout === "grid" ? 0 : 4);
+    if (layout !== "grid") {
+      const size = bar.getByLabel("Tamanho da fonte");
+      const zoom = p.locator(".board-zoom-hud .zoom-readout-btn");
+      const drag = async (direction, factor) => {
+        const before = await box.boundingBox();
+        const oldSize = Number(await size.inputValue());
+        const oldZoom = await zoom.innerText();
+        const handle = await box.locator(`[data-direction="${direction}"]`).boundingBox();
+        const x = handle.x + handle.width / 2, y = handle.y + handle.height / 2;
+        const west = direction.includes("w"), north = direction.includes("n");
+        await p.mouse.move(x, y);
+        await p.mouse.down();
+        await p.mouse.move(x + before.width * (factor - 1) * (west ? -1 : 1),
+          y + before.height * (factor - 1) * (north ? -1 : 1), { steps: 8 });
+        await p.mouse.up();
+        const after = await box.boundingBox();
+        const next = Number(await size.inputValue());
+        assert.ok(Math.abs(next - oldSize * factor) < 0.5, direction + ": " + next);
+        assert.ok(Math.abs(after.x - before.x + (west ? after.width - before.width : 0)) < 1);
+        assert.ok(Math.abs(after.y - before.y + (north ? after.height - before.height : 0)) < 1);
+        assert.equal(await zoom.innerText(), oldZoom);
+        await eventually(async () => assert.equal((await read()).nodes[0].titleStyle.size, next));
+        return next;
+      };
+      const large = await drag("se", 1.7);
+      await p.keyboard.press("Meta+z");
+      await eventually(async () => assert.equal(await size.inputValue(), "32"));
+      await p.keyboard.press("Meta+Shift+z");
+      await eventually(async () => assert.equal(Number(await size.inputValue()), large));
+      await drag("nw", 0.7);
+      await p.keyboard.press("Meta+-");
+      await eventually(async () => assert.notEqual(await zoom.innerText(), "100%"));
+      await drag("sw", 1.15);
+      const finalSize = await drag("ne", 0.8);
+      await c.shot("cantos-" + layout);
+      await c.open("Nota.md");
+      await c.open(file);
+      await box.click();
+      assert.equal(Number(await size.inputValue()), finalSize);
+      assert.equal(await box.getByText("Resumo").evaluate(el => parseFloat(getComputedStyle(el).fontSize)), finalSize);
+      assert.equal(await box.textContent(), "Resumo <A>\nColeta");
+    }
     await bar.getByTitle("Duplicar").click();
     await eventually(async () => assert.equal((await read()).nodes[1].title, "Resumo <A>\nColeta"));
     await bar.getByTitle("Excluir texto").click();

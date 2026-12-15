@@ -1,4 +1,4 @@
-import { BoardText, TextToolbar, boardTextStyle, textBounds } from "./BoardText";
+import { BoardText, TextToolbar, boardTextStyle, resizeBoardText, textBounds } from "./BoardText";
 import { fitText } from "./boardTextFit";
 import { ShapeFace, ShapeLayer, ShapeMenu, ShapeToolbar, isShapeTool, shapeDefaults, shapeStyle } from "./BoardShapes";
 import { toggleTask } from "./noteNavigation";
@@ -191,7 +191,8 @@ function normalizeNode(raw, index) {
   };
 }
 
-const RESIZE_DIRECTIONS = ["n", "e", "s", "w", "ne", "se", "sw", "nw"];
+const CORNERS = ["ne", "se", "sw", "nw"];
+const RESIZE_DIRECTIONS = ["n", "e", "s", "w", ...CORNERS];
 
 const BG_PATTERNS = [
   { id: "dots", label: "Pontilhado" },
@@ -1171,6 +1172,13 @@ export default function Board({
       const maxWidth = isPages ? PAGE_WIDTH - PAGE_PAD : Infinity;
 
       const leftEdge = !companion && boardRef.current?.layout === "canvas" ? 0 : 12;
+      if (act.kind === "resize" && act.original.type === "freeText") {
+        const text = resizeBoardText(act.original, act.snapshot.nodes, act.direction, dx, dy,
+          maxWidth, isPages ? PAGE_PAD : leftEdge);
+        setBoard(prev => prev && ({ ...prev, nodes: prev.nodes.map(n => n.id === act.id ? text : n) }));
+        ensureInfiniteExtent();
+        return;
+      }
       if (act.kind === "group-drag") {
         setBoard((prev) => {
           if (!prev) return prev;
@@ -3303,7 +3311,8 @@ export default function Board({
               x: e.clientX, y: e.clientY, origin: {id, side}, point: isGrid ? null : point,
             });
           }}/>}
-        {!isGrid && !isText && RESIZE_DIRECTIONS.map((direction) => (
+        {!isGrid && (!isText || (isSelected && !isEditing && canConnect && !connectMode)) &&
+          (isText ? CORNERS : RESIZE_DIRECTIONS).map((direction) => (
           <div
             key={direction}
             className="box-resize-handle"
