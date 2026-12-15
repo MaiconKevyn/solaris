@@ -48,7 +48,7 @@ const Entry = memo(function Entry({
   folderHighlights,
   accent,
   actions,
-  setDraggedPath,
+  setDraggedEntry,
   setDragOverTarget,
   setSelectedFolder,
   collapse,
@@ -83,7 +83,9 @@ const Entry = memo(function Entry({
         }
       : {
           "--folder-hl-color": folderHl.color,
-          "--folder-hl-bg": hexToRgba(folderHl.color, dark ? 0.22 : 0.14),
+          "--folder-hl-bg": folderHl.style === "grouped"
+            ? hexToRgba(folderHl.color, dark ? 0.22 : 0.14)
+            : undefined,
         }
     : undefined;
   const iconStyle = dir
@@ -98,7 +100,7 @@ const Entry = memo(function Entry({
       key={entry.name}
       draggable={!busy}
       onDragStart={(e) => {
-        setDraggedPath(entry.name);
+        setDraggedEntry(entry);
         e.dataTransfer.effectAllowed = "copyMove";
         e.dataTransfer.setData("text/plain", entry.name);
         e.dataTransfer.setData(
@@ -107,10 +109,11 @@ const Entry = memo(function Entry({
         );
       }}
       onDragEnd={() => {
-        setDraggedPath(null);
+        setDraggedEntry(null);
         setDragOverTarget(null);
       }}
       data-folder={dir ? entry.name : undefined}
+      data-drop={dragOver}
       data-folder-highlight={folderHl ? folderHl.style : undefined}
       data-project-guide={projectGuide ? "true" : undefined}
       style={
@@ -129,7 +132,7 @@ const Entry = memo(function Entry({
         (active ? " active" : "") +
         (isFolderSelected ? " folder-selected" : "") +
         (folderHl ? " folder-hl-" + folderHl.style : "") +
-        (dragOver ? " drag-over" : "")
+        (dragOver === "inside" ? " drag-over" : "")
       }
       onContextMenu={(e) => actions.current.openEntryContextMenu(e, entry)}
     >
@@ -258,7 +261,7 @@ export default function FileTree({
             index={large ? i : null}
             active={active === name}
             selected={selectedFolder === name}
-            dragOver={dragOverTarget === name}
+            dragOver={dragOverTarget?.name === name ? dragOverTarget.position : undefined}
             actions={actions}
             collapsed={collapsed.has(name)}
             query={query}

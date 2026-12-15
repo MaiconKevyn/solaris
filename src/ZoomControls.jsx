@@ -5,9 +5,9 @@ import { t } from "../desktop/i18n.mjs";
 const MIN_DOCUMENT_ZOOM = 0.6;
 const MAX_DOCUMENT_ZOOM = 2;
 
-export function clampDocumentZoom(zoom) {
+export function clampDocumentZoom(zoom, min = MIN_DOCUMENT_ZOOM, max = MAX_DOCUMENT_ZOOM) {
   return Number.isFinite(zoom)
-    ? Math.max(MIN_DOCUMENT_ZOOM, Math.min(MAX_DOCUMENT_ZOOM, +zoom.toFixed(2)))
+    ? Math.max(min, Math.min(max, +zoom.toFixed(2)))
     : 1;
 }
 

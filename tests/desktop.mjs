@@ -647,7 +647,7 @@ try {
   const pdfSvg = page.locator("svg.pdf-annot-svg").first();
   await page.locator("canvas.pdf-page-canvas").first().waitFor();
   await pdfSvg.waitFor();
-  const pdfZoom = page.getByRole("group", { name: "Zoom", exact: true }).locator("span");
+  const pdfZoom = page.getByRole("button", { name: "Redefinir zoom", exact: true });
   const pdfScrollArea = page.locator(".pdf-canvas-viewer");
   await zoomByWheel(page, pdfScrollArea, -100, pdfZoom, "115%");
   await zoomByWheel(page, pdfScrollArea, 100, pdfZoom, "100%");
@@ -1428,7 +1428,7 @@ try {
   const folderRowEl = name => page.locator(`.entry-row[data-folder="${name}"]`);
   await openFolderColors("Planejamento");
   const folderDialogBounds = await colorMenu().boundingBox();
-  await colorMenu().getByRole("checkbox", { name: /Destacar linha inteira/ }).check();
+  await colorMenu().getByRole("checkbox", { name: /Destacar pasta/ }).check();
   assert.deepEqual(await colorMenu().boundingBox(), folderDialogBounds);
   await colorMenu().getByRole("button", { name: "Tint suave + guia", exact: true }).click();
   await colorMenu().getByRole("button", { name: "Fechar", exact: true }).click();

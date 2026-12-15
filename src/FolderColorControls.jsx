@@ -37,7 +37,8 @@ export default function FolderColorControls({
       previewStyle.color = fg;
       previewIconColor = fg;
     } else {
-      previewStyle.backgroundColor = hexToRgba(effectiveHlColor, dark ? 0.22 : 0.14);
+      if (hlStyle === "grouped")
+        previewStyle.backgroundColor = hexToRgba(effectiveHlColor, dark ? 0.22 : 0.14);
       previewStyle.borderLeft = `3px solid ${effectiveHlColor}`;
     }
   }
@@ -85,8 +86,8 @@ export default function FolderColorControls({
       <div className="folder-section folder-highlight-section">
         <label className="folder-highlight-toggle">
           <span>
-            <strong>{t("Destacar linha inteira")}</strong>
-            <small>{t("Colore a linha da pasta na barra lateral")}</small>
+            <strong>{t("Destacar pasta")}</strong>
+            <small>{t("Escolha uma faixa de cor ou apenas a guia à esquerda.")}</small>
           </span>
           <input
             type="checkbox"
@@ -117,12 +118,19 @@ export default function FolderColorControls({
                 >
                   {t("Tint suave + guia")}
                 </button>
+                <button
+                  type="button"
+                  aria-pressed={hlStyle === "guide"}
+                  onClick={() => onChangeHighlight?.({ style: "guide", color: hlCustomColor })}
+                >
+                  {t("Apenas guia")}
+                </button>
               </div>
             </div>
 
             <div className="folder-option-block">
-              <span className="folder-option-label">{t("Cor da linha")}</span>
-              <div className="segment folder-segment" role="group" aria-label={t("Cor da linha")}>
+              <span className="folder-option-label">{t("Cor do destaque")}</span>
+              <div className="segment folder-segment" role="group" aria-label={t("Cor do destaque")}>
                 <button
                   type="button"
                   aria-pressed={!useCustomColor}
@@ -146,7 +154,7 @@ export default function FolderColorControls({
             </div>
 
             <fieldset className="folder-custom-hl-picker" disabled={!useCustomColor}>
-                <div className="bg-color-row" role="group" aria-label={t("Cor do destaque da linha")}>
+                <div className="bg-color-row" role="group" aria-label={t("Cor do destaque")}>
                   {colors.map(([label, color]) => (
                     <button
                       key={"hl-" + color}

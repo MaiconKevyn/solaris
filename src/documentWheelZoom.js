@@ -12,7 +12,7 @@ export function listenForDocumentZoom(target, onStep, frame) {
     const step = documentWheelStep(event.deltaY, event.deltaMode, Number(frame?.style.zoom) || 1);
     if (!step) return;
     event.preventDefault();
-    onStep(step);
+    onStep(step, event);
   };
   target.addEventListener("wheel", onWheel, { capture: true, passive: false });
   return () => target.removeEventListener("wheel", onWheel, true);
@@ -23,6 +23,6 @@ export function useDocumentWheelZoom(ref, onStep, enabled = true) {
   step.current = onStep;
   useEffect(() => {
     if (!enabled || !ref.current) return;
-    return listenForDocumentZoom(ref.current, (delta) => step.current(delta));
+    return listenForDocumentZoom(ref.current, (delta, event) => step.current(delta, event));
   }, [ref, enabled]);
 }

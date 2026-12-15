@@ -5,7 +5,7 @@ import { t } from "../desktop/i18n.mjs";
 import React, { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
 import { flushViewState, getViewState, patchViewState } from "./viewState";
-import ZoomControls from "./ZoomControls";
+import ZoomControls, { clampDocumentZoom } from "./ZoomControls";
 import { createPdfAutosave } from "./pdfAutosave";
 import { useDocumentWheelZoom } from "./documentWheelZoom";
 import AnnotationToolbar, { useAnnotationTools } from "./AnnotationToolbar";
@@ -22,6 +22,14 @@ import PdfFind from "./PdfFind";
 import { ChevronLeft, ChevronRight, LayoutGrid } from "lucide-react";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = "solaris://app/pdf.worker.min.mjs";
+
+const MAX_PDF_ZOOM = 5;
+const MIN_PDF_ZOOM = 0.6;
+const MIN_STUDY_ZOOM = 0.2;
+// Bound the bitmap on Retina displays and oversized pages. The canvas,
+// selectable text and annotations share the full CSS size at every zoom.
+const MAX_PAGE_PIXELS = 20 * 1024 * 1024;
+const MAX_PAGE_SIDE = 8192;
 
 const PdfPage = memo(function PdfPage({
   vault,
@@ -41,17 +49,9 @@ const PdfPage = memo(function PdfPage({
   useLanguage();
   const shellRef = useRef(null);
   const canvasRef = useRef(null);
-  const computedDims = (() => {
-    const bw = metric?.width || 544;
-    const bh = metric?.height || 704;
-    const w = Math.round(bw * 1.25 * zoom);
-    const h = Math.round(bh * 1.25 * zoom);
-    return { width: w, height: h, aspect: h / w };
-  })();
-  const dims = computedDims;
+  const width = Math.max(1, Math.round(metric.width * 1.25 * zoom));
+  const height = Math.max(1, Math.round(metric.height * 1.25 * zoom));
   const [shouldRender, setShouldRender] = useState(initialNear);
-
-
 
   // Virtualize PDF page rendering with IntersectionObserver (pre-render 700px ahead)
   useEffect(() => {
@@ -77,24 +77,23 @@ const PdfPage = memo(function PdfPage({
       if(canvas && (canvas.width!==300 || canvas.height!==150)){
         canvas.width=300;
         canvas.height=150;
-        canvas.style.width=canvas.style.height="";
       }
       return;
     }
     let active = true;
     let renderTask = null;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(
+      window.devicePixelRatio || 1, 2,
+      Math.sqrt(MAX_PAGE_PIXELS / (width * height)),
+      MAX_PAGE_SIDE / Math.max(width, height),
+    );
 
     // Fast path: blit cached high-DPI bitmap synchronously (< 0.5ms)
     const cachedBmp = getCachedPageBitmap(vault, file, pageNumber, zoom, dpr);
     const canvas = canvasRef.current;
     if (cachedBmp && canvas) {
-      const cssWidth = Math.round(cachedBmp.width / dpr);
-      const cssHeight = Math.round(cachedBmp.height / dpr);
       canvas.width = cachedBmp.width;
       canvas.height = cachedBmp.height;
-      canvas.style.width = cssWidth + "px";
-      canvas.style.height = cssHeight + "px";
       const ctx = canvas.getContext("2d");
       if (ctx) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -108,19 +107,12 @@ const PdfPage = memo(function PdfPage({
     (async () => {
       const page = await pdfDoc.getPage(pageNumber);
       if (!active) return;
-      const baseViewport = page.getViewport({ scale: 1 });
-      const targetCssWidth = Math.round(baseViewport.width * 1.25 * zoom);
-      const scale = targetCssWidth / baseViewport.width;
-      const viewport = page.getViewport({ scale: scale * dpr });
-      const cssWidth = Math.round(viewport.width / dpr);
-      const cssHeight = Math.round(viewport.height / dpr);
+      const viewport = page.getViewport({ scale: width / metric.width * dpr });
 
       const targetCanvas = canvasRef.current;
       if (!targetCanvas) return;
-      targetCanvas.width = viewport.width;
-      targetCanvas.height = viewport.height;
-      targetCanvas.style.width = cssWidth + "px";
-      targetCanvas.style.height = cssHeight + "px";
+      targetCanvas.width = Math.max(1, Math.floor(width * dpr));
+      targetCanvas.height = Math.max(1, Math.floor(height * dpr));
       const ctx = targetCanvas.getContext("2d");
       renderTask = page.render({ canvasContext: ctx, viewport });
       await renderTask.promise;
@@ -133,19 +125,19 @@ const PdfPage = memo(function PdfPage({
       active = false;
       renderTask?.cancel?.();
     };
-  }, [vault, file, pdfDoc, pageNumber, zoom, shouldRender]);
+  }, [vault, file, pdfDoc, pageNumber, zoom, shouldRender, width, height, metric]);
 
-  const vbHeight = Math.round(1000 * dims.aspect);
+  const vbHeight = metric.annotationHeight;
 
   return (
     <div
       ref={shellRef}
       className="pdf-page-shell"
       data-page={pageNumber}
-      style={{ width: dims.width, height: dims.height }}
+      style={{ width, height }}
     >
       <canvas ref={canvasRef} className="pdf-page-canvas" />
-      {shouldRender && !editMode && <PageText doc={pdfDoc} number={pageNumber} width={dims.width}/>}
+      {shouldRender && !editMode && <PageText doc={pdfDoc} number={pageNumber} width={width}/>}
       {match?.rects.map((rect,i)=><span key={i} className="pdf-search-match" style={rect}/>)}
       <AnnotationLayer className="pdf-annot-svg" viewBox={`0 0 1000 ${vbHeight}`} settings={settings}
         editing={editMode} items={items} onChange={(next, history) => onChange(pageNumber, next, history)}
@@ -182,11 +174,8 @@ export default function PdfAnnotator({
   const [pageInput,setPageInput]=useState(null);
   const [match,setMatch]=useState(null);
   const [currentPage, setCurrentPage] = useState(initialPage);
-  const [zoom, setZoom] = useState(
-    Number.isFinite(initialView?.zoom)
-      ? Math.max(0.6, Math.min(2, initialView.zoom))
-      : 1,
-  );
+  const [zoom, setZoom] = useState(() =>
+    clampDocumentZoom(initialView?.zoom, MIN_PDF_ZOOM, MAX_PDF_ZOOM));
   const [loading, setLoading] = useState(!cachedPdfInitial);
   const [error, setError] = useState("");
 
@@ -214,7 +203,7 @@ export default function PdfAnnotator({
   },[split,setWorkspace]);
   const destination = sideName || (boards.some(b=>b.name===targetBoard) ? targetBoard : boards[0]?.name);
   const fit = readerWidth && pageMetrics.length
-    ? Math.max(.2,Math.min(1,(readerWidth-30)/(pageMetrics[0].width*1.25))) : zoom;
+    ? Math.max(MIN_STUDY_ZOOM,Math.min(1,(readerWidth-30)/(pageMetrics[0].width*1.25))) : zoom;
   const displayZoom = split ? studyZoom ?? fit : zoom;
   const lastZoom = useRef(displayZoom);
   const splitRef = useRef(split);
@@ -228,7 +217,7 @@ export default function PdfAnnotator({
   useLayoutEffect(()=>{
     if (lastZoom.current !== displayZoom && scrollRef.current && restoredRef.current) {
       const el = scrollRef.current;
-      if (pendingZoomRatioRef.current === null) {
+      if (!zoomAnchor.current) {
         const ratio = displayZoom / lastZoom.current;
         const fixed = (viewSnapshotRef.current.page-1)*20 + 24;
         el.scrollTop = (el.scrollTop-fixed)*ratio+fixed;
@@ -257,7 +246,7 @@ export default function PdfAnnotator({
   }
   const scrollRafRef = useRef(null);
   const restoredRef = useRef(false);
-  const pendingZoomRatioRef = useRef(null);
+  const zoomAnchor = useRef(null);
   const autosaveRef = useRef(null);
   const latestPagesRef = useRef({});
   latestPagesRef.current = pagesData;
@@ -292,6 +281,7 @@ export default function PdfAnnotator({
       if (scroller && restoredRef.current) {
         const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
         scrollPatch.scrollTop = splitRef.current ? 0 : Math.round(scroller.scrollTop);
+        if (!splitRef.current) scrollPatch.scrollLeft = Math.round(scroller.scrollLeft);
         scrollPatch.scrollRatio = maxScroll > 0 ? scroller.scrollTop / maxScroll : 0;
       }
       patchViewState(vaultName, file, {
@@ -426,6 +416,7 @@ export default function PdfAnnotator({
     if (!scroller) return;
     const saved = savedViewRef.current;
     if (saved) {
+      if (Number.isFinite(saved.scrollLeft)) scroller.scrollLeft = saved.scrollLeft;
       if (Number.isFinite(saved.scrollTop) && saved.scrollTop > 0) {
         scroller.scrollTop = saved.scrollTop;
       } else if (Number.isFinite(saved.scrollRatio) && saved.scrollRatio > 0) {
@@ -439,17 +430,17 @@ export default function PdfAnnotator({
     restoredRef.current = true;
   }, [loading, pdfDoc, pageMetrics]);
 
-  // Preserve reading position smoothly when user changes zoom
+  // Keep the same spot on the page under the pointer (or reader center).
   useLayoutEffect(() => {
-    if (pendingZoomRatioRef.current === null) return;
+    const anchor = zoomAnchor.current;
+    zoomAnchor.current = null;
     const scroller = scrollRef.current;
-    if (!scroller) return;
-    const ratio = pendingZoomRatioRef.current;
-    pendingZoomRatioRef.current = null;
-    const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-    scroller.scrollTop = Math.round(ratio * maxScroll);
-    saveCurrentView({ zoom });
-  }, [zoom, saveCurrentView]);
+    if (!anchor || !scroller) return;
+    const { page, x, y, u, v } = anchor;
+    scroller.scrollLeft = page.offsetLeft + u * page.offsetWidth - x;
+    scroller.scrollTop = page.offsetTop + v * page.offsetHeight - y;
+    saveCurrentView();
+  }, [displayZoom, saveCurrentView]);
 
   // Persist markup tool preferences whenever changed
   useEffect(() => {
@@ -551,22 +542,25 @@ export default function PdfAnnotator({
     if (!loading && pdfDoc && sourceTarget?.file===file) showSource(sourceTarget);
   },[loading,pdfDoc,sourceTarget]);
 
-  const adjustZoom = (delta) => {
-    if (split) {
-      setStudyZoom(Math.min(2,Math.max(.2,displayZoom+delta)));
-      return;
-    }
+  const adjustZoom = (delta, event) => {
+    const min = split ? MIN_STUDY_ZOOM : MIN_PDF_ZOOM;
+    const next = (z) => clampDocumentZoom((z ?? fit) + delta, min, MAX_PDF_ZOOM);
+    if (next(displayZoom) === displayZoom) return;
     const scroller = scrollRef.current;
-    if (scroller) {
-      const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-      pendingZoomRatioRef.current =
-        maxScroll > 0 ? scroller.scrollTop / maxScroll : 0;
+    const page = event?.target.closest(".pdf-page-shell") ||
+      scroller?.querySelector(`[data-page="${currentPage}"]`);
+    if (page) {
+      const rect = scroller.getBoundingClientRect();
+      const x = event ? event.clientX - rect.left : rect.width / 2;
+      const y = event ? event.clientY - rect.top : rect.height / 2;
+      zoomAnchor.current = {
+        page, x, y,
+        u: (scroller.scrollLeft + x - page.offsetLeft) / page.offsetWidth,
+        v: (scroller.scrollTop + y - page.offsetTop) / page.offsetHeight,
+      };
     }
-    setZoom((z) => {
-      const next = Math.max(0.6, Math.min(2, +(z + delta).toFixed(2)));
-      saveCurrentView({ zoom: next });
-      return next;
-    });
+    if (split) setStudyZoom(next);
+    else setZoom(next);
   };
 
   useDocumentWheelZoom(scrollRef, adjustZoom);
@@ -649,9 +643,11 @@ export default function PdfAnnotator({
 
           <ZoomControls
             zoom={displayZoom}
-            min={split ? .2 : .6}
-            onReset={split ? ()=>setStudyZoom(null) : undefined}
-            resetTitle={t("Ajustar à largura")}
+            min={split ? MIN_STUDY_ZOOM : MIN_PDF_ZOOM}
+            max={MAX_PDF_ZOOM}
+            onReset={split ? () => setStudyZoom(null) : () => adjustZoom(1 - zoom)}
+            resetLabel={split ? t("Ajustar à largura") : t("Redefinir zoom")}
+            resetTitle={split ? t("Ajustar à largura") : t("Redefinir zoom para 100%")}
             onStep={adjustZoom}
             outLabel={t("Diminuir zoom do PDF")}
             inLabel={t("Aumentar zoom do PDF")}
@@ -722,7 +718,7 @@ export default function PdfAnnotator({
               metric={pageMetrics[p - 1]}
               zoom={displayZoom}
               match={match?.page===p ? match : null}
-              initialNear={Math.abs(p - initialPage) <= 2}
+              initialNear={Math.abs(p - initialPage) <= (displayZoom > 2 ? 0 : 2)}
               scrollContainerRef={scrollRef}
               editMode={editMode}
               settings={controls.settings}

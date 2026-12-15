@@ -338,15 +338,16 @@ textarea {
   color: var(--muted);
   font-weight: 500;
 }
-.folder-segment {
+.segment.folder-segment {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   width: 100%;
 }
-.folder-segment button {
+.segment.folder-segment button {
   justify-content: center;
   font-size: 12px;
-  padding: 5px 8px;
+  padding: 5px 4px;
 }
 .folder-custom-hl-picker {
   margin: 0;
@@ -549,9 +550,12 @@ nav {
   color: var(--folder-hl-fg);
   font-weight: 600;
 }
+.entry-row.folder-hl-guide,
+.entry-row.folder-hl-grouped {
+  box-shadow: inset 3px 0 0 var(--folder-hl-color);
+}
 .entry-row.folder-hl-grouped {
   background: var(--folder-hl-bg);
-  box-shadow: inset 3px 0 0 var(--folder-hl-color);
   margin: 2px 0;
 }
 .entry-row.folder-hl-grouped:hover {
@@ -2101,6 +2105,20 @@ dialog h2 {
   background: color-mix(in srgb, var(--accent) 22%, var(--side)) !important;
   outline: 2px dashed var(--accent);
 }
+.entry-row[data-drop="before"]::after,
+.entry-row[data-drop="after"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 2px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--side);
+  pointer-events: none;
+  z-index: 1;
+}
+.entry-row[data-drop="before"]::after { top: 0; }
+.entry-row[data-drop="after"]::after { bottom: 0; }
 nav.drag-over-root {
   outline: 2px dashed var(--accent);
   outline-offset: -3px;
@@ -2448,6 +2466,8 @@ nav.drag-over-root {
 }
 .pdf-page-canvas {
   display: block;
+  width: 100%;
+  height: 100%;
 }
 .pdf-annot-svg {
   position: absolute;

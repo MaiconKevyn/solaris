@@ -90,9 +90,12 @@ import {
   normalizeFolderHighlight,
   readFolderColors,
   readFolderHighlights,
+  readFolderOrder,
   saveFolderColors,
   saveFolderHighlights,
+  saveFolderOrder,
 } from "./sidebarPreferences";
+import { orderTree, parent, relocateFolderOrder, reorderFolders } from "./folderOrder.mjs";
 import VersionHistory from "./VersionHistory";
 import FileTree, { fileIcons, leaf, title } from "./FileTree";
 import { revealLine, toggleTask } from "./noteNavigation";
@@ -106,7 +109,6 @@ const PdfAnnotator = lazy(() => import("./PdfAnnotator"));
 const api = window.solaris;
 
 const fileStem = (path) => leaf(path).replace(/\.[^.]+$/, "");
-const parent = (path) => path?.split("/").slice(0, -1).join("/") || "";
 
 function initialPrefs() {
   try {
@@ -273,6 +275,7 @@ function App() {
   const [bookmarks, setBookmarks] = useState([]);
   const [folderColors, setFolderColors] = useState({});
   const [folderHighlights, setFolderHighlights] = useState({});
+  const [folderOrder, setFolderOrder] = useState({});
   const [selectedFolder, setSelectedFolder] = useState(null);
   const [retryTrash, setRetryTrash] = useState(null);
   const [versions,setVersions] = useState(null);
@@ -336,7 +339,7 @@ function App() {
   const [taskUndo, setTaskUndo] = useState(null);
   const [ctxMenu, setCtxMenu] = useState(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [draggedPath, setDraggedPath] = useState(null),
+  const [draggedEntry, setDraggedEntry] = useState(null),
     [dragOverTarget, setDragOverTarget] = useState(null);
   const [modal, setModal] = useState(""),
     [name, setName] = useState(""),
@@ -596,6 +599,9 @@ function App() {
     notify("");
     setFolderColors(readFolderColors(next.storageKey));
     setFolderHighlights(readFolderHighlights(next.storageKey));
+    setFolderOrder(readFolderOrder(next.storageKey));
+    setDraggedEntry(null);
+    setDragOverTarget(null);
     search("");
     setContentMatches([]);
     setLimit(60);
@@ -911,6 +917,7 @@ function App() {
     );
     setFolderHighlights(renamedHighlights);
     saveFolderHighlights(vault.storageKey, renamedHighlights);
+    changeFolderOrder(relocateFolderOrder(folderOrder, oldPath, targetPath));
     if (vault) {
       renameViewState(vault.storageKey, oldPath, targetPath);
       invalidatePdfCache(vault.id, oldPath);
@@ -986,6 +993,7 @@ function App() {
       );
       setFolderHighlights(remainingHighlights);
       saveFolderHighlights(vault.storageKey, remainingHighlights);
+      changeFolderOrder(relocateFolderOrder(folderOrder, targetName));
       if (vault) {
         deleteViewState(vault.storageKey, targetName);
         invalidatePdfCache(vault.id, targetName);
@@ -1225,9 +1233,28 @@ function App() {
     });
   }
 
+  function changeFolderOrder(next) {
+    if (next === folderOrder) return;
+    setFolderOrder(next);
+    saveFolderOrder(vault.storageKey, next);
+  }
+
   function handleTreeDrag(e) {
-    const row = e.target.closest(".entry-row");
+    let row = e.target.closest(".entry-row");
+    // The small gap between tinted rows belongs to the insertion edge,
+    // never to the vault root (which would move a nested folder on disk).
+    if (!row && draggedEntry?.kind === "folder" && !query.trim()) {
+      for (const offset of [2, -2]) {
+        const near = document.elementFromPoint(e.clientX, e.clientY + offset)?.closest(".entry-row");
+        if (near?.dataset.folder && e.currentTarget.contains(near) &&
+            parent(near.dataset.folder) === parent(draggedEntry.name)) {
+          row = near;
+          break;
+        }
+      }
+    }
     const dest = row ? row.dataset.folder : "";
+    const draggedPath = draggedEntry?.name;
     const external = e.dataTransfer.types.includes("Files");
     if (busy || !vault || dest === undefined || e.target.closest(".search-hit") ||
         (!external && (!draggedPath || dest === draggedPath || dest.startsWith(draggedPath + "/")))) {
@@ -1236,8 +1263,17 @@ function App() {
     }
     e.preventDefault();
     e.dataTransfer.dropEffect = external ? "copy" : "move";
+    let position = "inside";
+    if (!external && !query.trim() && dest && draggedEntry.kind === "folder" &&
+        parent(draggedPath) === parent(dest)) {
+      const { top, height } = row.getBoundingClientRect();
+      const y = (e.clientY - top) / height;
+      if (y < 0.3) position = "before";
+      else if (y > 0.7) position = "after";
+    }
     if (e.type === "dragover") {
-      setDragOverTarget(dest);
+      if (dragOverTarget?.name !== dest || dragOverTarget.position !== position)
+        setDragOverTarget({ name: dest, position });
       return;
     }
     setDragOverTarget(null);
@@ -1245,8 +1281,9 @@ function App() {
       const files = Array.from(e.dataTransfer.files);
       if (files.length) importFiles(dest, files);
     } else {
-      moveByDrag(draggedPath, dest);
-      setDraggedPath(null);
+      if (position === "inside") moveByDrag(draggedPath, dest);
+      else changeFolderOrder(reorderFolders(tree, folderOrder, draggedPath, dest, position));
+      setDraggedEntry(null);
     }
   }
 
@@ -1613,17 +1650,18 @@ function App() {
     const id = requestAnimationFrame(() => revealLine(editorRef.current,proseWrapRef.current,hit,body));
     return () => { cancelAnimationFrame(id); CSS.highlights.delete("solaris-hit"); };
   },[hit,file?.viewId,mode,deferredBody,body]);
+  const tree = useMemo(() => orderTree(entries, folderOrder), [entries, folderOrder]);
   const visible = useMemo(() => {
     const needle = searchMode === "name" && query.trim().toLocaleLowerCase();
-    if (needle) return entries.filter(e => e.name.toLocaleLowerCase().includes(needle));
-    if (!collapsed.size) return entries;
-    return entries.filter(e => {
+    if (needle) return tree.filter(e => e.name.toLocaleLowerCase().includes(needle));
+    if (!collapsed.size) return tree;
+    return tree.filter(e => {
       for (let i = e.name.indexOf("/"); i >= 0; i = e.name.indexOf("/", i + 1)) {
         if (collapsed.has(e.name.slice(0, i))) return false;
       }
       return true;
     });
-  }, [entries, query, searchMode, collapsed]);
+  }, [tree, query, searchMode, collapsed]);
   const validBookmarks = useMemo(
     () => bookmarks.filter((b) => entries.some((e) => e.name === b)),
     [bookmarks, entries],
@@ -2204,7 +2242,7 @@ function App() {
 
           <nav
             aria-label={t("Arquivos do cofre")}
-            className={dragOverTarget === "" ? "drag-over-root" : ""}
+            className={dragOverTarget?.name === "" ? "drag-over-root" : ""}
             onContextMenu={(e) => {
               if (e.target === e.currentTarget) openEntryContextMenu(e, null);
             }}
@@ -2247,9 +2285,9 @@ function App() {
               <>
                 <FileTree visible={visible} active={file?.name} query={query} selectedFolder={selectedFolder}
                   folderColors={folderColors} folderHighlights={folderHighlights} accent={prefs.accent} dark={dark}
-                  draggedPath={draggedPath} dragOverTarget={dragOverTarget} busy={busy} collapsed={collapsed}
+                  draggedPath={draggedEntry?.name} dragOverTarget={dragOverTarget} busy={busy} collapsed={collapsed}
                   navigate={navigate} openEntryContextMenu={openEntryContextMenu} language={language}
-                  setDraggedPath={setDraggedPath} setDragOverTarget={setDragOverTarget}
+                  setDraggedEntry={setDraggedEntry} setDragOverTarget={setDragOverTarget}
                   collapse={collapse} setSelectedFolder={setSelectedFolder} />
                 {!visible.length && (
                   <p className="hint">
@@ -2759,11 +2797,7 @@ function App() {
                     vault={vault.id}
                     vaultName={vault.storageKey}
                     entries={entries}
-                    draggedEntry={
-                      draggedPath
-                        ? entries.find((entry) => entry.name === draggedPath) || null
-                        : null
-                    }
+                    draggedEntry={draggedEntry}
                     dark={dark || workspace==="map"}
                     boardBg={prefs.boardBg || "dots"}
                     change={edit}

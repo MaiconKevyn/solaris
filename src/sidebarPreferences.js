@@ -23,9 +23,29 @@ export function saveSidebarWidth(width) {
 
 const folderColorsKey = vaultKey => "solaris:folder-colors:" + vaultKey;
 const folderHighlightsKey = vaultKey => "solaris:folder-highlights:" + vaultKey;
+const folderOrderKey = vaultKey => "solaris:folder-order:" + vaultKey;
+
+export function readFolderOrder(vaultKey) {
+  try {
+    const ranks = JSON.parse(localStorage.getItem(folderOrderKey(vaultKey)));
+    return Object.fromEntries(Object.entries(ranks || {}).filter(([, rank]) =>
+      Number.isSafeInteger(rank) && rank >= 0,
+    ));
+  } catch {
+    return {};
+  }
+}
+
+export function saveFolderOrder(vaultKey, ranks) {
+  try {
+    localStorage.setItem(folderOrderKey(vaultKey), JSON.stringify(ranks));
+  } catch {
+    // Keep the order for this session.
+  }
+}
 
 export const isFolderColor = color => /^#[0-9a-f]{6}$/i.test(color);
-export const isFolderHighlightStyle = style => style === "solid" || style === "grouped";
+export const isFolderHighlightStyle = style => style === "solid" || style === "grouped" || style === "guide";
 
 export function hexToRgb(hex) {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || "");
@@ -123,7 +143,7 @@ export function findAncestorProjectGuide(
   for (let i = parts.length - 1; i >= 1; i--) {
     const ancestor = parts.slice(0, i).join("/");
     const resolved = resolveFolderHighlight(ancestor, folderColors, folderHighlights, fallbackAccent);
-    if (resolved && resolved.style === "grouped") {
+    if (resolved && (resolved.style === "grouped" || resolved.style === "guide")) {
       return { color: resolved.color, depth: i - 1 };
     }
   }
