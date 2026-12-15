@@ -1,7 +1,7 @@
 {
   "name": "solaris-notes",
   "productName": "Solaris",
-  "version": "0.4.35",
+  "version": "0.4.36",
   "description": "Caderno local de Markdown e desenho para macOS",
   "author": "MaiconKevyn",
   "private": true,
@@ -12,7 +12,7 @@
     "package:mac": "npm run build && node scripts/package-mac.mjs",
     "test": "node --test tests/*.test.cjs",
     "test:latex": "npm run build && node tests/latex.mjs && node tests/latex-zoom.mjs",
-    "test:notebook": "npm run build && node tests/notebook.mjs",
+    "test:notebook": "npm run build && node tests/notebook.mjs && node tests/notebook-automatic.mjs",
     "test:app": "npm run build && node tests/create-menu.mjs && node tests/connections.mjs && node tests/free-canvas.mjs && node tests/board-shapes.mjs && node tests/shape-selection.mjs && node tests/board-text.mjs && node tests/markdown-box.mjs && node tests/code-box.mjs && node tests/box-gestures.mjs && node tests/box-deletion.mjs && node tests/study.mjs && node tests/sidebar-pdf.mjs && node tests/desktop.mjs && node tests/pdf-original.mjs && node tests/annotation-tools.mjs && node tests/youtube-board.mjs && node tests/note-media.mjs && node tests/drawing-tools.mjs && node tests/drawing-curve.mjs && node tests/drawing-alignment.mjs && node tests/drawing-viewport.mjs && node tests/drawing-colors.mjs && node tests/arrow-colors.mjs && node tests/drawing-connectors.mjs",
     "test:review": "npm run build && node tests/integrity.mjs && node tests/layout.mjs && node tests/search.mjs && node tests/links.mjs && node tests/history.mjs && node tests/exports.mjs && node tests/long-files.mjs && node tests/board-gestures.mjs"
   },

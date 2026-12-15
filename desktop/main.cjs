@@ -334,7 +334,9 @@ function registerIPC() {
       if (error) throw new Error(error);
     }
   });
-  handle("importDroppedFiles", (folder, sources) => vault.importFiles(folder, sources));
+  const rememberNotebook = (target, source) =>
+    require("./notebook-project.cjs").rememberImport(app.getPath("userData"), target, source);
+  handle("importDroppedFiles", (folder, sources) => vault.importFiles(folder, sources, rememberNotebook));
   handle("savePastedImage", async (folder, payload) => {
     const mimeToExt = {
       "image/png": ".png",
@@ -408,7 +410,7 @@ function registerIPC() {
       properties: ["openFile", "multiSelections"],
       title: t("Importar arquivos"),
     });
-    return destination.importFiles(folder, selected.filePaths);
+    return destination.importFiles(folder, selected.filePaths, rememberNotebook);
   });
   handle("image", async (name) => {
     const mime = {

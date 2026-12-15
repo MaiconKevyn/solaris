@@ -5,10 +5,13 @@ const { createInterface } = require("node:readline");
 const { randomUUID } = require("node:crypto");
 const { t } = require("./i18n.mjs");
 
+const { digest, notebookProject, saveState } = require("./notebook-project.cjs");
+const { environmentPlan, prepare } = require("./notebook-environment.cjs");
+
 class Kernel {
-  constructor(python, cwd, helper, onExit, progress) {
+  constructor(python, { cwd, root }, helper, onExit, progress) {
     this.id = randomUUID();
-    const child = (this.child = spawn(python, ["-I", "-u", "-c", helper], {
+    const child = (this.child = spawn(python, ["-I", "-B", "-u", "-c", helper, root], {
       cwd,
       env: { ...process.env, PATH: path.dirname(python) + path.delimiter + process.env.PATH },
       stdio: ["pipe", "pipe", "pipe"],
@@ -78,23 +81,20 @@ function notebookService({ app, dialog, getWindow, getVault, handle }) {
   const base = app.getPath("userData");
   const standard = path.join(base, "jupyter", "bin", "python");
   const preference = path.join(base, "jupyter-python");
-  let epoch = 0;
+  const starting = new Map();
   async function environment() {
     const python = await fs.readFile(preference, "utf8").catch(() => standard);
-    const available = await fs.access(python, fs.constants.X_OK).then(
-      () => true,
-      () => false,
-    );
-    return { python, available, standard: python === standard };
+    return { python, standard: python === standard };
   }
   function stop(name) {
-    epoch++;
+    starting.get(name)?.abort();
+    starting.delete(name);
     const kernel = sessions.get(name);
     sessions.delete(name);
     kernel?.stop();
   }
   function closeAll() {
-    epoch++;
+    for (const name of starting.keys()) stop(name);
     for (const name of sessions.keys()) stop(name);
   }
   function session(name, id) {
@@ -104,7 +104,7 @@ function notebookService({ app, dialog, getWindow, getVault, handle }) {
   }
   handle("pythonInfo", async (name) => ({
     ...(await environment()),
-    version: sessions.get(name)?.version,
+    ...sessions.get(name)?.info,
   }));
   handle("choosePython", async (reset) => {
     if (reset) {
@@ -124,57 +124,117 @@ function notebookService({ app, dialog, getWindow, getVault, handle }) {
     closeAll();
     return environment();
   });
-  handle("startPython", async (name, restart = false) => {
-    if (typeof name !== "string" || !/\.ipynb$/i.test(name)) throw new Error(t("Arquivo inválido."));
+  handle("startPython", async (name, restart, cells) => {
+    if (
+      typeof name !== "string" ||
+      !/\.ipynb$/i.test(name) ||
+      !Array.isArray(cells) ||
+      !cells.every((code) => typeof code === "string")
+    )
+      throw new Error(t("Arquivo inválido."));
+    if (starting.has(name)) throw new Error(t("Kernel ocupado."));
     const owner = getVault();
-    const generation = epoch;
-    const file = await owner.resolve(name);
-    const { python, available } = await environment();
-    if (generation !== epoch || owner !== getVault()) return null;
-    if (!available) throw new Error(t("Selecione um ambiente Python com ipykernel e jupyter-client."));
-    const current = sessions.get(name);
-    if (!current || restart) {
-      const result = await dialog.showMessageBox(getWindow(), {
-        type: "warning",
-        message: current
-          ? t("Reiniciar o kernel e perder as variáveis?")
-          : t("Executar Python neste Mac?"),
-        detail:
-          t("Execute apenas código confiável. O Python pode ler e alterar seus arquivos.") +
-          "\n\n" +
-          file +
-          "\n" +
-          python,
-        buttons: [t("Cancelar"), current ? t("Reiniciar") : t("Executar")],
-        defaultId: 0,
-        cancelId: 0,
-      });
-      if (result.response !== 1 || owner !== getVault() || generation !== epoch) return null;
+    const controller = new AbortController();
+    const { signal } = controller;
+    starting.set(name, controller);
+    const report = (id, text) => {
+      const window = getWindow();
+      if (owner === getVault() && window && !window.isDestroyed())
+        window.webContents.send("solaris:pythonProgress", id, text);
+    };
+    const progress = (text) => {
+      if (!signal.aborted) report(name, text);
+    };
+    try {
+      const file = await owner.resolve(name);
+      const env = await environment();
+      const current = sessions.get(name);
+      const project = await notebookProject(base, app.getPath("home"), owner.root, file, cells);
+      const { cwd, root, state, trust } = project;
+      const plan = env.standard ? await environmentPlan(base, project, cells, signal) : null;
+      if (!plan)
+        await fs.access(env.python, fs.constants.X_OK).catch(() => {
+          throw new Error(t("Selecione um ambiente Python com ipykernel e jupyter-client."));
+        });
+      signal.throwIfAborted();
+      const key = digest([file, cwd, root, plan || env.python]);
+      const signature = digest([key, cells]);
+      const changed = current && current.key !== key;
+      if (restart || changed || (!current && trust !== signature)) {
+        const detail = [
+          t("Execute apenas código confiável. O Python pode ler e alterar seus arquivos."),
+          file,
+          t("Pasta de execução") + " · " + cwd,
+          ...(plan
+            ? [
+                t("O Solaris pode instalar estes pacotes em um ambiente isolado."),
+                plan.specs.join(", "),
+                ...plan.external,
+              ]
+            : [env.python]),
+        ];
+        const result = await dialog.showMessageBox(getWindow(), {
+          type: "warning",
+          message: current
+            ? t("Reiniciar o kernel e perder as variáveis?")
+            : t("Executar Python neste Mac?"),
+          detail: detail.join("\n\n"),
+          buttons: [t("Cancelar"), current ? t("Reiniciar") : t("Executar")],
+          checkboxLabel: t("Lembrar enquanto o código e o ambiente forem os mesmos"),
+          checkboxChecked: true,
+          defaultId: 0,
+          cancelId: 0,
+        });
+        if (result.response !== 1 || signal.aborted || owner !== getVault()) return null;
+        await saveState(state, { cwd, trust: result.checkboxChecked ? signature : null });
+      }
+      signal.throwIfAborted();
+      if (current && !restart && !changed) {
+        current.sources = new Set(cells);
+        return current.info;
+      }
+      const python = plan ? await prepare(plan, signal, progress) : env.python;
+      progress(t("Iniciando…"));
       const helper = await fs.readFile(path.join(__dirname, "kernel.py"), "utf8");
-      if (generation !== epoch || sessions.get(name) !== current) return null;
-      if (current) stop(name);
+      if (signal.aborted || owner !== getVault() || sessions.get(name) !== current) return null;
+      current?.stop();
       const kernel = new Kernel(
         python,
-        path.dirname(file),
+        project,
         helper,
         (ended) => {
           if (sessions.get(name) === ended) sessions.delete(name);
         },
         (id, content) => {
-          const window = getWindow();
-          if (owner === getVault() && window && !window.isDestroyed() && sessions.get(name)?.id === id)
-            window.webContents.send("solaris:pythonProgress", id, content);
+          if (sessions.get(name)?.id === id) report(id, content);
         },
       );
       sessions.set(name, kernel);
       await kernel.ready;
+      if (signal.aborted || sessions.get(name) !== kernel) return null;
+      kernel.key = key;
+      kernel.sources = new Set(cells);
+      kernel.info = {
+        id: kernel.id,
+        version: kernel.version,
+        python,
+        cwd,
+        standard: env.standard,
+        specs: plan?.specs,
+      };
+      return kernel.info;
+    } catch (error) {
+      if (signal.aborted) return null;
+      throw error;
+    } finally {
+      if (starting.get(name) === controller) starting.delete(name);
     }
-    const kernel = sessions.get(name);
-    return kernel?.version ? { id: kernel.id, version: kernel.version } : null;
   });
   handle("runPython", (name, id, code) => {
     if (typeof code !== "string") throw new TypeError("Invalid source");
-    return session(name, id).execute(code);
+    const kernel = session(name, id);
+    if (!kernel.sources?.has(code)) throw new Error(t("Arquivo inválido."));
+    return kernel.execute(code);
   });
   handle("interruptPython", (name, id) => session(name, id).interrupt());
   handle("stopPython", (name) => stop(name));

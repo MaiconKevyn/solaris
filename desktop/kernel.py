@@ -20,7 +20,7 @@ LIMIT = 8 * 1024 * 1024
 class PythonOnly(KernelSpecManager):
     def get_kernel_spec(self, kernel_name):
         return KernelSpec(
-            argv=[sys.executable, "-I", "-m", "ipykernel_launcher", "-f", "{connection_file}"],
+            argv=[sys.executable, "-I", "-B", "-m", "ipykernel_launcher", "-f", "{connection_file}"],
             language="python", display_name="Python 3",
         )
 
@@ -122,6 +122,15 @@ def main():
             client = manager.client()
             client.start_channels()
             client.wait_for_ready(timeout=30)
+            # Isolated Python skips the working directory. Add project modules
+            # after kernel initialization, without consuming a cell number.
+            root = sys.argv[1]
+            folders = list(dict.fromkeys([os.getcwd(), root, os.path.join(root, "src")]))
+            local = [folder for folder in folders if os.path.isdir(folder)]
+            client.execute_interactive(
+                f"__import__('sys').path[:0] = {local!r}",
+                silent=True, store_history=False, timeout=8, allow_stdin=False,
+            )
             print(json.dumps({"ready": sys.version.split()[0]}), flush=True)
             threading.Thread(target=read_requests, daemon=True).start()
             while not closing.is_set():

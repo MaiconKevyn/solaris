@@ -213,7 +213,7 @@ class Vault {
     return { name, content, revision: revision(raw) };
   }
 
-  async importFiles(folder, sources) {
+  async importFiles(folder, sources, onNotebook) {
     const errors = [];
     for (const source of sources) {
       const base = path.basename(source);
@@ -224,6 +224,8 @@ class Vault {
         const stat = await fs.stat(source);
         if (stat.isFile()) {
           await fs.copyFile(source, target, fs.constants.COPYFILE_EXCL);
+          if (isNotebook(name) && onNotebook)
+            await onNotebook(target, source).catch(() => {});
         } else if (stat.isDirectory()) {
           await this.copyFolder(source, target);
         } else {

@@ -76,6 +76,7 @@ export default function Notebook(props) {
   const [selected, select] = useState(book?.cells[0]?.id);
   const [editing, edit] = useState(null);
   const [running, setRunning] = useState(null);
+  const [phase, setPhase] = useState("");
   const [progress, setProgress] = useState("");
   const [dirty, setDirty] = useState(new Set());
   const [env, setEnv] = useState({});
@@ -90,9 +91,10 @@ export default function Notebook(props) {
   useEffect(
     () =>
       api.onPythonProgress((id, text) => {
-        if (id === session.current) setProgress(text);
+        if (id === file) setPhase(text);
+        else if (id === session.current) setProgress(text);
       }),
-    [],
+    [file],
   );
   useEffect(() => {
     let live = true;
@@ -183,12 +185,16 @@ export default function Notebook(props) {
     cancel.current = false;
     warn("");
     showSettings(false);
+    setPhase(t("Verificando ambiente…"));
     setRunning(true);
     try {
-      const kernel = await api.startPython(vault, file, restart);
+      const sources = model.current.cells
+        .filter((cell) => cell.cell_type === "code")
+        .map((cell) => sourceText(cell.source));
+      const kernel = await api.startPython(vault, file, restart, sources);
       if (!kernel) return;
       session.current = kernel.id;
-      setEnv((old) => ({ ...old, version: kernel.version }));
+      setEnv(kernel);
       for (const cell of list) {
         if (cancel.current) break;
         setProgress("");
@@ -208,7 +214,9 @@ export default function Notebook(props) {
         });
         if (failed) {
           requestAnimationFrame(() =>
-            document.querySelector(".nb-cell.active .nb-error")?.scrollIntoView({ block: "nearest" }),
+            document
+              .querySelector(".nb-cell.active .nb-error")
+              ?.scrollIntoView({ block: "nearest" }),
           );
           return;
         }
@@ -291,7 +299,7 @@ export default function Notebook(props) {
         <div className="nb-space" />
         <button
           className="nb-kernel"
-          title={env.python}
+          title={env.standard && !env.version ? t("Ambiente automático") : env.python}
           aria-label={t("Ambiente Python")}
           aria-expanded={settings}
           onClick={() => showSettings(!settings)}
@@ -301,7 +309,7 @@ export default function Notebook(props) {
           ) : (
             <span className={env.version ? "nb-ready" : ""} />
           )}
-          {running === true ? t("Iniciando…") : "Python" + (env.version ? " " + env.version : "")}
+          {running === true ? phase : "Python" + (env.version ? " " + env.version : "")}
           <ChevronDown size={13} />
         </button>
         <ZoomControls {...{ zoom, onStep, onReset }} />
@@ -311,22 +319,29 @@ export default function Notebook(props) {
           <strong>
             <Terminal size={15} /> {t("Ambiente Python")}
           </strong>
-          <code>{env.python}</code>
           <span>
-            {t(
-              "Use um ambiente com ipykernel e jupyter-client. Trocar o Python encerra todas as sessões.",
-            )}
+            {env.standard
+              ? t(
+                  "Ambiente automático. Ao executar, o Solaris verifica as dependências do projeto e instala os pacotes necessários em um ambiente isolado.",
+                )
+              : t(
+                  "Use um ambiente com ipykernel e jupyter-client. Trocar o Python encerra todas as sessões.",
+                )}
           </span>
-          {!env.available && (
-            <code>python3 -m pip install ipykernel jupyter-client numpy pandas matplotlib seaborn</code>
+          {(!env.standard || env.version) && <code>{env.python}</code>}
+          {env.cwd && (
+            <span>
+              {t("Pasta de execução")} · <code>{env.cwd}</code>
+            </span>
           )}
+          {env.specs && <code>{env.specs.join(", ")}</code>}
           <div>
             <button disabled={locked} onClick={() => choose(false)}>
               {t("Selecionar executável Python")}
             </button>
             {!env.standard && (
               <button disabled={locked} onClick={() => choose(true)}>
-                {t("Usar padrão")}
+                {t("Usar ambiente automático")}
               </button>
             )}
             {(env.version || running) && (
@@ -497,7 +512,9 @@ export default function Notebook(props) {
                   )}
                   {code && running !== id && !!cell.outputs.length && (
                     <div className="nb-output">
-                      {dirty.has(id) && <small>{t("Código alterado desde a última execução.")}</small>}
+                      {dirty.has(id) && (
+                        <small>{t("Código alterado desde a última execução.")}</small>
+                      )}
                       {cell.outputs.map((output, j) => (
                         <NotebookOutput key={j} {...{ output, vault, boards, pin, notify }} />
                       ))}
