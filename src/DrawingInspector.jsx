@@ -30,14 +30,15 @@ import { FONT_FAMILY, arialFaces } from "./drawingEngine";
 import { checkColor, borders, fills, inks, favorites } from "./drawingColors.mjs";
 import { saveDefaults, baseStyle } from "./drawingStyles";
 
-function Palette({ label, colors, value, change }) {
+export function Palette({ label, colors, value, change, icon, caption = label }) {
   const selected = value.toLowerCase();
   return (
     <div className="di-colors" role="group" aria-label={label}>
       <div className="di-line">
-        <span>{label}</span>
+        {icon}
+        <span>{caption}</span>
         <small className="di-hex">
-          {value === "transparent" ? t("Sem fundo") : value.toUpperCase()}
+          {!value ? t("Várias cores") : value === "transparent" ? t("Sem fundo") : value.toUpperCase()}
         </small>
         <label className="di-picker" title={t("Cor personalizada")}>
           <Pipette size={14} />

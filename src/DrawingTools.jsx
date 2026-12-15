@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from "react";
-import { PanelRightOpen } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ArrowRight, PanelRightOpen } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
 import { viewportCoordsToSceneCoords, CaptureUpdateAction, newElementWith } from "./drawingEngine";
 import {
@@ -16,6 +17,7 @@ import {
 import {
   labelStyle,
   applyStyle,
+  colorSelectedArrows,
   defaults,
   guidesKey,
   selection,
@@ -23,7 +25,8 @@ import {
   currentItems,
 } from "./drawingStyles";
 import { connectBoxes } from "./drawingConnectors";
-import DrawingInspector from "./DrawingInspector";
+import { borders } from "./drawingColors.mjs";
+import DrawingInspector, { Palette } from "./DrawingInspector";
 import "./drawingTools.css";
 
 const sides = ["Superior", "Direita", "Inferior", "Esquerda"];
@@ -39,13 +42,15 @@ function view(point, s) {
   return { x: (point.x + s.scrollX) * s.zoom.value, y: (point.y + s.scrollY) * s.zoom.value };
 }
 function snapshot(elements, s, ink, verticalAlign) {
-  const { boxes, onlyBoxes } = selection(elements, s);
+  const { boxes, onlyBoxes, arrows } = selection(elements, s);
   const box = boxes[0];
+  const firstColor = arrows[0]?.strokeColor;
   const linear = elements.find(
     (e) => s.selectedElementIds[e.id] && !e.isDeleted && ["arrow", "line"].includes(e.type),
   );
   return {
     count: boxes.length,
+    arrowColor: arrows.some(a => a.strokeColor !== firstColor) ? "" : firstColor,
     linear: linear?.id,
     linearRevision: linear?.version,
     editingLine: !!s.editingLinearElement,
@@ -62,6 +67,28 @@ function snapshot(elements, s, ink, verticalAlign) {
     scrollY: s.scrollY,
     zoom: s.zoom.value,
   };
+}
+
+function ArrowPalette({ stage, color, change }) {
+  const [panel, setPanel] = useState(null);
+  useEffect(() => {
+    // Excalidraw mounts its own properties panel when the selection changes.
+    const root = stage.current;
+    const locate = () => setPanel(root.querySelector(
+      ".selected-shape-actions .panelColumn, .App-mobile-menu .panelColumn",
+    ));
+    locate();
+    const observer = new MutationObserver(locate);
+    observer.observe(root, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [stage]);
+  return panel && createPortal(
+    <div className="di-arrow-colors" onPointerDown={e => e.stopPropagation()}>
+      <Palette label={t("Cor das setas")} caption={t("Setas")} icon={<ArrowRight size={16} />}
+        colors={borders} value={color} change={change} />
+    </div>,
+    panel,
+  );
 }
 
 export default function DrawingTools({ api, stage }) {
@@ -331,6 +358,12 @@ export default function DrawingTools({ api, stage }) {
   return (
     <>
       {panel}
+      {model.arrowColor !== undefined && !model.hide && (
+        <ArrowPalette stage={stage} color={model.arrowColor} change={color => {
+          focusCanvas();
+          colorSelectedArrows(api, color);
+        }} />
+      )}
       <div
         className="di-overlay"
         data-replace={drag?.moving || ((show || brush) && !native && model.replaceMenu) || undefined}

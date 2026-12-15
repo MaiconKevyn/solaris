@@ -60,7 +60,20 @@ export function selection(elements, state) {
   const selected = elements.filter((e) => state.selectedElementIds[e.id] && !e.isDeleted);
   const ids = new Set(selected.map((e) => e.containerId || e.id));
   const boxes = elements.filter((e) => ids.has(e.id) && isBox(e) && !e.locked);
-  return { boxes, onlyBoxes: boxes.length > 0 && ids.size === boxes.length };
+  const arrows = selected.filter((e) => e.type === "arrow" && !e.locked);
+  return { boxes, arrows, onlyBoxes: boxes.length > 0 && ids.size === boxes.length };
+}
+
+export function colorSelectedArrows(api, strokeColor) {
+  const elements = api.getSceneElementsIncludingDeleted();
+  const { arrows } = selection(elements, api.getAppState());
+  const targets = new Set(arrows.filter((arrow) => arrow.strokeColor !== strokeColor));
+  if (!targets.size) return;
+  // Leave bound labels and the default stroke for future shapes untouched.
+  api.updateScene({
+    elements: elements.map((e) => targets.has(e) ? newElementWith(e, { strokeColor }) : e),
+    captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+  });
 }
 
 export function readStyle(elements, state, box, ink, verticalAlign) {

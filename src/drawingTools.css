@@ -482,3 +482,19 @@
 .di-paper-clear[aria-pressed="true"] {
   outline: 2px solid var(--color-primary);
 }
+
+.excalidraw .di-arrow-colors {
+  order: -1;
+  color: var(--text-primary-color);
+  font: 12px var(--ui);
+}
+.di-arrow-colors .di-line { margin: 0 0 5px; font-weight: 400; gap: 3px; }
+.di-arrow-colors .di-line small { font-size: 10px; }
+.di-arrow-colors .di-grid { grid-template-columns: repeat(6, 1fr); }
+.di-arrow-colors .di-grid button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  height: 22px;
+  border: 1px solid color-mix(in srgb, var(--text-primary-color) 25%, transparent);
+}

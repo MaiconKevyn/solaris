@@ -32,6 +32,7 @@ Abra um desenho ou use o lápis de uma cena incorporada no quadro. Ao selecionar
 - **Camadas** permite recuar ou avançar uma posição e enviar a seleção diretamente ao fundo ou à frente. Arraste **Opacidade** para ajustar a caixa e o texto de 0% a 100%.
 - **Pincel.** Selecione a origem, clique em **Pincel de formatação** e clique no destino. Segure **Shift** ao clicar para continuar aplicando em outras caixas. **Esc** cancela. O pincel mantém o texto, a posição e os vínculos da caixa de destino.
 - **Criar setas** — Arraste uma bolinha azul preenchida até outra forma. As pontas acompanham as caixas ao mover, redimensionar e alinhar. Para criar outra seta a partir de uma ponta ocupada, segure **Shift** ao iniciar o arraste.
+- **Cor das setas** — Selecione uma ou mais setas, ou o diagrama inteiro. No painel esquerdo, escolha uma cor em **Setas** ou use o conta-gotas. Textos, bordas, fundos e linhas simples mantêm suas cores.
 - **Ajustar setas** — Selecione uma seta automática ou passe o mouse sobre a caixa. Arraste a bolinha vazada de uma ponta para outra caixa ou para uma nova posição na mesma borda retangular. Solte perto do meio da borda para voltar ao centro. **Esc** ou soltar no vazio cancela. **⌘ Z** desfaz. Para fazer uma curva, selecione a seta e arraste o ponto central.
 
 ## Estudar com o PDF e o quadro
