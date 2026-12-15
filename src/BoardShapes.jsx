@@ -19,7 +19,7 @@ const color = (value, fallback) => /^#[0-9a-f]{6}$/i.test(value) ? value : fallb
 export function shapeStyle(raw) {
   return {
     shape: isShapeTool(raw.shape) ? raw.shape : "square",
-    stroke: color(raw.stroke, "#3169b0"),
+    stroke: raw.stroke === "transparent" ? "transparent" : color(raw.stroke, "#3169b0"),
     ink: color(raw.ink, "#16365f"),
     weight: [1, 2, 3, 5, 8].includes(raw.weight) ? raw.weight : 2,
   };
@@ -174,7 +174,7 @@ export function ShapeToolbar({ node, viewport, zoom, update, edit, duplicate, re
     <button title={t("Editar título")} onClick={edit}><Pencil size={16}/></button>
     <ShapeColor allowTransparent label="Fundo" title="Cor de fundo" value={node.backgroundColor || "#dcecff"}
       change={backgroundColor => update({ backgroundColor })} />
-    <ShapeColor label="Borda" title="Cor da borda" value={node.stroke} change={stroke => update({ stroke })} />
+    <ShapeColor allowTransparent label="Borda" title="Cor da borda" value={node.stroke} change={stroke => update({ stroke })} />
     <ShapeColor label="Texto" title="Cor do texto" value={node.ink} change={ink => update({ ink })} />
     <select aria-label={t("Espessura")} title={t("Espessura")} value={node.weight}
       onChange={e => update({ weight: +e.target.value })}>
