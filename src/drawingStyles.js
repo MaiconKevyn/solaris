@@ -5,6 +5,7 @@ import {
   FONT_FAMILY,
   newElementWith,
   ROUNDNESS,
+  restoreElements,
 } from "./drawingEngine";
 import { isBox } from "./drawingGeometry.mjs";
 import { borders, inks } from "./drawingColors.mjs";
@@ -180,7 +181,7 @@ export function connectBoxes(api, from, to, start, end) {
         strokeColor: "#505764",
         strokeWidth: 2,
         roughness: 0,
-        roundness: null,
+        roundness: { type: ROUNDNESS.PROPORTIONAL_RADIUS },
         endArrowhead: "arrow",
         frameId: from.frameId === to.frameId ? from.frameId : null,
       },
@@ -196,7 +197,10 @@ export function connectBoxes(api, from, to, start, end) {
         })
       : e,
   );
-  elements.push({ ...arrow, index: null });
+  // Binding can shift the first local point away from [0, 0]. Normalize
+  // before the first midpoint drag, just as Excalidraw does on file open.
+  const [normalized] = restoreElements([arrow], null);
+  elements.push({ ...normalized, index: null });
   api.updateScene({
     elements,
     appState: { selectedElementIds: { [to.id]: true }, selectedGroupIds: {} },
