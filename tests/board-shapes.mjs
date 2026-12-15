@@ -35,9 +35,19 @@ for (const layout of ["canvas", "pages", "grid"]) {
     await p.keyboard.type("inicial");
     assert.equal(await title.inputValue(), "Etapa\ninicial");
     await title.blur();
-    await bar.getByLabel("Cor de fundo").fill("#ffdfbf");
-    await bar.getByLabel("Cor da borda").fill("#ad5211");
-    await bar.getByLabel("Cor do texto").fill("#79310a");
+    const colors = bar.locator(".shape-palette:popover-open");
+    const openColor = name => bar.getByRole("button", { name, exact: true }).click();
+    await openColor("Fundo");
+    await colors.getByRole("button", { name: "#ffedd5" }).click();
+    assert.equal(await box.locator("rect").first().getAttribute("fill"), "#ffedd5");
+    await openColor("Borda");
+    const hex = colors.getByLabel("HEX");
+    await hex.fill("ad5211");
+    await hex.press("Enter");
+    await openColor("Texto");
+    await c.shot("paleta-" + layout);
+    await colors.getByLabel("Cor do texto").fill("#79310a");
+    await p.keyboard.press("Escape");
     await bar.getByLabel("Tamanho da fonte").selectOption("24");
     await bar.getByLabel("Espessura").selectOption("3");
     await eventually(async () => {
@@ -45,7 +55,7 @@ for (const layout of ["canvas", "pages", "grid"]) {
       assert.equal(node.title, "Etapa\ninicial");
       assert.equal(node.type, "shape");
       assert.equal(node.shape, "square");
-      assert.equal(node.backgroundColor, "#ffdfbf");
+      assert.equal(node.backgroundColor, "#ffedd5");
       assert.equal(node.stroke, "#ad5211");
       assert.equal(node.ink, "#79310a");
       assert.equal(node.weight, 3);
@@ -93,6 +103,10 @@ for (const layout of ["canvas", "pages", "grid"]) {
     await c.open(file);
     await box.getByText("Coleta").waitFor();
     assert.equal(await box.textContent(), "Coleta\nde\ndados");
+    const rect = box.locator("rect").first();
+    assert.equal(await rect.getAttribute("fill"), "#ffedd5");
+    assert.equal(await rect.getAttribute("stroke"), "#ad5211");
+    assert.equal(await box.getByText("Coleta").evaluate(el => getComputedStyle(el).color), "rgb(121, 49, 10)");
     await box.click();
     await bar.getByTitle("Duplicar").click();
     const count = layout === "canvas" ? 3 : 2;

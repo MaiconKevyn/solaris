@@ -1,5 +1,5 @@
 import React, { useId, useRef, useState } from "react";
-import { Circle, Copy, Diamond, Pencil, RectangleHorizontal, Shapes, Square, Trash2 } from "lucide-react";
+import { Check, Circle, Copy, Diamond, Pencil, RectangleHorizontal, Shapes, Square, Trash2 } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
 import { useFloatingToolbar } from "./CanvasTools";
 import "./boardShapes.css";
@@ -121,13 +121,55 @@ export function ShapeLayer({ kind, toWorld, insert }) {
   </div>;
 }
 
+const shapeColors = [
+  "#ffffff", "#e5e7eb", "#94a3b8", "#475569", "#1e293b", "#000000",
+  "#fee2e2", "#ffedd5", "#fef3c7", "#dcfce7", "#dcecff", "#ede9fe",
+  "#ef4444", "#f97316", "#eab308", "#16a34a", "#3169b0", "#9333ea",
+  "#991b1b", "#9a3412", "#854d0e", "#166534", "#16365f", "#581c87",
+];
+
+function ShapeColor({ label, title, value, change }) {
+  const id = useId();
+  const popover = useRef(null);
+  const [hex, setHex] = useState(value);
+  function apply(next) {
+    if (next !== value) change(next);
+    popover.current.hidePopover();
+  }
+  return <>
+    <button type="button" className="shape-color" popovertarget={id} title={t(title)}
+      onClick={() => setHex(value)}>
+      <span style={{ backgroundColor: value }} />{t(label)}
+    </button>
+    <div id={id} ref={popover} popover="auto" className="box-popover shape-palette">
+      <strong>{t(title)}</strong>
+      <div className="shape-swatches">
+        {shapeColors.map(color => <button type="button" key={color} title={color} aria-label={color}
+          aria-pressed={color === value} style={{ backgroundColor: color }} onClick={() => apply(color)} />)}
+      </div>
+      <form onSubmit={e => {
+        e.preventDefault();
+        apply("#" + hex.trim().replace(/^#/, "").toLowerCase());
+      }}>
+        <input type="color" aria-label={t(title)} title={t("Cor personalizada")} value={value}
+          onChange={e => { setHex(e.target.value); change(e.target.value); }} />
+        <input type="text" aria-label="HEX" value={hex} required pattern="#?[a-fA-F0-9]{6}"
+          placeholder="#123456" spellCheck={false} onFocus={e => e.target.select()}
+          onChange={e => setHex(e.target.value)} />
+        <button type="submit" title={t("Aplicar")}><Check size={16}/></button>
+      </form>
+    </div>
+  </>;
+}
+
 export function ShapeToolbar({ node, viewport, zoom, update, edit, duplicate, remove }) {
   const bar = useFloatingToolbar(node, viewport, zoom);
-  return <div ref={bar} role="toolbar" className="shape-toolbar" aria-label={t("Estilo da forma")}>
+  return <div key={node.id} ref={bar} role="toolbar" className="shape-toolbar" aria-label={t("Estilo da forma")}>
     <button title={t("Editar título")} onClick={edit}><Pencil size={16}/></button>
-    {[["backgroundColor", "Cor de fundo"], ["stroke", "Cor da borda"], ["ink", "Cor do texto"]].map(([key, label]) =>
-      <input key={key} type="color" title={t(label)} aria-label={t(label)}
-        value={node[key] || "#dcecff"} onChange={e => update({ [key]: e.target.value })}/>)}
+    <ShapeColor label="Fundo" title="Cor de fundo" value={node.backgroundColor || "#dcecff"}
+      change={backgroundColor => update({ backgroundColor })} />
+    <ShapeColor label="Borda" title="Cor da borda" value={node.stroke} change={stroke => update({ stroke })} />
+    <ShapeColor label="Texto" title="Cor do texto" value={node.ink} change={ink => update({ ink })} />
     <select aria-label={t("Espessura")} title={t("Espessura")} value={node.weight}
       onChange={e => update({ weight: +e.target.value })}>
       {[1, 2, 3, 5, 8].map(n => <option key={n} value={n}>{n} px</option>)}

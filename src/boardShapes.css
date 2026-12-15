@@ -49,8 +49,30 @@
 }
 .shape-toolbar :is(button, input, select) { height: 28px; flex: none; }
 .shape-toolbar button { display: grid; place-items: center; width: 28px; padding: 0; }
-.shape-toolbar input { width: 26px; padding: 0; border: none; background: transparent; cursor: pointer; }
-.shape-toolbar input::-webkit-color-swatch { border: 1px solid var(--line); border-radius: 5px; }
+.shape-palette input[type="color"] { width: 26px; padding: 0; border: none; background: transparent; cursor: pointer; }
+.shape-toolbar .shape-color {
+  display: flex; gap: 5px; padding: 0 6px; width: auto; align-items: center; font-size: 12px;
+}
+.shape-color span, .shape-toolbar .shape-swatches button {
+  border: 1px solid #80808066; border-radius: 5px; width: 16px; height: 16px;
+}
+/* Keep the shape visible during live color changes whenever there is room beside it. */
+.shape-toolbar { anchor-name: --shape-tools; }
+.shape-toolbar .shape-palette {
+  position-anchor: --shape-tools;
+  position-area: right span-bottom;
+  position-try-fallbacks: flip-inline, flip-block, flip-inline flip-block, --palette-below, --palette-above;
+  margin: 0 6px;
+  font-size: 12px;
+}
+@position-try --palette-below { position-area: bottom; }
+@position-try --palette-above { position-area: top; }
+.shape-swatches { display: grid; grid-template-columns: repeat(6, 24px); gap: 6px; margin: 10px 0; }
+.shape-toolbar .shape-swatches button { width: 24px; height: 24px; }
+.shape-swatches button:is(:hover, [aria-pressed="true"]) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.shape-palette form { display: flex; gap: 6px; align-items: center; }
+.shape-palette input[type="text"] { width: 108px; font-family: monospace; padding: 0 6px; }
+.shape-palette input::-webkit-color-swatch { border: 1px solid var(--line); border-radius: 5px; }
 .shape-toolbar select { font: 12px var(--ui); color: var(--fg); background: var(--field); border: 1px solid var(--line); border-radius: 5px; }
 @container canvas-body (width < 500px) {
   .free-canvas .board-dock { flex-wrap: wrap; width: 300px; justify-content: center; }
