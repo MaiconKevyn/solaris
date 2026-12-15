@@ -10,7 +10,7 @@ export const clampLatexZoom = value => clampDocumentZoom(value, MIN_ZOOM, MAX_ZO
 
 const LatexPreview = lazy(() => import("./LatexPdf"));
 
-function PreviewButton({ vault, file, navigate, interactive, zoom }) {
+function PreviewButton({ vault, file, navigate, interactive, zoom, view }) {
   const button = useRef(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -80,12 +80,12 @@ function PreviewButton({ vault, file, navigate, interactive, zoom }) {
         navigate(file);
     }}>
     {visible && <Suspense fallback={t("Compilando…")}>
-      <LatexPreview vault={vault} file={file} zoom={zoom} />
+      <LatexPreview vault={vault} file={file} zoom={zoom} view={view} />
     </Suspense>}
   </button>;
 }
 
-export default function LatexBox({ vault, board, files, file, link, navigate, refresh, notify, interactive, zoom, changeZoom }) {
+export default function LatexBox({ vault, board, files, file, link, navigate, refresh, notify, interactive, zoom, changeZoom, view }) {
   const [creating, setCreating] = useState(false);
   const missing = file && !files.some(entry => entry.name === file);
   const linked = file && !missing;
@@ -169,7 +169,7 @@ export default function LatexBox({ vault, board, files, file, link, navigate, re
     </div>
     {missing && <span className="hint">{t("Arquivo não encontrado.")}</span>}
     {linked
-      ? <PreviewButton key={file} zoom={zoom} vault={vault} file={file} navigate={navigate} interactive={interactive} />
+      ? <PreviewButton key={file} view={view} zoom={zoom} vault={vault} file={file} navigate={navigate} interactive={interactive} />
       : <button type="button" className="latex-box-open" disabled={creating} onClick={create}>
           <Sigma size={34} />
           <span><FilePlus2 size={15} />{t("Novo LaTeX (.tex)")}</span>

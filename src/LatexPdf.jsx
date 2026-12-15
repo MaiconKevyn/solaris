@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import { t } from "../desktop/i18n.mjs";
 import { trackLatexPdf } from "./latexTasks";
+import { getViewState, patchViewState } from "./viewState";
 import "./latex.css";
 
 GlobalWorkerOptions.workerSrc = "solaris://app/pdf.worker.min.mjs";
@@ -130,8 +131,61 @@ function PdfPage({ pdf, number, width, onError }) {
   return <span ref={frame} className="tex-sheet" style={{ width }} aria-label={t("Página {0}", number)} />;
 }
 
-export function PdfPages({ pdf, zoom = 100, onError }) {
+// Keep a page-relative reading position. Pages outside the viewport start with
+// an estimated aspect ratio, so absolute scrollTop can point at the wrong page.
+function useBoxPosition(preview, pdf, zoom, { vaultName, viewKey, boxId, file } = {}) {
+  useLayoutEffect(() => {
+    if (!viewKey || !pdf) return;
+    const pages = preview.current;
+    const sheets = pages.children;
+    const key = "latex:" + boxId;
+    const saved = getViewState(vaultName, viewKey)?.[key];
+    let position = saved?.file === file && saved.zoom === zoom ? saved : null;
+    let appliedLeft, appliedTop;
+
+    function remember() {
+      const width = sheets[0]?.offsetWidth;
+      if (!width || (pages.scrollLeft === appliedLeft && pages.scrollTop === appliedTop)) return;
+      const top = pages.scrollTop;
+      let page = 0, end = sheets.length;
+      while (page + 1 < end) {
+        const mid = Math.floor((page + end) / 2);
+        if (sheets[mid].offsetTop <= top) page = mid;
+        else end = mid;
+      }
+      const x = pages.scrollLeft / width;
+      const y = (top - (page ? sheets[page].offsetTop : 0)) / width;
+      position = { file, zoom, page, x, y };
+      appliedLeft = pages.scrollLeft;
+      appliedTop = top;
+      patchViewState(vaultName, viewKey, { [key]: position });
+    }
+
+    // Reapply after layout, including when PDF.js replaces placeholder sizes.
+    const observer = new ResizeObserver(() => {
+      const width = sheets[0]?.offsetWidth;
+      if (!width) return;
+      if (!position) return remember();
+      const { page, x, y } = position;
+      const sheet = sheets[Math.min(page, sheets.length - 1)];
+      if (!sheet || !Number.isFinite(x) || !Number.isFinite(y)) return;
+      pages.scrollLeft = x * width;
+      pages.scrollTop = (page ? sheet.offsetTop : 0) + y * width;
+      appliedLeft = pages.scrollLeft;
+      appliedTop = pages.scrollTop;
+    });
+    for (const sheet of sheets) observer.observe(sheet);
+    pages.addEventListener("scroll", remember);
+    return () => {
+      observer.disconnect();
+      pages.removeEventListener("scroll", remember);
+    };
+  }, [preview, pdf, zoom, vaultName, viewKey, boxId, file]);
+}
+
+export function PdfPages({ pdf, zoom = 100, onError, view }) {
   const preview = useRef(null);
+  useBoxPosition(preview, pdf, zoom, view);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
@@ -145,7 +199,7 @@ export function PdfPages({ pdf, zoom = 100, onError }) {
   </span>;
 }
 
-export default function LatexPreview({ vault, file, zoom }) {
+export default function LatexPreview({ vault, file, zoom, view }) {
   const [source, setSource] = useState(null);
   const [readError, setReadError] = useState("");
   const { result, issue, pending, setIssue } = useLatexPdf({ vault, name: file, source });
@@ -171,7 +225,7 @@ export default function LatexPreview({ vault, file, zoom }) {
 
   const error = readError || issue?.error;
   return <>
-    {result && <PdfPages pdf={result.pdf} zoom={Math.round(zoom * 100)} onError={setIssue} />}
+    {result && <PdfPages view={view} pdf={result.pdf} zoom={Math.round(zoom * 100)} onError={setIssue} />}
     {(error || pending) && <span className="latex-box-status" role="status">
       {error ? (issue?.line ? t("Linha {0}", issue.line) + " · " : "") + error : t("Compilando…")}
     </span>}

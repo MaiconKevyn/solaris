@@ -42,7 +42,16 @@ Em um triângulo retângulo, os catetos $a$ e $b$ e a hipotenusa $c$ satisfazem
     }, modifier);
     assert.ok(canceled);
   }
-  async function checkPan() {
+  async function checkPosition(target, left, top, page = 0) {
+    await target.locator(".tex-sheet").nth(page).locator("canvas").waitFor();
+    await eventually(async () => {
+      const [x, y] = await target.locator(".tex-pages").evaluate((el, index) =>
+        [el.scrollLeft, el.scrollTop - (index ? el.children[index].offsetTop : 0)], page);
+      assert.ok(Math.abs(x - left) <= 1 && Math.abs(y - top) <= 1,
+        JSON.stringify({ x, y, left, top, page }));
+    });
+  }
+  async function checkPan(layout) {
     const pages = box.locator(".tex-pages");
     const scroll = () => pages.evaluate(el => [el.scrollLeft, el.scrollTop]);
     const frame = await pages.boundingBox();
@@ -69,6 +78,11 @@ Em um triângulo retângulo, os catetos $a$ e $b$ e a hipotenusa $c$ satisfazem
     // Dragging against the scroll limit must not count as a click either.
     await drag([35, 35]);
     assert.deepEqual(await scroll(), [0, 0]);
+    await drag([-42, -58]);
+    await c.btn("Fechar aba " + layout + ".sboard").click();
+    await c.btn("Fechar aba " + layout + ".sboard").waitFor({ state: "detached" });
+    await c.open(layout + ".sboard");
+    await checkPosition(box, left, top);
     assert.equal(await zoom.innerText(), "125%");
   }
   for (const layout of ["grid", "canvas", "pages"]) {
@@ -106,6 +120,7 @@ Em um triângulo retângulo, os catetos $a$ e $b$ e a hipotenusa $c$ satisfazem
     await eventually(async () => assert.equal(JSON.parse(await c.read(layout + ".sboard")).nodes[0].latexZoom, 1.25));
     assert.equal(await p.locator(".tex-workspace").count(), 0);
     await c.shot("latex-zoom-" + layout);
+    await box.locator(".tex-pages").evaluate(el => el.scrollTo(0, 0));
     await c.open("Base.md");
     await c.open(layout + ".sboard");
     await canvas.waitFor();
@@ -114,7 +129,7 @@ Em um triângulo retângulo, os catetos $a$ e $b$ e a hipotenusa $c$ satisfazem
       await p.locator(".board-zoom-hud").getByRole("button", { name: "Aumentar zoom" }).click();
       await eventually(async () => assert.equal(await boardZoom.innerText(), "120%"));
     }
-    await checkPan();
+    await checkPan(layout);
     if (layout === "canvas") assert.equal(await boardZoom.innerText(), "120%");
     await sheet.click({ position: { x: 110, y: 125 } });
     await p.locator(".tex-editor .cm-content").waitFor();
@@ -122,5 +137,21 @@ Em um triângulo retângulo, os catetos $a$ e $b$ e a hipotenusa $c$ satisfazem
     assert.equal(await p.locator(".tex-fit").innerText(), "100%");
     console.log("OK · lupas, gestos, ajuste, persistência, arraste e clique em " + layout);
   }
+  // Two boxes with the same source keep independent positions across a full restart.
+  await c.open("canvas.sboard");
+  await box.locator(".tex-sheet").nth(1).locator("canvas").waitFor();
+  await boxes.nth(1).locator("canvas").first().waitFor();
+  await boxes.nth(1).locator(".tex-pages").evaluate(el => el.scrollTo(0, 87));
+  await box.locator(".tex-pages").evaluate(el => el.scrollTo(49, el.children[1].offsetTop + 72));
+  await checkPosition(box, 49, 72, 1);
+  await c.close();
+  const restarted = await c.launch();
+  await c.size(1470, 890);
+  await c.open("canvas.sboard");
+  const restored = restarted.locator(".latex-box");
+  await checkPosition(restored.first(), 49, 72, 1);
+  await checkPosition(restored.nth(1), 0, 87);
+  assert.deepEqual(await restored.locator(".zoom-readout-btn").allInnerTexts(), ["125%", "100%"]);
   assert.equal(await c.read("Artigo.tex"), source);
+  console.log("OK · posições independentes e segunda página após reiniciar o app");
 });

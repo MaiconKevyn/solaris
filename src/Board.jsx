@@ -2984,6 +2984,7 @@ export default function Board({
           {node.type === "latex" && (
             <LatexBox vault={vault} board={file} files={latexEntries} file={node.file}
               link={name => linkFile(name, "LaTeX")} navigate={navigate}
+              view={{ vaultName, viewKey, boxId: node.id, file: node.file }}
               zoom={node.latexZoom} changeZoom={latexZoom => updateNode(node.id, { latexZoom })}
               refresh={onVaultChange} notify={notify} interactive={canConnect && !connectMode} />
           )}
