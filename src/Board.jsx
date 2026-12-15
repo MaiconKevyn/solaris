@@ -1018,6 +1018,7 @@ export default function Board({
       if (!act || !e.isPrimary) return;
       const dx = (e.clientX - act.startX) / act.zoom;
       const dy = (e.clientY - act.startY) / act.zoom;
+      if (act.title && !act.moved && Math.hypot(dx, dy) < 3) return;
       act.moved = act.moved || Math.abs(dx) > 1 || Math.abs(dy) > 1;
       const snap = snapRef.current ? 20 : 0;
       const isPages = boardRef.current?.layout === "pages";
@@ -1068,6 +1069,10 @@ export default function Board({
       const act = interactionRef.current;
       if (!act || !e.isPrimary) return;
       interactionRef.current = null;
+      if (act.title && !act.moved) {
+        if (act.editOnClick && e.type === "pointerup") act.title.focus({ preventScroll: true });
+        return;
+      }
       if (act.moved && act.snapshot) {
         setUndoStack((u) => [...u.slice(-39), act.snapshot]);
         setRedoStack([]);
@@ -1472,14 +1477,19 @@ export default function Board({
   const startBoxDrag = (e, node, forceGroup = false) => {
     if (connectMode || pointerTool !== "select" || spaceDown) return;
     if (e.button !== 0) return;
-    if (e.target.closest("button, input, select, textarea, .box-resize-handle")) return;
+    // An unfocused title doubles as a grab area. Keep native text selection while editing.
+    const title = freeCanvas && e.target.closest(".box-title-input");
+    if (title ? title === document.activeElement :
+      e.target.closest("button, input, select, textarea, .box-resize-handle")) return;
     e.preventDefault();
     e.stopPropagation();
     const curSel = selectedIdsRef.current;
+    const titleGesture = title ? { title, editOnClick: curSel.has(node.id) } : {};
     const isGroup = (forceGroup || curSel.size > 1) && curSel.has(node.id);
     if (!isGroup) {
       setSelectedIds(new Set([node.id]));
       interactionRef.current = {
+        ...titleGesture,
         kind: "drag",
         id: node.id,
         startX: e.clientX,
@@ -1492,6 +1502,7 @@ export default function Board({
       };
     } else {
       interactionRef.current = {
+        ...titleGesture,
         kind: "group-drag",
         startX: e.clientX,
         startY: e.clientY,

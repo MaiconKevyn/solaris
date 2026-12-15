@@ -270,6 +270,13 @@
   height: 10px;
   margin: -5px;
 }
+/* Keep the original inner corner reachable around the centered selection markers. */
+.free-canvas .board-box.selected .box-resize-handle:is([data-direction="se"],[data-direction="sw"],[data-direction="ne"],[data-direction="nw"])::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+.free-canvas .board-box-head.draggable .box-title-input:not(:focus) { cursor: grab; }
 /* A PDF iframe may receive the pointer before its parent gets a hover event. */
 .free-canvas .board-box:has(iframe) .connection-port { pointer-events: auto; }
 .free-canvas .connection-port { width: 11px; height: 11px; border-width: 2px; }
