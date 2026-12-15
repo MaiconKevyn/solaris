@@ -94,18 +94,8 @@ import BoxTitleSettings, { normalizeTitleStyle, titleFontFamily } from "./BoxTit
 import Preview, { CodeBox, CodeContent, Diagram, LocalImage } from "./Preview";
 import DrawingViewport, { drawingView } from "./DrawingViewport";
 import { emptyExcalidrawScene } from "./ExcalidrawPreview";
-import LaserOverlay from "./LaserOverlay";
+import LaserOverlay, { LaserToolIcon } from "./LaserOverlay";
 import { getViewState, patchViewState } from "./viewState";
-
-function LaserToolIcon({ size = 13 }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <circle cx="17" cy="7" r="3.5" fill="currentColor" />
-      <path d="M4 20L14.5 9.5" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
-      <path d="M17 1.5V3M22.5 7H21M20.8 3.2L19.7 4.3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
-  );
-}
 
 const Drawing = lazy(() => import("./Drawing"));
 

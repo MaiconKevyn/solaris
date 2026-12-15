@@ -1,65 +1,57 @@
 export const LASER_TTL_MS = 950;
-export const LASER_MAX_WIDTH = 7.5;
-export const LASER_MIN_DIST = 2;
 
-export function appendLaserPoint(strokes, strokeId, point, now = Date.now()) {
-  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return strokes;
-  const next = Array.isArray(strokes) ? [...strokes] : [];
-  let idx = next.findIndex((s) => s.id === strokeId);
-  if (idx === -1) {
-    next.push({
-      id: strokeId,
-      active: true,
-      points: [{ x: point.x, y: point.y, t: now }],
-    });
-    return next;
-  }
-  const stroke = next[idx];
-  const last = stroke.points[stroke.points.length - 1];
+// Points are owned by the overlay, outside React state. Keep the exact tip
+// separately so subpixel moves don't add noise to the path.
+export function addSample(points, x, y, t) {
+  if (![x, y, t].every(Number.isFinite)) return;
+  const last = points.at(-1);
   if (last) {
-    const dx = point.x - last.x;
-    const dy = point.y - last.y;
-    if (dx * dx + dy * dy < LASER_MIN_DIST * LASER_MIN_DIST) {
-      // Refresh timestamp on stationary hold so the glowing dot stays alive.
-      const updatedPoints = [...stroke.points];
-      updatedPoints[updatedPoints.length - 1] = { x: last.x, y: last.y, t: now };
-      next[idx] = { ...stroke, active: true, points: updatedPoints };
-      return next;
-    }
+    t = Math.max(t, last.t);
+    if ((x - last.x) ** 2 + (y - last.y) ** 2 < 1) return;
   }
-  next[idx] = {
-    ...stroke,
-    active: true,
-    points: [...stroke.points, { x: point.x, y: point.y, t: now }],
-  };
-  return next;
+  points.push({ x, y, t });
 }
 
-export function finishLaserStroke(strokes, strokeId) {
-  if (!Array.isArray(strokes)) return [];
-  return strokes.map((s) => (s.id === strokeId ? { ...s, active: false } : s));
+export function trimTrail(points, now) {
+  const cutoff = now - LASER_TTL_MS;
+  let index = 0;
+  while (index < points.length && points[index].t <= cutoff) index++;
+  if (!index) return;
+  const before = points[index - 1];
+  points.splice(0, index);
+  if (!points.length) return;
+  // Interpolate the tail between samples, even for sparse trackpad events.
+  const after = points[0];
+  const amount = (cutoff - before.t) / (after.t - before.t);
+  points.unshift({
+    x: before.x + (after.x - before.x) * amount,
+    y: before.y + (after.y - before.y) * amount,
+    t: cutoff,
+  });
 }
 
-export function pruneLaserStrokes(strokes, now = Date.now(), ttl = LASER_TTL_MS) {
-  if (!Array.isArray(strokes) || !strokes.length) return [];
-  const kept = [];
-  for (const stroke of strokes) {
-    const pts = stroke.points.filter((pt) => now - pt.t <= ttl);
-    if (pts.length > 0 || stroke.active) {
-      kept.push({ ...stroke, points: pts });
-    }
+export function trailOpacity(age) {
+  const fade = Math.max(0, Math.min(1, (age / LASER_TTL_MS - 0.2) / 0.8));
+  return 1 - fade * fade * (3 - 2 * fade);
+}
+
+// Round each corner with a tangent quadratic. Limit the radius so a fast
+// direction change doesn't pull the stroke away from the point being shown.
+export function traceTrail(path, points) {
+  path.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length - 1; i++) {
+    const prev = points[i - 1],
+      p = points[i],
+      next = points[i + 1];
+    const dx = p.x - prev.x,
+      dy = p.y - prev.y;
+    const ex = next.x - p.x,
+      ey = next.y - p.y;
+    const before = Math.min(0.5, 12 / Math.hypot(dx, dy));
+    const after = Math.min(0.5, 12 / Math.hypot(ex, ey));
+    path.lineTo(p.x - before * dx, p.y - before * dy);
+    path.quadraticCurveTo(p.x, p.y, p.x + after * ex, p.y + after * ey);
   }
-  return kept;
-}
-
-export function computeLaserSegment(ageMs, ttl = LASER_TTL_MS, progress = 1) {
-  const life = Math.max(0, Math.min(1, 1 - ageMs / ttl));
-  const taper = Math.max(0.15, Math.min(1, progress));
-  const alpha = +(life * life * 0.95).toFixed(3);
-  const width = +(Math.max(1.2, LASER_MAX_WIDTH * life * (0.35 + 0.65 * taper))).toFixed(2);
-  return { alpha, width, life };
-}
-
-export function hasActiveLaserTrail(strokes) {
-  return Array.isArray(strokes) && strokes.some((s) => s.active || s.points.length > 0);
+  const end = points.at(-1);
+  path.lineTo(end.x, end.y);
 }

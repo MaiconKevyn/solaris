@@ -263,38 +263,39 @@ test("detecção de arquivo HTML arrastado da sidebar ou do Finder para o board"
   );
 });
 
-test("trilha temporária do laser pointer acumula, atenua e expira pontos", async () => {
-  const {
-    LASER_TTL_MS,
-    appendLaserPoint,
-    computeLaserSegment,
-    finishLaserStroke,
-    hasActiveLaserTrail,
-    pruneLaserStrokes,
-  } = await import("../src/laserTrail.mjs");
+test("laser interpola a cauda, atenua e expira sem saltar de uma amostra à outra", async () => {
+  const { LASER_TTL_MS, addSample, trimTrail, trailOpacity } = await import("../src/laserTrail.mjs");
+  const points = [];
+  addSample(points, 10, 10, 1000);
+  addSample(points, 10.5, 10.5, 1002);
+  addSample(points, NaN, 20, 1010);
+  assert.equal(points.length, 1);
+  addSample(points, 40, 50, 1080);
+  addSample(points, 70, 90, 1120);
+  trimTrail(points, 1040 + LASER_TTL_MS);
+  assert.deepEqual(points[0], { x: 25, y: 30, t: 1040 });
+  trimTrail(points, 1060 + LASER_TTL_MS);
+  assert.deepEqual(points[0], { x: 32.5, y: 40, t: 1060 });
+  assert.equal(trailOpacity(0), 1);
+  assert.ok(trailOpacity(250) > trailOpacity(700));
+  assert.equal(trailOpacity(LASER_TTL_MS), 0);
+  trimTrail(points, 1120 + LASER_TTL_MS);
+  assert.equal(points.length, 0);
+});
 
-  let strokes = [];
-  strokes = appendLaserPoint(strokes, "s1", { x: 10, y: 10 }, 1000);
-  strokes = appendLaserPoint(strokes, "s1", { x: 10.5, y: 10.5 }, 1020); // stationary refresh
-  assert.equal(strokes[0].points.length, 1);
-  assert.equal(strokes[0].points[0].t, 1020);
-
-  strokes = appendLaserPoint(strokes, "s1", { x: 40, y: 50 }, 1100);
-  assert.equal(strokes[0].points.length, 2);
-  assert.equal(hasActiveLaserTrail(strokes), true);
-
-  const fresh = computeLaserSegment(50, LASER_TTL_MS, 1);
-  const fading = computeLaserSegment(LASER_TTL_MS * 0.7, LASER_TTL_MS, 0.3);
-  assert.ok(fresh.alpha > fading.alpha);
-  assert.ok(fresh.width > fading.width);
-
-  strokes = finishLaserStroke(strokes, "s1");
-  const prunedMid = pruneLaserStrokes(strokes, 1020 + LASER_TTL_MS + 10, LASER_TTL_MS);
-  assert.equal(prunedMid[0].points.length, 1);
-
-  const prunedEnd = pruneLaserStrokes(strokes, 1100 + LASER_TTL_MS + 10, LASER_TTL_MS);
-  assert.equal(prunedEnd.length, 0);
-  assert.equal(hasActiveLaserTrail(prunedEnd), false);
+test("laser usa uma curva contínua que termina no ponteiro até com amostras esparsas", async () => {
+  const { traceTrail } = await import("../src/laserTrail.mjs");
+  const commands = [];
+  const path = {
+    moveTo: (...args) => commands.push(["M", ...args]),
+    lineTo: (...args) => commands.push(["L", ...args]),
+    quadraticCurveTo: (...args) => commands.push(["Q", ...args]),
+  };
+  traceTrail(path, [{ x: 0, y: 0 }, { x: 0, y: 100 }, { x: 80, y: 100 }, { x: 80, y: 90 }]);
+  assert.deepEqual(commands, [
+    ["M", 0, 0], ["L", 0, 88], ["Q", 0, 100, 12, 100],
+    ["L", 68, 100], ["Q", 80, 100, 80, 95], ["L", 80, 90],
+  ]);
 });
 
 test("highlight de linha de pasta (estilos solid e grouped) e guia nos arquivos filhos", async () => {

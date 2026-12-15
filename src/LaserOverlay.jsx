@@ -1,13 +1,59 @@
 import { t } from "../desktop/i18n.mjs";
-import React, { useEffect, useRef } from "react";
-import {
-  LASER_TTL_MS,
-  appendLaserPoint,
-  computeLaserSegment,
-  finishLaserStroke,
-  hasActiveLaserTrail,
-  pruneLaserStrokes,
-} from "./laserTrail.mjs";
+import React, { useLayoutEffect, useRef } from "react";
+import { addSample, traceTrail, trailOpacity, trimTrail } from "./laserTrail.mjs";
+
+export function LaserToolIcon({ size = 13 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="17" cy="7" r="3.5" fill="currentColor" />
+      <path d="M4 20L14.5 9.5" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+      <path
+        d="M17 1.5V3M22.5 7H21M20.8 3.2L19.7 4.3"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function paintTrail(ctx, points, now) {
+  const opacity = trailOpacity(now - points.at(-1).t);
+  const path = new Path2D();
+  if (points.length === 1) {
+    const { x, y } = points[0];
+    path.arc(x, y, 3.5, 0, 2 * Math.PI);
+    ctx.fillStyle = "#ff1423";
+    ctx.globalAlpha = opacity;
+    ctx.fill(path);
+    return;
+  }
+  traceTrail(path, points);
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.globalAlpha = opacity;
+  ctx.strokeStyle = "rgba(255, 16, 32, .12)";
+  ctx.lineWidth = 10;
+  ctx.stroke(path);
+  ctx.strokeStyle = "rgba(255, 16, 32, .22)";
+  ctx.lineWidth = 6;
+  ctx.stroke(path);
+  ctx.strokeStyle = "#ff1020";
+  ctx.lineWidth = 3.6;
+  ctx.stroke(path);
+}
+
+function paintTip(ctx, { x, y }) {
+  ctx.globalAlpha = 1;
+  const glow = ctx.createRadialGradient(x, y, 0, x, y, 13);
+  glow.addColorStop(0, "#fff");
+  glow.addColorStop(0.12, "#ffdadb");
+  glow.addColorStop(0.22, "#ff1020");
+  glow.addColorStop(0.34, "#ff0011");
+  glow.addColorStop(0.4, "rgba(255, 0, 16, .42)");
+  glow.addColorStop(1, "rgba(255, 0, 16, 0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(x - 13, y - 13, 26, 26);
+}
 
 export default function LaserOverlay({
   active,
@@ -15,252 +61,139 @@ export default function LaserOverlay({
   viewportRef,
   onZoomWheel,
   onScrollExtent,
+  label = t("Camada de laser pointer do quadro"),
 }) {
   const canvasRef = useRef(null);
-  const strokesRef = useRef([]);
-  const activeStrokeIdRef = useRef(null);
-  const hoverPointRef = useRef(null);
-  const rafRef = useRef(null);
-  const activeRef = useRef(active);
-  activeRef.current = active;
-  const onZoomWheelRef = useRef(onZoomWheel);
-  onZoomWheelRef.current = onZoomWheel;
-  const onScrollExtentRef = useRef(onScrollExtent);
-  onScrollExtentRef.current = onScrollExtent;
+  const callbacks = useRef(null);
+  callbacks.current = { onZoomWheel, onScrollExtent };
+  const enabled = active && !passThrough;
 
-  const drawFrame = () => {
-    rafRef.current = null;
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!enabled) return;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    let frame = null,
+      tip = null,
+      drawing = null;
+    let strokes = [];
 
-    const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    const targetW = Math.max(1, Math.round(rect.width * dpr));
-    const targetH = Math.max(1, Math.round(rect.height * dpr));
-    if (canvas.width !== targetW || canvas.height !== targetH) {
-      canvas.width = targetW;
-      canvas.height = targetH;
+    function schedule() {
+      if (frame === null) frame = requestAnimationFrame(paint);
     }
-
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, rect.width, rect.height);
-
-    const now = performance.now();
-    strokesRef.current = pruneLaserStrokes(strokesRef.current, now, LASER_TTL_MS);
-
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-
-    for (const stroke of strokesRef.current) {
-      const pts = stroke.points;
-      if (!pts.length) continue;
-
-      if (pts.length === 1) {
-        const pt = pts[0];
-        const { alpha } = computeLaserSegment(now - pt.t, LASER_TTL_MS, 1);
-        if (alpha > 0.01) {
-          ctx.save();
-          ctx.shadowColor = `rgba(255, 42, 42, ${Math.min(1, alpha * 0.9)})`;
-          ctx.shadowBlur = 14;
-          ctx.fillStyle = `rgba(255, 48, 48, ${alpha})`;
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 4.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = `rgba(255, 240, 240, ${alpha})`;
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 2, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-        }
-        continue;
+    function paint() {
+      frame = null;
+      const now = performance.now();
+      const scale = window.devicePixelRatio || 1;
+      const width = Math.round(canvas.clientWidth * scale);
+      const height = Math.round(canvas.clientHeight * scale);
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
       }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      ctx.scale(scale, scale);
+      strokes = strokes.filter((stroke) => {
+        trimTrail(stroke.points, now);
+        if (stroke.points.length) paintTrail(ctx, stroke.points, now);
+        return stroke === drawing || stroke.points.length;
+      });
+      if (tip) paintTip(ctx, tip);
+      if (strokes.some((stroke) => stroke.points.length)) schedule();
+    }
 
-      // Soft glowing outer laser halo
-      for (let i = 1; i < pts.length; i++) {
-        const p0 = pts[i - 1];
-        const p1 = pts[i];
-        const progress = i / (pts.length - 1);
-        const { alpha, width } = computeLaserSegment(now - p1.t, LASER_TTL_MS, progress);
-        if (alpha <= 0.01) continue;
-
-        ctx.save();
-        ctx.strokeStyle = `rgba(255, 40, 40, ${(alpha * 0.34).toFixed(3)})`;
-        ctx.lineWidth = width * 2.4;
-        ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        ctx.lineTo(p1.x, p1.y);
-        ctx.stroke();
-
-        // Crisp crimson beam body
-        ctx.strokeStyle = `rgba(255, 36, 36, ${alpha})`;
-        ctx.lineWidth = width;
-        ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        ctx.lineTo(p1.x, p1.y);
-        ctx.stroke();
-
-        // Bright hot inner core near the leading tip
-        if (progress > 0.45 && alpha > 0.2) {
-          ctx.strokeStyle = `rgba(255, 224, 224, ${(alpha * 0.78).toFixed(3)})`;
-          ctx.lineWidth = Math.max(1, width * 0.36);
-          ctx.beginPath();
-          ctx.moveTo(p0.x, p0.y);
-          ctx.lineTo(p1.x, p1.y);
-          ctx.stroke();
-        }
-        ctx.restore();
+    function sample(event, rect) {
+      const x = event.clientX - rect.left,
+        y = event.clientY - rect.top;
+      const last = drawing.points.at(-1);
+      // Resuming after a pause must not make a fading stroke flash back on.
+      if (last && trailOpacity(event.timeStamp - last.t) < 1) {
+        if ((x - last.x) ** 2 + (y - last.y) ** 2 < 1) return;
+        drawing = { id: drawing.id, points: [] };
+        strokes.push(drawing);
       }
-
-      // Luminous leading dot while actively drawing
-      if (stroke.active) {
-        const tip = pts[pts.length - 1];
-        ctx.save();
-        ctx.shadowColor = "rgba(255, 36, 36, 0.95)";
-        ctx.shadowBlur = 16;
-        ctx.fillStyle = "#ff2b2b";
-        ctx.beginPath();
-        ctx.arc(tip.x, tip.y, 4.8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#fff5f5";
-        ctx.beginPath();
-        ctx.arc(tip.x, tip.y, 2.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+      if (!drawing.points.length && tip)
+        addSample(drawing.points, tip.x, tip.y, event.timeStamp - 16);
+      addSample(drawing.points, x, y, event.timeStamp);
+    }
+    function move(event) {
+      if (!event.isPrimary || (drawing && drawing.id !== event.pointerId)) return;
+      const rect = canvas.getBoundingClientRect();
+      if (drawing) {
+        for (const item of event.getCoalescedEvents?.() || []) sample(item, rect);
+        sample(event, rect);
       }
+      tip = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      schedule();
     }
-
-    // Subtle live pointer dot under cursor when hovering in Laser mode
-    const hover = hoverPointRef.current;
-    if (activeRef.current && hover && !activeStrokeIdRef.current) {
-      ctx.save();
-      ctx.shadowColor = "rgba(255, 36, 36, 0.85)";
-      ctx.shadowBlur = 10;
-      ctx.fillStyle = "rgba(255, 42, 42, 0.9)";
-      ctx.beginPath();
-      ctx.arc(hover.x, hover.y, 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.arc(hover.x, hover.y, 1.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+    function down(event) {
+      if (!event.isPrimary || event.button !== 0 || drawing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      canvas.setPointerCapture(event.pointerId);
+      drawing = { id: event.pointerId, points: [] };
+      strokes.push(drawing);
+      tip = null;
+      move(event);
     }
-
-    if (hasActiveLaserTrail(strokesRef.current)) {
-      rafRef.current = requestAnimationFrame(drawFrame);
+    function end(event) {
+      if (drawing?.id !== event.pointerId) return;
+      if (event.type === "pointerup") move(event);
+      if (event.type !== "pointerup" || event.pointerType === "touch") tip = null;
+      drawing = null;
+      schedule();
     }
-  };
-
-  const scheduleDraw = () => {
-    if (!rafRef.current) {
-      rafRef.current = requestAnimationFrame(drawFrame);
+    function leave() {
+      tip = null;
+      schedule();
     }
-  };
-
-  useEffect(() => {
-    if (!active) {
-      hoverPointRef.current = null;
-      if (activeStrokeIdRef.current) {
-        strokesRef.current = finishLaserStroke(strokesRef.current, activeStrokeIdRef.current);
-        activeStrokeIdRef.current = null;
-      }
-      scheduleDraw();
+    function reset() {
+      if (drawing && canvas.hasPointerCapture(drawing.id)) canvas.releasePointerCapture(drawing.id);
+      drawing = null;
+      strokes = [];
+      leave();
     }
-  }, [active]);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const onWheel = (e) => {
-      if (!activeRef.current) return;
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        onZoomWheelRef.current?.(e);
-        return;
-      }
-      const vp = viewportRef?.current;
-      if (!vp) return;
+    function wheel(e) {
+      // Boards scroll in a sibling viewport. Notebook scrolling and zoom are native.
       e.preventDefault();
-      const dx = e.shiftKey && Math.abs(e.deltaX) < 0.5 && e.deltaY !== 0 ? e.deltaY : e.deltaX;
-      const dy = e.shiftKey && Math.abs(e.deltaX) < 0.5 && e.deltaY !== 0 ? 0 : e.deltaY;
-      const nextLeft = Math.max(0, vp.scrollLeft + dx);
-      const nextTop = Math.max(0, vp.scrollTop + dy);
-      onScrollExtentRef.current?.(nextLeft, nextTop);
-      vp.scrollLeft = nextLeft;
-      vp.scrollTop = nextTop;
-    };
-    canvas.addEventListener("wheel", onWheel, { passive: false });
-    return () => {
-      canvas.removeEventListener("wheel", onWheel);
-      if (rafRef.current) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
-    };
-  }, [viewportRef]);
+      if (e.ctrlKey || e.metaKey) return callbacks.current.onZoomWheel?.(e);
+      const vp = viewportRef.current;
+      if (!vp) return;
+      const horizontal = e.shiftKey && Math.abs(e.deltaX) < 0.5 && e.deltaY !== 0;
+      const left = Math.max(0, vp.scrollLeft + (horizontal ? e.deltaY : e.deltaX));
+      const top = Math.max(0, vp.scrollTop + (horizontal ? 0 : e.deltaY));
+      callbacks.current.onScrollExtent?.(left, top);
+      vp.scrollLeft = left;
+      vp.scrollTop = top;
+    }
 
-  const pointFromEvent = (e) => {
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return null;
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
-  };
+    const controller = new AbortController();
+    const { signal } = controller;
+    canvas.addEventListener("pointerdown", down, { signal });
+    canvas.addEventListener("pointerenter", move, { signal });
+    canvas.addEventListener("pointermove", move, { signal });
+    canvas.addEventListener("pointerleave", leave, { signal });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+      canvas.addEventListener(type, end, { signal });
+    if (viewportRef) canvas.addEventListener("wheel", wheel, { signal, passive: false });
+    window.addEventListener("blur", reset, { signal });
+    const resize = new ResizeObserver(schedule);
+    resize.observe(canvas);
+    return () => {
+      controller.abort();
+      resize.disconnect();
+      reset();
+      cancelAnimationFrame(frame);
+      canvas.width = canvas.height = 1;
+    };
+  }, [enabled, viewportRef]);
 
   return (
     <canvas
       ref={canvasRef}
-      className={
-        "board-laser-overlay" +
-        (active && !passThrough ? " active" : "")
-      }
+      className={"board-laser-overlay" + (enabled ? " active" : "")}
       data-laser-active={active ? "true" : "false"}
-      aria-label={t("Camada de laser pointer do quadro")}
-      onPointerDown={(e) => {
-        if (!active || passThrough || e.button !== 0) return;
-        const pt = pointFromEvent(e);
-        if (!pt) return;
-        e.preventDefault();
-        e.stopPropagation();
-        e.currentTarget.setPointerCapture?.(e.pointerId);
-        const id = "laser-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
-        activeStrokeIdRef.current = id;
-        hoverPointRef.current = pt;
-        strokesRef.current = appendLaserPoint(strokesRef.current, id, pt, performance.now());
-        drawFrame();
-      }}
-      onPointerMove={(e) => {
-        if (!active || passThrough) return;
-        const pt = pointFromEvent(e);
-        if (!pt) return;
-        hoverPointRef.current = pt;
-        if (activeStrokeIdRef.current) {
-          strokesRef.current = appendLaserPoint(
-            strokesRef.current,
-            activeStrokeIdRef.current,
-            pt,
-            performance.now(),
-          );
-        }
-        drawFrame();
-      }}
-      onPointerUp={(e) => {
-        if (!activeStrokeIdRef.current) return;
-        e.currentTarget.releasePointerCapture?.(e.pointerId);
-        strokesRef.current = finishLaserStroke(strokesRef.current, activeStrokeIdRef.current);
-        activeStrokeIdRef.current = null;
-        scheduleDraw();
-      }}
-      onPointerCancel={() => {
-        if (!activeStrokeIdRef.current) return;
-        strokesRef.current = finishLaserStroke(strokesRef.current, activeStrokeIdRef.current);
-        activeStrokeIdRef.current = null;
-        scheduleDraw();
-      }}
-      onPointerLeave={() => {
-        hoverPointRef.current = null;
-        scheduleDraw();
-      }}
+      aria-label={label}
     />
   );
 }

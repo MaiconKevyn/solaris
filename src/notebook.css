@@ -46,7 +46,10 @@
 .nb-settings button { border: 1px solid var(--line); background: var(--field); margin-right: 6px; }
 .nb-message { font-size: 13px; background: var(--side); white-space: pre-wrap; max-height: 110px; }
 .nb-message button:last-child { margin-left: auto; }
-.nb-scroll { overflow: auto; flex: 1; min-height: 0; }
+.nb-scroll { overflow: auto; flex: 1; min-height: 0; container-type: size; }
+/* Keep the laser in viewport coordinates and let wheel events reach the scroll area. */
+.nb-laser { position: sticky; top: 0; height: 0; z-index: 10; }
+.nb-laser canvas { height: 100cqh; }
 .nb-sheet {
   width: min(100%, calc(var(--page-width) + 112px));
   margin: 0 auto;
@@ -145,6 +148,10 @@
 @media (prefers-reduced-motion: no-preference) {
   .nb-spin { animation: nb-turn 1.15s linear infinite; }
   @keyframes nb-turn { to { transform: rotate(360deg); } }
+}
+@container notebook (max-width: 800px) {
+  .nb-bar .laser-tool-btn span { display: none; }
+  .nb-bar i { margin-inline: 2px; }
 }
 @container notebook (max-width: 700px) {
   .nb-sheet[data-layout] { padding-right: 16px; padding-left: 48px; }

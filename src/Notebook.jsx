@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { newCell, parseNotebook, sourceText } from "../desktop/notebook.mjs";
 import { t } from "../desktop/i18n.mjs";
+import LaserOverlay, { LaserToolIcon } from "./LaserOverlay";
 import PythonEditor from "./PythonEditor";
 import { NotebookOutput } from "./NotebookOutput";
 import Preview from "./Preview";
@@ -81,6 +82,7 @@ export default function Notebook(props) {
   const [progress, setProgress] = useState("");
   const [dirty, setDirty] = useState(new Set());
   const [env, setEnv] = useState({});
+  const [laser, setLaser] = useState(false);
   const [settings, showSettings] = useState(false);
   const [error, warn] = useState("");
   const [removed, setRemoved] = useState(null);
@@ -89,6 +91,29 @@ export default function Notebook(props) {
     cancel = useRef(false);
   const model = useRef(book);
   useDocumentWheelZoom(scroll, onStep);
+  useEffect(() => {
+    if (!scroll.current) return;
+    function shortcut(event) {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.repeat ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.shiftKey ||
+        event.target.isContentEditable ||
+        event.target.closest?.("input, textarea, select, dialog, [role=dialog]")
+      )
+        return;
+      if (event.key.toLowerCase() === "l") {
+        event.preventDefault();
+        setLaser((active) => !active);
+      } else if (event.key === "Escape") setLaser(false);
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, []);
   useEffect(
     () =>
       api.onPythonProgress((id, text) => {
@@ -297,6 +322,17 @@ export default function Notebook(props) {
           disabled={locked || !cells.some((c) => c.outputs?.length)}
           onClick={() => save(cells.map(cleared))}
         />
+        <i />
+        <Tool
+          icon={LaserToolIcon}
+          className="laser-tool-btn"
+          label={t("Laser")}
+          text={t("Laser")}
+          title={t("Laser vermelho · Arraste para apontar (L) · Esc para sair")}
+          aria-pressed={laser}
+          aria-keyshortcuts="L"
+          onClick={() => setLaser((active) => !active)}
+        />
         <div className="nb-space" />
         <button
           className="nb-kernel"
@@ -376,6 +412,11 @@ export default function Notebook(props) {
         </div>
       )}
       <div className="nb-scroll" ref={scroll}>
+        {laser && (
+          <div className="nb-laser">
+            <LaserOverlay active label={t("Ponteiro laser do notebook")} />
+          </div>
+        )}
         <div className="nb-sheet" data-layout={layout} style={{ zoom }}>
           {cells.map((cell, i) => {
             const { id, cell_type: type } = cell;
