@@ -231,7 +231,7 @@
 }
 .free-canvas .board-box .box-mini-bar:is(:hover,:focus-within),
 .free-canvas .board-box:has(.board-box-head:hover) .box-mini-bar,
-.free-canvas .board-box:is([data-type="image"],[data-type="pdf"]):not([data-linked]) .box-mini-bar {
+.free-canvas .board-box:is([data-type="image"],[data-type="pdf"],[data-type="latex"]):not([data-linked]) .box-mini-bar {
   opacity: 1;
 }
 .free-canvas .board-box:is([data-type="pdf"],[data-type="image"],[data-type="html"]) .box-mini-bar { width: calc(100% - 12px); }

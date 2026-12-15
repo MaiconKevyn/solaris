@@ -3560,5 +3560,28 @@ main { container: document / inline-size; }
   color: var(--fg);
 }
 .latex-box-open > svg { color: var(--markdown-icon); }
-.latex-box-open span { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.latex-box-open:not(.latex-box-preview) > span { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .latex-box-open:hover { background: var(--hover); }
+.latex-box-preview {
+  display: block;
+  position: relative;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
+  background: var(--hover);
+}
+.latex-box-preview .tex-pages { position: absolute; inset: 0; padding: 6px; }
+.latex-box-preview .tex-sheet { margin-bottom: 6px; }
+.latex-box-preview .tex-sheet:last-child { margin-bottom: 0; }
+.latex-box-preview:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.latex-box-status {
+  display: block;
+  position: relative;
+  padding: 8px;
+  max-height: 100%;
+  overflow: auto;
+  background: var(--field);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

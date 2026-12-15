@@ -813,7 +813,7 @@ export default function Board({
       const layout = boardRef.current?.layout;
       if (layout === "grid") return;
       // Ignore wheel inside scrollable box content unless it is at its scroll boundary
-      const innerScroll = e.target?.closest?.(".box-markdown-body, .box-textarea, .box-html-editor, .code-box-pre");
+      const innerScroll = e.target?.closest?.(".box-markdown-body, .box-textarea, .box-html-editor, .code-box-pre, .latex-box-preview .tex-pages");
       if (innerScroll && (innerScroll.scrollHeight > innerScroll.clientHeight + 2 ||
           (e.shiftKey && innerScroll.scrollWidth > innerScroll.clientWidth))) return;
 
@@ -1230,7 +1230,7 @@ export default function Board({
         scene: emptyExcalidrawScene(),
         file: "",
       },
-      latex: { title: "LaTeX", width: 340, height: 225 },
+      latex: { title: "LaTeX", width: 380, height: 350 },
       code: { title: "", width: 440, height: 260 },
       markdown: {
         title: t("Nota {0}", count + 1),
@@ -2982,7 +2982,7 @@ export default function Board({
           {node.type === "latex" && (
             <LatexBox vault={vault} board={file} files={latexEntries} file={node.file}
               link={name => linkFile(name, "LaTeX")} navigate={navigate}
-              refresh={onVaultChange} notify={notify} />
+              refresh={onVaultChange} notify={notify} interactive={canConnect && !connectMode} />
           )}
           {node.type === "code" && (
             <BoardCode node={node} update={updateNode} editing={isEditing} isGrid={isGrid}

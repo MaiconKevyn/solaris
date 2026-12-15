@@ -71,6 +71,7 @@ import Board, { parseBoard } from "./Board";
 import { measureGridBoxes } from "./connections.mjs";
 import { HtmlViewer, WordViewer } from "./DocumentViewers";
 import { useDocumentWheelZoom } from "./documentWheelZoom";
+import { closeLatexPdfs } from "./latexTasks";
 import { flushPdfAutosaves } from "./pdfAutosave";
 import AppearanceStudio, { defaultAppearance } from "./AppearanceStudio";
 import ContextMenu from "./ContextMenu";
@@ -376,7 +377,6 @@ function App() {
     scope = useRef(null),
     input = useRef(null),
     editorRef = useRef(null),
-    closeLatex = useRef(null),
     titleRef = useRef(null),
     noteZoomRef = useRef(null),
     proseWrapRef = useRef(null),
@@ -1685,7 +1685,7 @@ function App() {
       savePosition();
       flushViewState();
       run(async () => {
-        await closeLatex.current?.();
+        await closeLatexPdfs();
         await api.closeReady();
       }, true);
       return;
@@ -2906,7 +2906,7 @@ function App() {
 
                 {kind === "latex" && (
                   <Suspense fallback={<p className="hint">LaTeX…</p>}>
-                    <LatexEditor key={file.viewId} closeRef={closeLatex} vault={vault.id} name={file.name}
+                    <LatexEditor key={file.viewId} vault={vault.id} name={file.name}
                       source={body} change={edit} busy={busy} notify={notify} />
                   </Suspense>
                 )}
