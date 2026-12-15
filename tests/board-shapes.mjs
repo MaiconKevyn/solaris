@@ -40,7 +40,12 @@ for (const layout of ["canvas", "pages", "grid"]) {
     await openColor("Fundo");
     await colors.getByRole("button", { name: "#ffedd5" }).click();
     assert.equal(await box.locator("rect").first().getAttribute("fill"), "#ffedd5");
+    await openColor("Fundo");
+    const transparent = colors.getByRole("button", { name: "Transparente" });
+    await transparent.click();
+    assert.equal(await box.locator("rect").first().getAttribute("fill"), "transparent");
     await openColor("Borda");
+    assert.equal(await transparent.count(), 0);
     const hex = colors.getByLabel("HEX");
     await hex.fill("ad5211");
     await hex.press("Enter");
@@ -55,7 +60,7 @@ for (const layout of ["canvas", "pages", "grid"]) {
       assert.equal(node.title, "Etapa\ninicial");
       assert.equal(node.type, "shape");
       assert.equal(node.shape, "square");
-      assert.equal(node.backgroundColor, "#ffedd5");
+      assert.equal(node.backgroundColor, "transparent");
       assert.equal(node.stroke, "#ad5211");
       assert.equal(node.ink, "#79310a");
       assert.equal(node.weight, 3);
@@ -64,7 +69,10 @@ for (const layout of ["canvas", "pages", "grid"]) {
     });
     const square = await box.boundingBox();
     assert.equal(square.width, square.height);
+    await openColor("Fundo");
+    assert.equal(await transparent.getAttribute("aria-pressed"), "true");
     await c.shot("forma-" + layout);
+    await p.keyboard.press("Escape");
     await box.dblclick();
     await title.fill("Coleta");
     await title.press("Enter");
@@ -97,6 +105,7 @@ for (const layout of ["canvas", "pages", "grid"]) {
       await c.nav("Saida.html").waitFor();
       const html = await c.read("Saida.html");
       assert.match(html, /<polygon/);
+      assert.match(html, /<rect[^>]+fill="transparent"[^>]+stroke="#ad5211"/);
       assert.match(html, /Coleta\nde\ndados/);
     }
     await c.open("Nota.md");
@@ -104,10 +113,13 @@ for (const layout of ["canvas", "pages", "grid"]) {
     await box.getByText("Coleta").waitFor();
     assert.equal(await box.textContent(), "Coleta\nde\ndados");
     const rect = box.locator("rect").first();
-    assert.equal(await rect.getAttribute("fill"), "#ffedd5");
+    assert.equal(await rect.getAttribute("fill"), "transparent");
     assert.equal(await rect.getAttribute("stroke"), "#ad5211");
     assert.equal(await box.getByText("Coleta").evaluate(el => getComputedStyle(el).color), "rgb(121, 49, 10)");
     await box.click();
+    await openColor("Fundo");
+    await colors.getByRole("button", { name: "#ffedd5" }).click();
+    assert.equal(await rect.getAttribute("fill"), "#ffedd5");
     await bar.getByTitle("Duplicar").click();
     const count = layout === "canvas" ? 3 : 2;
     await eventually(async () => assert.equal((await read()).nodes.length, count));

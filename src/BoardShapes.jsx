@@ -128,21 +128,27 @@ const shapeColors = [
   "#991b1b", "#9a3412", "#854d0e", "#166534", "#16365f", "#581c87",
 ];
 
-function ShapeColor({ label, title, value, change }) {
+function ShapeColor({ label, title, value, change, allowTransparent = false }) {
   const id = useId();
   const popover = useRef(null);
-  const [hex, setHex] = useState(value);
+  const transparent = value === "transparent";
+  const [hex, setHex] = useState("");
   function apply(next) {
     if (next !== value) change(next);
     popover.current.hidePopover();
   }
   return <>
     <button type="button" className="shape-color" popovertarget={id} title={t(title)}
-      onClick={() => setHex(value)}>
-      <span style={{ backgroundColor: value }} />{t(label)}
+      onClick={() => setHex(transparent ? "" : value)}>
+      <span className={transparent ? "transparent-sample" : undefined} style={{ backgroundColor: value }} />{t(label)}
     </button>
     <div id={id} ref={popover} popover="auto" className="box-popover shape-palette">
       <strong>{t(title)}</strong>
+      {allowTransparent && <button type="button" className="shape-color shape-clear-fill"
+        aria-pressed={transparent} onClick={() => apply("transparent")}>
+        <span className="transparent-sample" />{t("Transparente")}
+        {transparent && <Check size={14} />}
+      </button>}
       <div className="shape-swatches">
         {shapeColors.map(color => <button type="button" key={color} title={color} aria-label={color}
           aria-pressed={color === value} style={{ backgroundColor: color }} onClick={() => apply(color)} />)}
@@ -151,7 +157,7 @@ function ShapeColor({ label, title, value, change }) {
         e.preventDefault();
         apply("#" + hex.trim().replace(/^#/, "").toLowerCase());
       }}>
-        <input type="color" aria-label={t(title)} title={t("Cor personalizada")} value={value}
+        <input type="color" aria-label={t(title)} title={t("Cor personalizada")} value={transparent ? "#dcecff" : value}
           onChange={e => { setHex(e.target.value); change(e.target.value); }} />
         <input type="text" aria-label="HEX" value={hex} required pattern="#?[a-fA-F0-9]{6}"
           placeholder="#123456" spellCheck={false} onFocus={e => e.target.select()}
@@ -166,7 +172,7 @@ export function ShapeToolbar({ node, viewport, zoom, update, edit, duplicate, re
   const bar = useFloatingToolbar(node, viewport, zoom);
   return <div key={node.id} ref={bar} role="toolbar" className="shape-toolbar" aria-label={t("Estilo da forma")}>
     <button title={t("Editar título")} onClick={edit}><Pencil size={16}/></button>
-    <ShapeColor label="Fundo" title="Cor de fundo" value={node.backgroundColor || "#dcecff"}
+    <ShapeColor allowTransparent label="Fundo" title="Cor de fundo" value={node.backgroundColor || "#dcecff"}
       change={backgroundColor => update({ backgroundColor })} />
     <ShapeColor label="Borda" title="Cor da borda" value={node.stroke} change={stroke => update({ stroke })} />
     <ShapeColor label="Texto" title="Cor do texto" value={node.ink} change={ink => update({ ink })} />
