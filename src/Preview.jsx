@@ -574,6 +574,12 @@ function highlights() {
   return walk;
 }
 
+// Preserve the click target when selecting a board box re-renders the preview.
+function Heading({ node, children }) {
+  const Tag = node.tagName;
+  return <Tag {...node.properties} id={"h-" + slugify(textFromChildren(children))}>{children}</Tag>;
+}
+
 const Preview = memo(function Preview({
   text,
   dark,
@@ -644,15 +650,9 @@ const Preview = memo(function Preview({
               onChange={enabled ? () => onTask(line, text) : undefined} />;
           },
           p: Paragraph,
-          h1({ children,node }) {
-            return <h1 {...node.properties} id={"h-" + slugify(textFromChildren(children))}>{children}</h1>;
-          },
-          h2({ children,node }) {
-            return <h2 {...node.properties} id={"h-" + slugify(textFromChildren(children))}>{children}</h2>;
-          },
-          h3({ children,node }) {
-            return <h3 {...node.properties} id={"h-" + slugify(textFromChildren(children))}>{children}</h3>;
-          },
+          h1: Heading,
+          h2: Heading,
+          h3: Heading,
           blockquote({ children }) {
             const raw = textFromChildren(children).trim();
             const match = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/i.exec(raw);

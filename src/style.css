@@ -1402,6 +1402,30 @@ footer span,
   flex-direction: column;
   overflow: hidden;
 }
+.box-text-frame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: clip;
+}
+/* Reflow at the available width before scaling. This keeps indentation and
+   subpixel text intact even below the browser's minimum rendered font size. */
+.box-text-surface {
+  --text-fit: 1;
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: calc(100% / var(--text-fit));
+  height: calc(100% / var(--text-fit));
+  transform: scale(var(--text-fit));
+  transform-origin: top left;
+}
+.box-text-surface :is(.box-textarea, .box-md-preview, pre, .diagram) {
+  min-height: 0;
+  scrollbar-width: none;
+}
 .box-md-preview {
   flex: 1;
   overflow: auto;
