@@ -1,10 +1,11 @@
+import { ShapeFace, ShapeLayer, ShapeMenu, ShapeToolbar, isShapeTool, shapeDefaults, shapeStyle } from "./BoardShapes";
 import { toggleTask } from "./noteNavigation";
 import { createPortal } from "react-dom";
 import { CanvasTools, CanvasFormat, BoxTextSize } from "./CanvasTools";
 import { newEdge, normalizeEdge } from "./connections.mjs";
 import { ConnectionLayer, ConnectionPorts, ConnectionPopup } from "./BoardConnections";
 import { CanvasNavigation, CanvasMap, AreaFrames, canvasAreas, bounds } from "./CanvasNavigation";
-import { StickyNote, PanelLeft, Map as MapIcon } from "lucide-react";
+import { Shapes, StickyNote, PanelLeft, Map as MapIcon } from "lucide-react";
 import YouTubeBox from "./YouTubeBox";
 import { youtubeVideo } from "../desktop/youtube.mjs";
 import AnnotationToolbar, { useAnnotationTools } from "./AnnotationToolbar";
@@ -125,6 +126,7 @@ const BOX_META = {
   html: { label: "HTML", color: "#059669", Icon: FileCode2 },
   youtube: { label: "YouTube", color: "#dc2626", Icon: Video },
   mermaid: { label: "Mermaid", color: "#d97706", Icon: GitFork },
+  shape: { label: "Forma", color: "#3169b0", Icon: Shapes },
   sticky: { label: "Post-it", color: "#cf992a", Icon: StickyNote },
 };
 
@@ -153,6 +155,7 @@ function normalizeNode(raw, index) {
       quote: typeof raw.quote === "string" ? raw.quote : "",
     }),
     titleStyle: normalizeTitleStyle(raw.titleStyle),
+    ...(type === "shape" && shapeStyle(raw)),
     ...(Array.isArray(raw.annotations) && { annotations: raw.annotations.filter(validAnnotation) }),
     customTitle,
     title: typeof raw.title === "string" && (raw.title || customTitle) ? raw.title : fallbackTitle,
@@ -1210,9 +1213,10 @@ export default function Board({
   const htmlEntries = entries.filter((e) => e.kind === "html");
 
   const addNode = (type, atPoint = null, spec = {}, origin = null) => {
-    if (freeCanvas) chooseTool("select");
+    if (freeCanvas || type === "shape") chooseTool("select");
     const count = board.nodes.length;
     const defaults = {
+      shape: shapeDefaults("square"),
       sticky: { title: t("Post-it"), width: 265, height: 205, backgroundColor: "#fff0aa" },
       excalidraw: {
         title: t("Desenho {0}", count + 1),
@@ -1284,7 +1288,7 @@ export default function Board({
       let placed;
       const baseNode = prev.layout === "pages" ? clampNodeToPageWidth(node, PAGE_WIDTH) : node;
       if (atPoint) {
-        const rawX = Math.max(12, Math.round(atPoint.x - baseNode.width / 2));
+        const rawX = Math.max(type === "shape" ? 0 : 12, Math.round(atPoint.x - baseNode.width / 2));
         const clampedX =
           prev.layout === "pages"
             ? Math.max(PAGE_PAD, Math.min(PAGE_WIDTH - PAGE_PAD - baseNode.width, rawX))
@@ -1292,7 +1296,7 @@ export default function Board({
         const candidate = {
           ...baseNode,
           x: clampedX,
-          y: Math.max(12, Math.round(atPoint.y - 40)),
+          y: Math.max(12, Math.round(atPoint.y - (type === "shape" ? baseNode.height / 2 : 40))),
         };
         placed = hasOverlap([...prev.nodes, candidate])
           ? { ...baseNode, ...freePosition(prev.nodes, baseNode, width, placementOptions) }
@@ -1319,7 +1323,7 @@ export default function Board({
       setConnectMode(false);
       requestAnimationFrame(()=>viewportRef.current?.querySelector(".selected .sticky-text")?.focus());
     }
-    if (["markdown", "code", "mermaid", "youtube"].includes(type)) setEditingId(id);
+    if (["shape", "markdown", "code", "mermaid", "youtube"].includes(type)) setEditingId(id);
   };
 
   useEffect(() => {
@@ -1367,7 +1371,7 @@ export default function Board({
         const clone = {
           ...node,
           id: newId,
-          title: node.title.trim() ? node.title + t(" (cópia)") : "",
+          title: node.type === "shape" ? node.title : node.title.trim() ? node.title + t(" (cópia)") : "",
           scene: node.scene ? structuredClone(node.scene) : null,
         };
         const pos = freePosition(existing, clone, width);
@@ -1675,6 +1679,7 @@ export default function Board({
 
   const switchLayout = (nextLayout) => {
     canvasOptions?.closest("[popover]")?.hidePopover();
+    if (isShapeTool(pointerTool)) chooseTool("select");
     if (nextLayout === board.layout) {
       if (inMap) showNav(false);
       return;
@@ -1860,8 +1865,10 @@ export default function Board({
     ? board.nodes.find((n) => n.id === expandedExcalidrawId)
     : null;
 
-  const selectedNote = freeCanvas && selectedIds.size === 1 && !connectMode && !linkDrag &&
-    pointerTool === "select" && board.nodes.find(n => selectedIds.has(n.id) && n.type === "markdown");
+  const selectedNode = selectedIds.size === 1 && !connectMode && !linkDrag &&
+    pointerTool === "select" && board.nodes.find(n => selectedIds.has(n.id));
+  const selectedNote = freeCanvas && selectedNode?.type === "markdown" && selectedNode;
+  const selectedShape = selectedNode?.type === "shape" && selectedNode;
   const textSizeControl = node => (
     <BoxTextSize zoom={node.markdownZoom}
       change={value => updateNode(node.id, { markdownZoom: clampDocumentZoom(value) }, true)} />
@@ -2235,6 +2242,11 @@ export default function Board({
           commit(prev=>({...prev,nodes:prev.nodes.map(n=>ids.has(n.id)?{...n,area}:n)}));
         }}/>}
       <div className="board-body">
+        {selectedShape && <ShapeToolbar node={selectedShape} viewport={viewportRef} zoom={zoom}
+          update={patch => updateNode(selectedShape.id, patch, true)}
+          edit={() => setEditingId(selectedShape.id)}
+          duplicate={() => duplicateNodes(selectedIds)}
+          remove={() => removeNode(selectedShape.id)} />}
         {selectedNote && <CanvasFormat node={selectedNote} viewport={viewportRef} zoom={zoom}
           change={text => {
             setEditingId(selectedNote.id);
@@ -2439,7 +2451,7 @@ export default function Board({
                   ))}
                 {edgeLayer}
                 {worldLayer}
-                {board.nodes.length === 0 && !annotating && !boardInk.length && (
+                {board.nodes.length === 0 && !isShapeTool(pointerTool) && !annotating && !boardInk.length && (
                   <div className={"board-empty board-empty-floating" + (isPages ? " in-pages" : "")}>
                     <h2>{isPages ? t("Quadro paginado") : t("Quadro infinito")}</h2>
                     <p>
@@ -2478,6 +2490,10 @@ export default function Board({
                   </div>
                 )}
                 {board.nodes.map((node) => renderBox(node, false))}
+                {isShapeTool(pointerTool) && !spaceDown && (
+                  <ShapeLayer key={pointerTool} kind={pointerTool} toWorld={clientToWorld}
+                    insert={(point, spec) => addNode("shape", point, spec)} />
+                )}
                 {marquee && (
                   <div
                     className="board-marquee"
@@ -2647,7 +2663,7 @@ export default function Board({
             onClick={()=>{setConnectMode(false);setEditingId(null);setPointerTool(annotating?"select":"annotate")}}><Pencil size={16}/></button>
         </div>}
         <span className="dock-label">{t("Inserir box:")}</span>
-        {(freeCanvas ? ["markdown", "code", "pdf", "image", "mermaid", "youtube", "sticky"] : Object.keys(BOX_META)).map(type => {
+        {(freeCanvas ? ["markdown", "code", "pdf", "image", "mermaid", "youtube", "sticky"] : Object.keys(BOX_META).filter(type => type !== "shape")).map(type => {
           const meta = BOX_META[type];
           const Icon = meta.Icon;
           return (
@@ -2664,6 +2680,10 @@ export default function Board({
             </button>
           );
         })}
+        <ShapeMenu active={pointerTool} choose={kind => {
+          if (isSpatial) chooseTool(kind);
+          else addNode("shape", null, shapeDefaults(kind));
+        }} />
         {freeCanvas && <>
           <button type="button" className="canvas-add-more" popovertarget={dockMenuId}
             title={t("Mais tipos de box")} aria-label={t("Mais tipos de box")}><Plus size={19}/></button>
@@ -2729,6 +2749,7 @@ export default function Board({
 
   function renderBox(node, isGrid) {
     const { titleStyle } = node;
+    const isShape = node.type === "shape";
     const rename = title => updateNode(node.id, { title, customTitle: true });
     const linkFile = (file, fallback = node.title) => {
       const patch = { file };
@@ -2744,7 +2765,9 @@ export default function Board({
     const frameStyle = {
       "--box-bg": node.backgroundColor || undefined,
       ...(isGrid
-        ? { minHeight: Math.max(220, Math.min(node.height, 360)) }
+        ? isShape && node.shape === "square"
+          ? { width: "min(100%, 220px)", aspectRatio: 1, placeSelf: "center" }
+          : { minHeight: Math.max(220, Math.min(node.height, 360)) }
         : { position: "absolute", left: node.x, top: node.y, width: node.width, height: node.height }),
     };
     if (virtual && !isSelected && !isEditing && !nearby?.has(node.id) &&
@@ -2803,13 +2826,18 @@ export default function Board({
         data-custom-title={node.customTitle || node.title !== t("Post-it") ? "" : undefined}
         data-colored={node.backgroundColor ? (boxDark ? "dark" : "light") : undefined}
         style={frameStyle}
+        onDoubleClick={isShape && canConnect && !connectMode ? () => setEditingId(node.id) : undefined}
         onMouseDown={(e) => {
           // Let the preview finish its click before selecting and re-rendering this box.
           if (freeCanvas && !connectMode && e.target.closest(".box-md-preview input[type=checkbox]")) return;
           handleNodeMouseDown(e, node.id);
-          if (easyGrabBody) startBoxDrag(e, node, isMultiSelected);
+          if (isShape ? !isGrid && !e.shiftKey : easyGrabBody) startBoxDrag(e, node, isMultiSelected);
         }}
       >
+        {isShape ? (
+          <ShapeFace node={node} edit={isEditing} rename={rename}
+            finish={() => setEditingId(current => current === node.id ? null : current)} />
+        ) : <>
         <header
           className={"board-box-head" + (isGrid ? "" : " draggable")}
           style={{ zoom: scales?.chrome }}
@@ -3159,6 +3187,7 @@ export default function Board({
               </div>
             ))}
         </div>
+        </>}
 
         {canConnect && <ConnectionPorts id={node.id} zoom={zoom} drag={linkDrag} setDrag={setLinkDrag}
           drop={({id, side, target, targetSide, point, inside}, e) => {

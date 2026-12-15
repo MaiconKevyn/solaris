@@ -1,6 +1,7 @@
 import { restoreConnectors } from "./drawingGeometry.mjs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ShapeFace } from "./BoardShapes";
 import { Connections } from "./BoardConnections";
 import { canvasAreas } from "./CanvasNavigation";
 import { youtubeVideo } from "../desktop/youtube.mjs";
@@ -71,6 +72,7 @@ function wrapDocument(title, bodyHtml, prefs) {
     .diagram { margin: 12px 0; text-align:center; break-inside:avoid; }
     .export-scene { display:block; margin:10px auto; overflow:hidden; }
     .export-scene + .export-scene { break-before:page; }
+    .export-shape { position:relative; break-inside:avoid; }
     .export-box { display:flex; flex-direction:column; border: 1px solid #deded4; border-radius: 12px; background: #ffffff; overflow: hidden; break-inside: avoid; }
     .export-box-head { padding: 10px 14px; background: #f3f2ec; border-bottom: 1px solid #deded4; font-family: -apple-system, sans-serif; font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; }
     .export-box-head.full-title { display: grid; }
@@ -242,7 +244,14 @@ export async function buildExportHtml({
       const fullTitle = align !== "left" || size > 16;
       const position = !grid
         ? ` style="position:absolute;left:${node.x}px;top:${node.y}px;width:${node.width}px;height:${node.height}px"`
-        : ` style="min-height:${Math.max(220, Math.min(node.height, 360))}px"`;
+        : node.type === "shape" && node.shape === "square"
+          ? ` style="width:min(100%,220px);aspect-ratio:1;place-self:center"`
+          : ` style="min-height:${Math.max(220, Math.min(node.height, 360))}px"`;
+      if (node.type === "shape") {
+        const shape = renderToStaticMarkup(React.createElement(ShapeFace, { node }));
+        cards.push(`<section class="export-shape"${position}>${shape}</section>`);
+        continue;
+      }
       cards.push(`
         <section class="export-box"${position}>
           <div class="export-box-head${fullTitle ? " full-title" : ""}" style="zoom:${scales.chrome}">

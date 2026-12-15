@@ -1,0 +1,59 @@
+.shape-menu, .shape-toolbar {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: 0 5px 20px #0002;
+  padding: 5px;
+}
+.shape-menu { inset: auto; position-area: top span-left; margin-bottom: 10px; }
+.shape-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 14px; }
+.shape-menu button[aria-pressed="true"], .board-dock .shape-trigger[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.shape-layer { position: absolute; inset: 0; z-index: 15; cursor: crosshair; touch-action: none; }
+.board-root .board-box[data-type="shape"] {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  overflow: visible;
+  cursor: grab;
+  user-select: none;
+}
+.board-root .board-box[data-type="shape"].selected { outline: 1px dashed var(--accent); outline-offset: 3px; }
+.board-box .shape-title {
+  field-sizing: content;
+  resize: none;
+  width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  text-align: inherit;
+  font: inherit;
+}
+.shape-title::placeholder { color: currentColor; opacity: .6; }
+.shape-toolbar:not([hidden]) {
+  display: flex;
+  gap: 5px;
+  position: absolute;
+  align-items: center;
+  z-index: 20;
+  max-width: calc(100% - 12px);
+  overflow-x: auto;
+}
+.shape-toolbar :is(button, input, select) { height: 28px; flex: none; }
+.shape-toolbar button { display: grid; place-items: center; width: 28px; padding: 0; }
+.shape-toolbar input { width: 26px; padding: 0; border: none; background: transparent; cursor: pointer; }
+.shape-toolbar input::-webkit-color-swatch { border: 1px solid var(--line); border-radius: 5px; }
+.shape-toolbar select { font: 12px var(--ui); color: var(--fg); background: var(--field); border: 1px solid var(--line); border-radius: 5px; }
+@container canvas-body (width < 500px) {
+  .free-canvas .board-dock { flex-wrap: wrap; width: 300px; justify-content: center; }
+  .canvas-rail { width: 100%; justify-content: center; border: 0; margin: 0; padding: 0; }
+  .free-canvas .board-footer .board-zoom-hud { bottom: 88px; }
+}

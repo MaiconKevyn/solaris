@@ -92,7 +92,7 @@ export function BoxTextSize({ zoom, change, autoZoom }) {
 }
 
 // This toolbar stays at screen scale even when the board is zoomed out.
-export function CanvasFormat({ node, viewport, zoom, change, children }) {
+export function useFloatingToolbar(node, viewport, zoom) {
   const bar = useRef(null);
   useLayoutEffect(() => {
     const panel = bar.current,
@@ -125,6 +125,11 @@ export function CanvasFormat({ node, viewport, zoom, change, children }) {
     };
   }, [viewport, node, zoom]);
 
+  return bar;
+}
+
+export function CanvasFormat({ node, viewport, zoom, change, children }) {
+  const bar = useFloatingToolbar(node, viewport, zoom);
   function apply(before, after) {
     const editor = viewport.current.querySelector(".board-box.selected .box-textarea");
     const text = node.text;

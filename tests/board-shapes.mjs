@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import { withApp, eventually } from "./app-fixture.mjs";
+
+for (const layout of ["canvas", "pages", "grid"]) {
+  await withApp(async c => {
+    const file = "Formas.sboard";
+    await c.write(file, JSON.stringify({ layout, nodes: [], edges: [] }));
+    await c.write("Nota.md", "# Anotações");
+    const p = await c.launch();
+    await c.size(1440, 900);
+    await c.open(file);
+    p.setDefaultTimeout(5000);
+    const box = p.locator('.board-box[data-type="shape"]').first();
+    const title = box.locator(".shape-title");
+    const bar = p.locator(".shape-toolbar");
+    const read = async () => JSON.parse(await c.read(file));
+    const choose = async label => {
+      await p.locator(".shape-trigger").click();
+      await p.locator(".shape-menu").getByRole("button", { name: label }).click();
+    };
+    const drag = async (x, y, dx, dy) => {
+      await p.mouse.move(x, y);
+      await p.mouse.down();
+      await p.mouse.move(x + dx, y + dy, { steps: 10 });
+      await p.mouse.up();
+    };
+    await choose("Quadrado");
+    if (layout !== "grid") {
+      await p.locator(".shape-layer").click({ trial: true, position: { x: 120, y: 140 } });
+      const bounds = await p.locator(".shape-layer").boundingBox();
+      await drag(bounds.x + 120, bounds.y + 140, 170, 130);
+    }
+    await title.fill("Etapa inicial");
+    await title.press("Enter");
+    await bar.getByLabel("Cor de fundo").fill("#ffdfbf");
+    await bar.getByLabel("Cor da borda").fill("#ad5211");
+    await bar.getByLabel("Cor do texto").fill("#79310a");
+    await bar.getByLabel("Tamanho da fonte").selectOption("24");
+    await bar.getByLabel("Espessura").selectOption("3");
+    await eventually(async () => {
+      const [node] = (await read()).nodes;
+      assert.equal(node.title, "Etapa inicial");
+      assert.equal(node.type, "shape");
+      assert.equal(node.shape, "square");
+      assert.equal(node.backgroundColor, "#ffdfbf");
+      assert.equal(node.stroke, "#ad5211");
+      assert.equal(node.ink, "#79310a");
+      assert.equal(node.weight, 3);
+      assert.equal(node.titleStyle.size, 24);
+      if (layout !== "grid") assert.deepEqual([node.width, node.height], [170, 170]);
+    });
+    const square = await box.boundingBox();
+    assert.equal(square.width, square.height);
+    await c.shot("forma-" + layout);
+    await box.dblclick();
+    await title.fill("Coleta");
+    await title.press("Enter");
+    if (layout === "canvas") {
+      const b = await box.boundingBox();
+      await drag(b.x + 50, b.y + 50, 50, 20);
+      const moved = await box.boundingBox();
+      assert.equal(moved.x, b.x + 50);
+      await drag(moved.x + moved.width - 6, moved.y + moved.height - 6, 80, 30);
+      assert.equal((await box.boundingBox()).width, moved.width + 80);
+      await choose("Losango");
+      const layer = await p.locator(".shape-layer").boundingBox();
+      await p.mouse.click(layer.x + 580, layer.y + 260);
+      await p.locator(".shape-title").fill("Validar");
+      await p.locator(".shape-title").press("Enter");
+      await c.btn("Conectar boxes").click();
+      await box.click();
+      await p.locator('.board-box[data-type="shape"]').last().click();
+      await eventually(async () => assert.equal((await read()).edges.length, 1));
+      await c.shot("conectadas");
+      await c.btn("Exportar").click();
+      await p.getByLabel("Formato de exportação").selectOption("html");
+      await p.locator("dialog input").first().fill("Saida");
+      await p.locator("dialog .primary").click();
+      await c.nav("Saida.html").waitFor();
+      const html = await c.read("Saida.html");
+      assert.match(html, /<polygon/);
+      assert.match(html, /Coleta/);
+    }
+    await c.open("Nota.md");
+    await c.open(file);
+    await box.getByText("Coleta").waitFor();
+    await box.click();
+    await bar.getByTitle("Duplicar").click();
+    const count = layout === "canvas" ? 3 : 2;
+    await eventually(async () => assert.equal((await read()).nodes.length, count));
+    await bar.getByTitle("Excluir forma").click();
+    await eventually(async () => assert.equal((await read()).nodes.length, count - 1));
+    await p.keyboard.press("Meta+z");
+    await eventually(async () => assert.equal((await read()).nodes.length, count));
+    if (layout !== "grid") {
+      const layer = p.locator(".shape-layer");
+      await choose("Retângulo");
+      await p.keyboard.press("Escape");
+      await layer.waitFor({ state: "detached" });
+      for (const [label, kind] of [["Retângulo", "rectangle"], ["Elipse", "ellipse"]]) {
+        await choose(label);
+        const area = await layer.boundingBox();
+        await p.keyboard.down("Shift");
+        await drag(area.x + 810, area.y + 450, -100, -60);
+        await p.keyboard.up("Shift");
+        await p.locator(".shape-title").press("Enter");
+        await eventually(async () => {
+          const last = (await read()).nodes.at(-1);
+          assert.equal(last.shape, kind);
+          assert.equal(last.width, last.height);
+        });
+        await bar.getByTitle("Excluir forma").click();
+        await eventually(async () => assert.equal((await read()).nodes.length, count));
+      }
+    }
+    console.log("OK", layout, "formas, título, estilo, persistência, duplicar, excluir, desfazer");
+  });
+}
