@@ -52,6 +52,7 @@ import {
   Plus,
   RotateCw,
   Search,
+  ScrollText,
   Settings2,
   SlidersHorizontal,
   Star,
@@ -813,6 +814,7 @@ function App() {
     return [
       { label: t("Novo Canvas"), icon: Workflow, onClick: () => newItem("board", folder, "canvas") },
       { label: t("Novo Board"), icon: LayoutGrid, onClick: () => newItem("board", folder, "grid") },
+      { label: t("Novo Scroll (Páginas)"), icon: ScrollText, onClick: () => newItem("board", folder, "pages") },
     ];
   }
 
@@ -1316,6 +1318,36 @@ function App() {
     saveFolderHighlights(vault.storageKey, next);
   }
 
+  function creationItems(folder) {
+    return [
+      { type: "header", label: folder ? t("Criar em ") + folder : t("Criar na raiz do cofre") },
+      { label: t("Nova nota Markdown (.md)"), icon: FileText, onClick: () => newItem("note", folder) },
+      ...boardChoices(folder),
+      { label: t("Novo desenho (.excalidraw)"), icon: PenTool, onClick: () => newItem("drawing", folder) },
+      { label: t("Novo HTML (.html)"), icon: FileCode2, onClick: () => newItem("html", folder) },
+      { label: t("Nova pasta"), icon: FolderPlus, onClick: () => newItem("folder", folder) },
+      { type: "separator" },
+      { label: t("Importar arquivos…"), icon: Upload, onClick: () => importFiles(folder) },
+    ];
+  }
+
+  function toggleCreateMenu(event) {
+    if (ctxMenu?.trigger) return setCtxMenu(null);
+    const trigger = event.currentTarget;
+    const rect = trigger.getBoundingClientRect();
+    setCtxMenu({
+      trigger,
+      x: rect.right,
+      y: rect.bottom + 4,
+      items: [
+        ...creationItems(defaultTargetFolder()),
+        { type: "separator" },
+        { label: t("Expandir ou recolher pastas"), icon: ChevronsDownUp, onClick: toggleAllFolders },
+        { label: t("Atualizar cofre"), icon: RotateCw, onClick: refresh },
+      ],
+    });
+  }
+
   function openEntryContextMenu(e, entry) {
     e.preventDefault();
     e.stopPropagation();
@@ -1327,13 +1359,7 @@ function App() {
         x,
         y,
         items: [
-          { type: "header", label: t("Criar na raiz do cofre") },
-          { label: t("Nova nota (.md)"), icon: FileText, onClick: () => newItem("note", "") },
-          ...boardChoices(""),
-          { label: t("Novo desenho (.excalidraw)"), icon: PenTool, onClick: () => newItem("drawing", "") },
-          { label: t("Novo HTML (.html)"), icon: FileCode2, onClick: () => newItem("html", "") },
-          { label: t("Nova pasta"), icon: FolderPlus, onClick: () => newItem("folder", "") },
-          { label: t("Importar arquivos…"), icon: Upload, onClick: () => importFiles("") },
+          ...creationItems(""),
           { type: "separator" },
           {
             label: t("Expandir todas as pastas"),
@@ -2144,27 +2170,6 @@ function App() {
             </div>
           </div>
 
-          <div className="create-row">
-            <button
-              className="primary new-note"
-              disabled={busy || !vault}
-              onClick={() => newItem("note")}
-            >
-              <Plus />
-              {t("Nova nota")}
-            </button>
-            <button
-              type="button"
-              className="board-quick-btn"
-              disabled={busy || !vault}
-              title={t("Novo quadro modular (.sboard)")}
-              onClick={() => newItem("board")}
-            >
-              <LayoutGrid size={15} />
-              {t("Quadro")}
-            </button>
-          </div>
-
           {validBookmarks.length > 0 && !query.trim() && (
             <div className="bookmarks-block">
               <div className="tree-head compact-head">
@@ -2198,32 +2203,11 @@ function App() {
 
           <div className="tree-head">
             <strong>{t("Arquivos")}</strong>
-            <div>
-              <IconButton label={t("Novo quadro")} onClick={() => newItem("board")}>
-                <LayoutGrid />
-              </IconButton>
-              <IconButton
-                label={t("Novo desenho")}
-                onClick={() => newItem("drawing")}
-              >
-                <PenTool />
-              </IconButton>
-              <IconButton label={t("Novo HTML")} onClick={() => newItem("html")}>
-                <FileCode2 />
-              </IconButton>
-              <IconButton label={t("Nova pasta")} onClick={() => newItem("folder")}>
-                <FolderPlus />
-              </IconButton>
-              <IconButton
-                label={t("Expandir ou recolher pastas")}
-                onClick={toggleAllFolders}
-              >
-                <ChevronsDownUp />
-              </IconButton>
-              <IconButton label={t("Atualizar cofre")} onClick={refresh}>
-                <RotateCw />
-              </IconButton>
-            </div>
+            <IconButton className="icon create-menu-button" label={t("Criar ou importar")}
+              aria-haspopup="menu" aria-expanded={!!ctxMenu?.trigger}
+              disabled={busy || !vault} onClick={toggleCreateMenu}>
+              <Plus />
+            </IconButton>
           </div>
 
           <nav
@@ -2990,6 +2974,7 @@ function App() {
 
       {ctxMenu && (
         <ContextMenu
+          trigger={ctxMenu.trigger}
           x={ctxMenu.x}
           y={ctxMenu.y}
           items={ctxMenu.items}

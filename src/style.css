@@ -372,8 +372,7 @@ aside {
   border-radius: 14px;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
 }
-.search,
-.new-note {
+.search {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -404,11 +403,6 @@ aside {
   font: 11px var(--ui);
   white-space: nowrap;
 }
-.create-row {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 6px;
-}
 .primary {
   background: var(--fg);
   color: var(--bg);
@@ -432,26 +426,6 @@ aside {
   align-items: center;
   gap: 6px;
 }
-.board-quick-btn {
-  height: 34px;
-  padding: 0 10px;
-  font-size: 12px;
-  font-weight: 550;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
-  background: color-mix(in srgb, var(--accent) 12%, var(--field));
-  color: var(--accent);
-}
-.new-note {
-  justify-content: center;
-  font-size: 13px;
-}
-.new-note svg {
-  width: 15px;
-}
-
 .tree-head,
 .aside-foot,
 .toolbar,
@@ -470,9 +444,15 @@ dialog header {
   color: var(--muted);
   font-size: 12px;
 }
-.tree-head > div {
-  display: flex;
-  gap: 1px;
+.search-wrap + .tree-head { margin-top: 0; }
+.tree-head .create-menu-button {
+  background: var(--field);
+  border: 1px solid var(--line);
+  color: var(--fg);
+}
+.tree-head .create-menu-button:is(:hover, [aria-expanded="true"]) {
+  background: var(--tint);
+  color: var(--accent);
 }
 .icon {
   display: inline-grid;
@@ -2141,6 +2121,8 @@ nav.drag-over-root {
 
 /* Floating Context Menu */
 .ctx-menu {
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
   position: fixed;
   z-index: 100;
   min-width: 224px;
@@ -2182,6 +2164,7 @@ nav.drag-over-root {
   border-radius: 6px;
   color: var(--fg);
 }
+.ctx-menu > * { flex-shrink: 0; }
 .ctx-item:hover:not(:disabled) {
   background: var(--tint);
 }
@@ -3398,7 +3381,7 @@ main { container: document / inline-size; }
 .prose li.task-list-item > input:first-child,
 .prose li.task-list-item > p > input:first-child { margin-inline: -23px 4px; }
 .prose li.task-list-item:has(> input:first-child:checked) { color:var(--muted); }
-:root[data-theme="dark"] :is(.prose a, .close-index, .undo-task, .more-results, .board-quick-btn) {
+:root[data-theme="dark"] :is(.prose a, .close-index, .undo-task, .more-results) {
   color: color-mix(in srgb, var(--accent) 55%, white);
 }
 .versions:focus-visible, button:focus-visible { outline-offset: -2px; }

@@ -52,7 +52,7 @@ export async function withApp(test) {
         errors.push(e.message);
         console.error(e);
       });
-      await p.locator(".new-note:enabled").waitFor();
+      await p.locator(".create-menu-button:enabled").waitFor();
       return p;
     },
     async close() {
@@ -73,9 +73,13 @@ export async function withApp(test) {
       await ctx.page.waitForFunction(
         (n) =>
           document.querySelector(".tab-item.active .tab-trigger")?.title ===
-            n && !document.querySelector(".new-note")?.disabled,
+            n && !document.querySelector(".create-menu-button")?.disabled,
         name,
       );
+    },
+    async fileAction(name) {
+      await ctx.btn("Criar ou importar").click();
+      await ctx.page.getByRole("menuitem", { name, exact: true }).click();
     },
     async choose(dir) {
       await ctx.app.evaluate(({ dialog }, folder) => {
@@ -94,7 +98,7 @@ export async function withApp(test) {
         (id) =>
           document.querySelector(".vault-sidebar")?.dataset.vaultId &&
           document.querySelector(".vault-sidebar").dataset.vaultId !== id &&
-          !document.querySelector(".new-note").disabled,
+          !document.querySelector(".create-menu-button").disabled,
         old,
       );
     },

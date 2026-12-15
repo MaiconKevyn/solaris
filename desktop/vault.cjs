@@ -35,7 +35,7 @@ const emptyBoard = (title = t("Quadro"), layout = "canvas") =>
       version: 1,
       type: "solaris-board",
       title,
-      layout: layout === "grid" ? "grid" : "canvas",
+      layout: ["grid", "pages"].includes(layout) ? layout : "canvas",
       nodes: [],
       edges: [],
     },

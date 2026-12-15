@@ -1,7 +1,7 @@
 import { t } from "../desktop/i18n.mjs";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-export default function ContextMenu({ x, y, items, onClose }) {
+export default function ContextMenu({ x, y, items, onClose, trigger }) {
   const ref = useRef(null);
   const [pos, setPos] = useState({ left: x, top: y });
 
@@ -10,17 +10,23 @@ export default function ContextMenu({ x, y, items, onClose }) {
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const pad = 8;
-    const left = Math.min(x, Math.max(pad, window.innerWidth - rect.width - pad));
     const top = Math.min(y, Math.max(pad, window.innerHeight - rect.height - pad));
+    // Open beside the sidebar if fitting below the button would cover it.
+    const origin = trigger ? (top < y ? x + pad : x - rect.width) : x;
+    const left = Math.max(pad, Math.min(origin, window.innerWidth - rect.width - pad));
+    if (trigger) el.querySelector("button")?.focus({ preventScroll: true });
     setPos({ left, top });
-  }, [x, y, items]);
+  }, [x, y, items, trigger]);
 
   useEffect(() => {
     const handlePointer = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) onClose();
+      if (ref.current && !ref.current.contains(e.target) && !trigger?.contains(e.target)) onClose();
     };
     const handleKey = (e) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        onClose();
+        trigger?.focus();
+      }
     };
     window.addEventListener("mousedown", handlePointer, true);
     window.addEventListener("keydown", handleKey);
@@ -30,13 +36,23 @@ export default function ContextMenu({ x, y, items, onClose }) {
       window.removeEventListener("keydown", handleKey);
       window.removeEventListener("blur", onClose);
     };
-  }, [onClose]);
+  }, [onClose, trigger]);
 
   return (
     <div
       ref={ref}
       role="menu"
-      aria-label={t("Menu de contexto")}
+      aria-label={trigger ? t("Criar ou importar") : t("Menu de contexto")}
+      onKeyDown={e => {
+        if (!trigger) return;
+        if (e.key === "Tab") return onClose();
+        if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const buttons = [...e.currentTarget.querySelectorAll("button:enabled")];
+        const next = buttons.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1);
+        buttons[(next + buttons.length) % buttons.length].focus();
+      }}
       className="ctx-menu"
       style={{ left: pos.left, top: pos.top }}
     >

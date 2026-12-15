@@ -63,7 +63,7 @@ await withApp(async (c) => {
   await write("Teste/Filho.md", "# Filho");
   await write("Notas/Rascunho.md", "# Rascunho");
   await write("Pagina.html", "<h1>HTML</h1>");
-  await btn("Atualizar cofre").click();
+  await c.fileAction("Atualizar cofre");
   await open("Legado.canvas");
   await btn("Criar cópia .sboard").click();
   await btn("Cancelar").click();
@@ -115,7 +115,7 @@ await withApp(async (c) => {
       /Movido para a Lixeira/,
     );
     await btn("Tentar novamente").click();
-    await p.locator(".new-note:enabled").waitFor();
+    await p.locator(".create-menu-button:enabled").waitFor();
     assert.equal(await read("Arquivo.md"), "# Descartável");
     assert.equal(await read("Teste/Filho.md"), "# Filho");
     assert.equal(await nav(name).count(), 1);

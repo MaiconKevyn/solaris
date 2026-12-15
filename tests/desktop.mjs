@@ -64,12 +64,16 @@ async function zoomByWheel(page, target, deltaY, zoomControl, expected) {
 
 try {
   let page = await launch();
+  const fileAction = async name => {
+    await page.getByRole("button", { name: "Criar ou importar" }).click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  };
   await page
     .getByRole("heading", { name: "Primeiros passos", exact: true })
     .waitFor();
   await page.locator("figure svg[role], figure div svg").first().waitFor();
   await page.getByRole("link", { name: "Primeiros passos" }).click();
-  await page.getByRole("button", { name: "Nova nota", exact: true }).click();
+  await fileAction("Nova nota Markdown (.md)");
   const editor = page.getByRole("textbox", { name: "Editor Markdown" });
   const titleField = page.getByRole("textbox", { name: "Título do arquivo" });
   await editor.fill("# Texto salvo\n\nOlá, Solaris.");
@@ -156,7 +160,7 @@ try {
   );
 
   // Excalidraw standalone
-  await page.getByRole("button", { name: "Novo desenho", exact: true }).click();
+  await fileAction("Novo desenho (.excalidraw)");
   await renameTitle(page, "Sem título", "Mapa");
   const canvas = page.locator("canvas.interactive");
   await canvas.waitFor();
@@ -185,7 +189,7 @@ try {
   );
 
   // Phase 1: Modular Board (.sboard) with Excalidraw + Markdown boxes
-  await page.getByRole("button", { name: "Novo quadro", exact: true }).click();
+  await fileAction("Novo Canvas");
   await renameTitle(page, "Sem título", "Quadro");
   await page.getByRole("button", { name: /\+ Box Excalidraw/ }).click();
   await page.locator(".board-dock").getByRole("button", { name: "Markdown", exact: true }).click();
@@ -808,7 +812,7 @@ try {
   await page.getByRole("tab", { name: "Primeiros passos.pdf", exact: true }).click();
 
   // HTML creation & preview
-  await page.getByRole("button", { name: "Novo HTML", exact: true }).click();
+  await fileAction("Novo HTML (.html)");
   await renameTitle(page, "Sem título", "Resumo");
   await page.locator("iframe.html-iframe").waitFor();
 
@@ -834,7 +838,7 @@ try {
   }));
   const legacyPath = path.join(vault, "Antigo.sboard");
   await writeFile(legacyPath, JSON.stringify({ nodes: legacyNodes, edges: [] }));
-  await page.getByRole("button", { name: "Atualizar cofre", exact: true }).click();
+  await fileAction("Atualizar cofre");
   await page.getByRole("button", { name: "Antigo", exact: true }).click();
   await page.getByRole("button", { name: "Separar blocos", exact: true }).click();
   await eventually(async () => {
@@ -855,7 +859,7 @@ try {
     type, id: type, title: type, file: type === "excalidraw" ? "Mapa.excalidraw" : "",
     text: type === "mermaid" ? "graph LR\nA --> B" : "",
   })) }));
-  await page.getByRole("button", { name: "Atualizar cofre", exact: true }).click();
+  await fileAction("Atualizar cofre");
   await page.getByRole("button", { name: "Títulos", exact: true }).click();
   for (const [index, type] of types.entries()) {
     const box = boxes.nth(index);
@@ -1057,7 +1061,7 @@ try {
 
   // Obsidian-style folder right-click context menu: create folder "scion" at root and create drawing inside it
   await page.getByRole("button", { name: "Primeiros passos", exact: true }).click();
-  await page.getByRole("button", { name: "Nova pasta", exact: true }).click();
+  await fileAction("Nova pasta");
   await page.getByRole("textbox", { name: "Nome", exact: true }).fill("scion");
   await page.getByRole("button", { name: "Criar", exact: true }).click();
   const scionFolder = page.getByRole("button", { name: "scion", exact: true });
@@ -1093,7 +1097,7 @@ try {
   // Native file drags carry paths from the OS even when the folder is collapsed.
   const importFolder = path.join(vault, "benchmarks");
   await mkdir(importFolder);
-  await page.getByRole("button", { name: "Atualizar cofre", exact: true }).click();
+  await fileAction("Atualizar cofre");
   const folderRow = page.getByRole("button", { name: "benchmarks", exact: true });
   await folderRow.click();
   await folderRow.scrollIntoViewIfNeeded();
@@ -1166,7 +1170,7 @@ try {
     const wordPath = path.join(vault, wordName);
     execFileSync("/usr/bin/textutil", ["-convert", extension, "-output", wordPath, wordSource]);
     const originalWord = await readFile(wordPath);
-    await page.getByRole("button", { name: "Atualizar cofre", exact: true }).click();
+    await fileAction("Atualizar cofre");
     await page.locator("nav").getByTitle(wordName, { exact: true }).click();
     const wordSelector = `iframe.word-iframe[title="${wordName}"]`;
     const wordFrame = page.locator(wordSelector);
@@ -1297,7 +1301,7 @@ try {
   assert.ok((await nativeMenuLabels()).includes("View"));
   await page.locator("nav").getByTitle("Quadro.sboard", { exact: true }).click();
   await page.getByRole("toolbar", { name: "Add a box to the board" }).waitFor();
-  await page.getByRole("button", { name: "New note", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Create or import", exact: true }).waitFor();
   await page.locator("nav").getByTitle("Mapa.excalidraw", { exact: true }).click();
   await page.getByTestId("toolbar-rectangle").waitFor({ state: "attached" });
   assert.equal(await page.getByTestId("toolbar-rectangle").getAttribute("aria-label"), "Rectangle");
@@ -1310,7 +1314,7 @@ try {
   await page.getByText("Última edição antes de fechar", { exact: true }).waitFor();
   await app.close();
   page = await launch();
-  await page.getByRole("button", { name: "New note", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Create or import", exact: true }).waitFor();
   assert.ok((await nativeMenuLabels()).includes("File"));
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("tab", { name: "Language", exact: true }).click();
@@ -1356,7 +1360,7 @@ try {
   await page.getByRole("button", { name: "Importar arquivos" }).click();
   await page.getByRole("button", { name: "Foto.png", exact: true }).click();
   await page.getByRole("img", { name: "Foto.png" }).waitFor();
-  await page.getByRole("button", { name: "Nova pasta" }).click();
+  await fileAction("Nova pasta");
   await page
     .getByRole("textbox", { name: "Nome", exact: true })
     .fill("Projetos");
@@ -1390,7 +1394,7 @@ try {
   assert.equal(await sidebarWidth(), savedWidth);
 
   await mkdir(path.join(existing, "Outros"));
-  await page.getByRole("button", { name: "Atualizar cofre", exact: true }).click();
+  await fileAction("Atualizar cofre");
   const sidebarEntry = name => page.locator("nav").getByTitle(name, { exact: true });
   const iconColor = name => sidebarEntry(name).locator(".sidebar-file-icon").evaluate(el => getComputedStyle(el).color);
   const colorMenu = () => page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "Cor do ícone da pasta" }) });
@@ -1428,7 +1432,7 @@ try {
 
   // Folder row highlight: Estilo C (Tint suave + guia) with same folder color, then Estilo B (Faixa sólida) with custom color.
   await writeFile(path.join(existing, "Planejamento", "Escopo.md"), "# Escopo\n");
-  await page.getByRole("button", { name: "Atualizar cofre", exact: true }).click();
+  await fileAction("Atualizar cofre");
   await sidebarEntry("Planejamento/Escopo.md").waitFor();
 
   const folderRowEl = name => page.locator(`.entry-row[data-folder="${name}"]`);
