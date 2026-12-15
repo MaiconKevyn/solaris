@@ -3363,6 +3363,9 @@ dialog:has(.studio-tabs) .fields {
 
 main { container: document / inline-size; }
 .tab-strip { scrollbar-width: none; }
+@container document (width < 920px) {
+  .toolbar .notebook-width span { display: none; }
+}
 @container document (width < 730px) {
   .toolbar { padding: 6px 10px; gap: 4px; }
   .toolbar .type > span { display: none; }
@@ -3468,7 +3471,7 @@ main { container: document / inline-size; }
   .markup-opacity { font-size:12px; }
   .markup-row .markup-group { gap: 1px; }
   .markup-tool-btn { width: 28px; }
-  .toolbar .segment button svg { display:none; }
+  .toolbar .segment:not(.notebook-width) button svg { display:none; }
   .toolbar .actions { gap:2px; }
   .toolbar .type { flex-basis:100%; }
   .pdf-annotator .doc-subbar-group { flex-wrap:wrap; }

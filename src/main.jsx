@@ -2399,6 +2399,30 @@ function App() {
                 {titleField}
               </div>
               <div className="actions">
+                {kind === "notebook" && (
+                  <div className="segment notebook-width" role="group" aria-label={t("Largura do notebook")}>
+                    {[
+                      ["centered", t("Centralizado"), 6],
+                      ["wide", t("Amplo"), 10],
+                      ["full", t("Largura total"), 14],
+                    ].map(([id, label, width]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        title={label}
+                        aria-label={label}
+                        aria-pressed={mdLayout === id}
+                        onClick={() => updateMdFormat({ mdLayout: id })}
+                      >
+                        <svg width="18" height="14" viewBox="0 0 18 14" fill="currentColor" aria-hidden="true">
+                          <rect x=".5" y=".5" width="17" height="13" rx="2" fill="none" stroke="currentColor" />
+                          <rect x={(18 - width) / 2} y="3" width={width} height="8" rx="1" />
+                        </svg>
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {kind === "pdf" && (
                   <div
                     className="pdf-mode-pill"
@@ -2818,6 +2842,7 @@ function App() {
                 {kind === "notebook" && (
                   <Suspense fallback={<p className="hint">{t("Notebook Jupyter")}</p>}>
                     <Notebook key={file.viewId} initial={file.content} file={file.name}
+                      layout={mdLayout}
                       vault={vault.id} entries={entries} dark={dark} notify={notify}
                       change={edit} navigate={navigate} onMissing={setLinkPrompt}
                       executing={executing} busy={busy} hit={hit}

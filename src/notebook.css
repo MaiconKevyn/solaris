@@ -52,6 +52,15 @@
   margin: 0 auto;
   padding: 29px 52px 120px 60px;
 }
+/* Keep the intermediate width between the reading column and the usable pane. */
+.nb-sheet[data-layout="wide"] {
+  width: min(100%, max(82%, calc(50% + var(--page-width) / 2 + 56px)));
+  padding-inline: 56px 36px;
+}
+.nb-sheet[data-layout="full"] {
+  width: 100%;
+  padding-inline: 52px 18px;
+}
 .nb-cell { position: relative; margin-bottom: 24px; outline: none; scroll-margin-block: 32px; }
 .nb-gutter {
   display: flex;
@@ -138,7 +147,7 @@
   @keyframes nb-turn { to { transform: rotate(360deg); } }
 }
 @container notebook (max-width: 700px) {
-  .nb-sheet { padding-right: 16px; padding-left: 48px; }
+  .nb-sheet[data-layout] { padding-right: 16px; padding-left: 48px; }
   .nb-bar { padding-inline: 6px; gap: 0; }
   .nb-bar button:nth-child(4) span { display: none; }
 }

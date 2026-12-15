@@ -68,6 +68,7 @@ export default function Notebook(props) {
     navigate,
     onMissing,
     example,
+    layout,
     zoom,
     onStep,
     onReset,
@@ -375,7 +376,7 @@ export default function Notebook(props) {
         </div>
       )}
       <div className="nb-scroll" ref={scroll}>
-        <div className="nb-sheet" style={{ zoom }}>
+        <div className="nb-sheet" data-layout={layout} style={{ zoom }}>
           {cells.map((cell, i) => {
             const { id, cell_type: type } = cell;
             const code = type === "code",
