@@ -30,8 +30,11 @@ for (const layout of ["canvas", "pages", "grid"]) {
       const bounds = await p.locator(".shape-layer").boundingBox();
       await drag(bounds.x + 120, bounds.y + 140, 170, 130);
     }
-    await title.fill("Etapa inicial");
-    await title.press("Enter");
+    await title.fill("Etapa");
+    await title.press("Meta+Enter");
+    await p.keyboard.type("inicial");
+    assert.equal(await title.inputValue(), "Etapa\ninicial");
+    await title.blur();
     await bar.getByLabel("Cor de fundo").fill("#ffdfbf");
     await bar.getByLabel("Cor da borda").fill("#ad5211");
     await bar.getByLabel("Cor do texto").fill("#79310a");
@@ -39,7 +42,7 @@ for (const layout of ["canvas", "pages", "grid"]) {
     await bar.getByLabel("Espessura").selectOption("3");
     await eventually(async () => {
       const [node] = (await read()).nodes;
-      assert.equal(node.title, "Etapa inicial");
+      assert.equal(node.title, "Etapa\ninicial");
       assert.equal(node.type, "shape");
       assert.equal(node.shape, "square");
       assert.equal(node.backgroundColor, "#ffdfbf");
@@ -55,6 +58,11 @@ for (const layout of ["canvas", "pages", "grid"]) {
     await box.dblclick();
     await title.fill("Coleta");
     await title.press("Enter");
+    await p.keyboard.type("de");
+    await title.press("Shift+Enter");
+    await p.keyboard.type("dados");
+    assert.equal(await title.inputValue(), "Coleta\nde\ndados");
+    await title.press("Escape");
     if (layout === "canvas") {
       const b = await box.boundingBox();
       await drag(b.x + 50, b.y + 50, 50, 20);
@@ -66,7 +74,7 @@ for (const layout of ["canvas", "pages", "grid"]) {
       const layer = await p.locator(".shape-layer").boundingBox();
       await p.mouse.click(layer.x + 580, layer.y + 260);
       await p.locator(".shape-title").fill("Validar");
-      await p.locator(".shape-title").press("Enter");
+      await p.locator(".shape-title").press("Escape");
       await c.btn("Conectar boxes").click();
       await box.click();
       await p.locator('.board-box[data-type="shape"]').last().click();
@@ -79,11 +87,12 @@ for (const layout of ["canvas", "pages", "grid"]) {
       await c.nav("Saida.html").waitFor();
       const html = await c.read("Saida.html");
       assert.match(html, /<polygon/);
-      assert.match(html, /Coleta/);
+      assert.match(html, /Coleta\nde\ndados/);
     }
     await c.open("Nota.md");
     await c.open(file);
     await box.getByText("Coleta").waitFor();
+    assert.equal(await box.textContent(), "Coleta\nde\ndados");
     await box.click();
     await bar.getByTitle("Duplicar").click();
     const count = layout === "canvas" ? 3 : 2;
@@ -103,7 +112,7 @@ for (const layout of ["canvas", "pages", "grid"]) {
         await p.keyboard.down("Shift");
         await drag(area.x + 810, area.y + 450, -100, -60);
         await p.keyboard.up("Shift");
-        await p.locator(".shape-title").press("Enter");
+        await p.locator(".shape-title").press("Escape");
         await eventually(async () => {
           const last = (await read()).nodes.at(-1);
           assert.equal(last.shape, kind);

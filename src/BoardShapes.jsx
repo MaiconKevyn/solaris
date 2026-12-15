@@ -67,7 +67,15 @@ export function ShapeFace({ node, edit, finish, rename }) {
         placeholder={t("Título")} value={node.title} onFocus={e => e.target.select()}
         onChange={e => rename(e.target.value)} onBlur={finish}
         onKeyDown={e => {
-          if (!e.nativeEvent.isComposing && (e.key === "Escape" || (e.key === "Enter" && !e.shiftKey))) {
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === "Enter") {
+            e.stopPropagation();
+            if (e.metaKey || e.ctrlKey) {
+              e.preventDefault();
+              // Keep the replacement of any selection in the native undo history.
+              document.execCommand("insertText", false, "\n");
+            }
+          } else if (e.key === "Escape") {
             e.preventDefault();
             e.stopPropagation();
             finish();
