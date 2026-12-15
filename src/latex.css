@@ -1,0 +1,50 @@
+.tex-workspace {
+  --tex-command: #3357aa;
+  --tex-string: #077454;
+  --tex-bracket: #9a4173;
+  display: grid;
+  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+:root[data-theme="dark"] .tex-workspace {
+  --tex-command: #9abcff;
+  --tex-string: #80deb3;
+  --tex-bracket: #f1a6cf;
+}
+.tex-workspace section { display: flex; flex-direction: column; min-width: 0; }
+.tex-source { border-right: 1px solid var(--line); background: var(--field); }
+.tex-tools {
+  display: flex;
+  flex: 0 0 44px;
+  gap: 6px;
+  align-items: center;
+  padding: 0 12px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.tex-tools .primary { display: flex; align-items: center; gap: 6px; padding: 6px 10px; margin-left: auto; font-size: 12px; }
+.tex-tools span { margin-right: auto; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tex-fit { font: inherit; background: none; border: none; font-variant-numeric: tabular-nums; padding: 3px; }
+.tex-editor { flex: 1; min-height: 0; }
+.tex-editor .cm-editor { height: 100%; outline: none; }
+.tex-editor .cm-scroller { font: 14px/1.7 "SF Mono", Menlo, monospace; }
+.tex-editor .cm-content { padding: 14px 0; caret-color: var(--fg); }
+.tex-editor .cm-line { padding: 0 12px; }
+.tex-editor .cm-activeLine { background: color-mix(in srgb, var(--tex-command) 7%, transparent); }
+.tex-editor .cm-gutters, .tex-editor .cm-panels { background: var(--side); color: var(--muted); border-color: var(--line); }
+.tex-editor .cm-lineNumbers .cm-gutterElement { padding: 0 9px; font-size: 12px; }
+.tex-pages { flex: 1; overflow: auto; padding: 16px; background: var(--hover); }
+.tex-sheet { display: block; background: white; aspect-ratio: 1/1.414; margin: 0 auto 16px; box-shadow: 0 2px 7px #0002; }
+.tex-sheet canvas { display: block; width: 100%; height: 100%; }
+.tex-error { padding: 12px; background: var(--side); border-top: 2px solid #cd6353; overflow-wrap: anywhere; max-height: 30%; overflow: auto; }
+.tex-error button { text-decoration: underline; margin-right: 8px; background: none; border: none; }
+@container workspace (max-width: 650px) {
+  .tex-tools { gap: 2px; padding: 0 5px; }
+  .tex-tools .icon { width: 24px; }
+  .tex-tools strong { display: none; }
+  .tex-editor .cm-scroller { font-size: 12px; }
+  .tex-pages { padding: 6px; }
+}

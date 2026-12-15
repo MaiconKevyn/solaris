@@ -7,6 +7,7 @@ import { CanvasTools, CanvasFormat, BoxTextSize } from "./CanvasTools";
 import { newEdge, normalizeEdge } from "./connections.mjs";
 import { ConnectionLayer, ConnectionPorts, ConnectionPopup } from "./BoardConnections";
 import { CanvasNavigation, CanvasMap, AreaFrames, canvasAreas, bounds } from "./CanvasNavigation";
+import LatexBox, { clampLatexZoom } from "./LatexBox";
 import { Type as TextIcon, Shapes, StickyNote, PanelLeft, Map as MapIcon } from "lucide-react";
 import YouTubeBox from "./YouTubeBox";
 import { youtubeVideo } from "../desktop/youtube.mjs";
@@ -30,6 +31,7 @@ import {
   AlignStartHorizontal,
   AlignStartVertical,
   Code2,
+  Sigma,
   Columns3,
   Copy,
   ExternalLink,
@@ -122,6 +124,7 @@ export function vaultFileUrl(vaultId, filePath) {
 const BOX_META = {
   excalidraw: { label: "Excalidraw", color: "#7c3aed", Icon: PenTool },
   markdown: { label: "Markdown", color: "#2563eb", Icon: FileText },
+  latex: { label: "LaTeX", color: "#4f69ae", Icon: Sigma },
   code: { label: "Código", color: "#0284c7", Icon: Code2 },
   image: { label: "Imagem", color: "#0d9488", Icon: ImageIcon },
   pdf: { label: "PDF", color: "#dc2626", Icon: FileSpreadsheet },
@@ -139,6 +142,7 @@ function normalizeNode(raw, index) {
   if (type === "file") {
     const f = (raw.file || "").toLowerCase();
     if (f.endsWith(".excalidraw")) type = "excalidraw";
+    else if (f.endsWith(".tex")) type = "latex";
     else if (f.endsWith(".pdf")) type = "pdf";
     else if (f.endsWith(".html") || f.endsWith(".htm")) type = "html";
     else if (/\.(png|jpe?g|webp|gif|avif|svg)$/.test(f)) type = "image";
@@ -157,8 +161,7 @@ function normalizeNode(raw, index) {
         Array.isArray(r) && r.length === 4 && r.every(v=>Number.isFinite(v) && v>=0 && v<=1)) : [],
       quote: typeof raw.quote === "string" ? raw.quote : "",
     }),
-    titleStyle: normalizeTitleStyle(raw.titleStyle),
-    ...(type === "shape" && shapeStyle(raw)),
+    ...(type === "shape" ? shapeStyle(raw) : { titleStyle: normalizeTitleStyle(raw.titleStyle) }),
     ...(type === "freeText" && boardTextStyle(raw)),
     ...(Array.isArray(raw.annotations) && { annotations: raw.annotations.filter(validAnnotation) }),
     customTitle,
@@ -183,6 +186,7 @@ function normalizeNode(raw, index) {
     diagramZoom: Number.isFinite(raw.diagramZoom)
       ? Math.max(0.4, Math.min(3, raw.diagramZoom))
       : 1,
+    ...(type === "latex" && { latexZoom: clampLatexZoom(raw.latexZoom) }),
     ...(type === "markdown" && { markdownZoom: clampDocumentZoom(raw.markdownZoom) }),
   };
 }
@@ -561,6 +565,7 @@ export default function Board({
     setWorkspace("map");
     return ()=>setWorkspace("");
   },[inMap,setWorkspace]);
+  const [shapeSession, setShapeSession] = useState(null);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [editingId, setEditingId] = useState(null);
   const textEditor = useRef(null);
@@ -571,7 +576,7 @@ export default function Board({
     const leaveTextBox = (event) => {
       const box = textEditor.current?.closest(".board-box");
       if (!box || box.contains(event.target)) return;
-      const toolbar = event.target.closest(".canvas-format");
+      const toolbar = event.target.closest(".canvas-format, .shape-toolbar");
       if (toolbar && rootRef.current?.contains(toolbar) && box.matches(".selected")) return;
       setEditingId(null);
     };
@@ -842,7 +847,7 @@ export default function Board({
       const layout = boardRef.current?.layout;
       if (layout === "grid") return;
       // Ignore wheel inside scrollable box content unless it is at its scroll boundary
-      const innerScroll = e.target?.closest?.(".box-markdown-body, .box-textarea, .box-html-editor, .code-box-pre");
+      const innerScroll = e.target?.closest?.(".box-markdown-body, .box-textarea, .box-html-editor, .code-box-pre, .latex-box-preview .tex-pages");
       if (innerScroll && (innerScroll.scrollHeight > innerScroll.clientHeight + 2 ||
           (e.shiftKey && innerScroll.scrollWidth > innerScroll.clientWidth))) return;
 
@@ -1245,6 +1250,7 @@ export default function Board({
   const imageEntries = entries.filter(
     (e) => e.kind === "attachment" && /\.(png|jpe?g|webp|gif|avif|svg)$/i.test(e.name),
   );
+  const latexEntries = entries.filter(e => e.kind === "latex");
   const pdfEntries = entries.filter((e) => e.kind === "pdf");
   const htmlEntries = entries.filter((e) => e.kind === "html");
 
@@ -1263,6 +1269,7 @@ export default function Board({
         scene: emptyExcalidrawScene(),
         file: "",
       },
+      latex: { title: "LaTeX", width: 380, height: 350 },
       code: { title: "", width: 440, height: 260 },
       markdown: {
         title: t("Nota {0}", count + 1),
@@ -1857,10 +1864,10 @@ export default function Board({
 
   const handleBoardDragOver = (e) => {
     const types = Array.from(e.dataTransfer?.types || []);
-    const isVaultHtml = draggedEntry && isHtmlVaultEntry(draggedEntry);
-    const hasEntryPayload = types.includes("application/x-solaris-entry") && (!draggedEntry || isVaultHtml);
+    const isLinkedFile = draggedEntry && (isHtmlVaultEntry(draggedEntry) || draggedEntry.kind === "latex");
+    const hasEntryPayload = types.includes("application/x-solaris-entry") && (!draggedEntry || isLinkedFile);
     const hasExternalFiles = types.includes("Files");
-    if (!isVaultHtml && !hasEntryPayload && !hasExternalFiles) return;
+    if (!isLinkedFile && !hasEntryPayload && !hasExternalFiles) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
     if (!dropActive) setDropActive(true);
@@ -1876,6 +1883,12 @@ export default function Board({
     setDropActive(false);
     const dropPoint = isSpatial ? clientToWorld(e.clientX, e.clientY) : null;
 
+    if (draggedEntry?.kind === "latex") {
+      e.preventDefault();
+      e.stopPropagation();
+      addNode("latex", dropPoint, { file: draggedEntry.name, title: draggedEntry.name.split("/").pop() });
+      return;
+    }
     // 1. HTML file dragged from Solaris sidebar tree
     const draggedHtml =
       extractDraggedHtmlEntry(e.dataTransfer, entries) ||
@@ -2247,7 +2260,7 @@ export default function Board({
             outTitle={t("Diminuir zoom (⌘-)")}
             inTitle={t("Aumentar zoom (⌘+)")}
             resetTitle={t("Redefinir zoom para 100% (⌘0)")}
-            title={t("Use pinça no trackpad ou ⌘ + Scroll em qualquer parte do board")}
+            title={t("Pinça ou ⌘ + rolagem sobre o fundo do quadro")}
           >
             <button
               type="button"
@@ -2298,6 +2311,7 @@ export default function Board({
           duplicate={() => duplicateNodes(selectedIds)}
           remove={() => removeNode(selectedNode.id)} />}
         {selectedShape && <ShapeToolbar node={selectedShape} viewport={viewportRef} zoom={zoom}
+          session={shapeSession?.id === selectedShape.id ? shapeSession : null}
           update={patch => updateNode(selectedShape.id, patch, true)}
           edit={() => setEditingId(selectedShape.id)}
           duplicate={() => duplicateNodes(selectedIds)}
@@ -2420,7 +2434,7 @@ export default function Board({
             <p>
               {t("Adicione boxes independentes de")}{" "}<strong>Excalidraw</strong>,{" "}
               <strong>Markdown</strong>, <strong>{t("Código")}</strong>, <strong>{t("Imagem")}</strong>,{" "}
-              <strong>PDF</strong>, <strong>HTML</strong>, <strong>YouTube</strong>{" "}{t("ou")}{" "}
+              <strong>LaTeX</strong>, <strong>PDF</strong>, <strong>HTML</strong>, <strong>YouTube</strong>{" "}{t("ou")}{" "}
               <strong>Mermaid</strong> {t("neste mesmo arquivo.")}
             </p>
             <div className="board-empty-actions">
@@ -2429,6 +2443,9 @@ export default function Board({
               </button>
               <button type="button" className="secondary-btn" onClick={() => addNode("markdown")}>
                 <FileText size={15} />{" "}{t("+ Box Markdown")}
+              </button>
+              <button type="button" className="secondary-btn" onClick={() => addNode("latex")}>
+                <Sigma size={15} />{" "}{t("+ Box LaTeX")}
               </button>
               <button type="button" className="secondary-btn" onClick={() => addNode("code")}>
                 <Code2 size={15} />{" "}{t("+ Box Código")}
@@ -2520,6 +2537,9 @@ export default function Board({
                       </button>
                       <button type="button" className="secondary-btn" onClick={() => addNode("markdown")}>
                         <FileText size={15} />{" "}{t("+ Box Markdown")}
+                      </button>
+                      <button type="button" className="secondary-btn" onClick={() => addNode("latex")}>
+                        <Sigma size={15} />{" "}{t("+ Box LaTeX")}
                       </button>
                       <button type="button" className="secondary-btn" onClick={() => addNode("code")}>
                         <Code2 size={15} />{" "}{t("+ Box Código")}
@@ -2666,7 +2686,7 @@ export default function Board({
         className="board-zoom-hud"
         role="group"
         aria-label={t("Controles flutuantes de zoom")}
-        title={t("Pinça no trackpad ou ⌘ + Scroll em qualquer parte do board")}
+        title={t("Pinça ou ⌘ + rolagem sobre o fundo do quadro")}
       >
         {isPages && (
           <span className="board-page-pill" aria-label={t("Página atual")}>
@@ -2754,7 +2774,7 @@ export default function Board({
           <button type="button" className="canvas-add-more" popovertarget={dockMenuId}
             title={t("Mais tipos de box")} aria-label={t("Mais tipos de box")}><Plus size={19}/></button>
           <div className="canvas-add-menu" popover="auto" id={dockMenuId}>
-            {["excalidraw", "html"].map(type => {
+            {["excalidraw", "latex", "html"].map(type => {
               const {Icon,label} = BOX_META[type];
               return <button key={type} type="button" title={t(label)} onClick={e=>{
                 e.currentTarget.parentElement.hidePopover();
@@ -2820,6 +2840,7 @@ export default function Board({
     const rename = title => updateNode(node.id, { title, customTitle: true });
     const linkFile = (file, fallback = node.title) => {
       const patch = { file };
+      if (node.type === "latex" && node.file !== file) patch.latexZoom = 1;
       if (!node.customTitle) patch.title = file ? file.split("/").pop() : fallback;
       updateNode(node.id, patch);
     };
@@ -2908,7 +2929,8 @@ export default function Board({
               else setEditingId(current => current === node.id ? null : current);
             }} />
         ) : isShape ? (
-          <ShapeFace node={node} edit={isEditing} rename={rename}
+          <ShapeFace node={node} edit={isEditing} editorRef={textEditor} setSession={setShapeSession}
+            update={(patch, undo) => updateNode(node.id, patch, undo)}
             finish={() => setEditingId(current => current === node.id ? null : current)} />
         ) : <>
         <header
@@ -3034,6 +3056,13 @@ export default function Board({
             />
           )}
 
+          {node.type === "latex" && (
+            <LatexBox vault={vault} board={file} files={latexEntries} file={node.file}
+              link={name => linkFile(name, "LaTeX")} navigate={navigate}
+              view={{ vaultName, viewKey, boxId: node.id, file: node.file }}
+              zoom={node.latexZoom} changeZoom={latexZoom => updateNode(node.id, { latexZoom })}
+              refresh={onVaultChange} notify={notify} interactive={canConnect && !connectMode} />
+          )}
           {node.type === "code" && (
             <BoardCode node={node} update={updateNode} editing={isEditing} isGrid={isGrid}
               previewEvents={previewEvents} editorRef={textEditor} />

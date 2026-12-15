@@ -11,6 +11,7 @@ import {
   FileCode2,
   FileSpreadsheet,
   NotebookPen,
+  Sigma,
 } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
 import {
@@ -29,6 +30,7 @@ export const fileIcons = {
   drawing: PenTool,
   note: FileText,
   html: FileCode2,
+  latex: Sigma,
   pdf: FileSpreadsheet,
   word: FileText,
   attachment: Paperclip,
