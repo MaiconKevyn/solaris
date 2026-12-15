@@ -60,11 +60,12 @@ export function ShapeFace({ node, edit, finish, rename }) {
   const frame = useRef(null);
   useLayoutEffect(() => {
     const el = frame.current;
-    const fit = () => fitShapeTitle(el, node.titleStyle.size);
+    const reference = shapeDefaults(node.shape);
+    const fit = () => fitShapeTitle(el, node.titleStyle.size, reference);
     const observer = new ResizeObserver(fit);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [node.title, node.titleStyle, edit]);
+  }, [node.shape, node.title, node.titleStyle, edit]);
 
   // Inscribed rectangles keep the corners of the text clear of the outline.
   const margin = node.shape === "diamond" ? 25 : node.shape === "ellipse" ? 15 : 5;

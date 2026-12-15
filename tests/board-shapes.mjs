@@ -116,6 +116,11 @@ for (const layout of ["canvas", "pages", "grid"]) {
       await c.nav("Saida.html").waitFor();
       const html = await c.read("Saida.html");
       assert.match(html, /<polygon/);
+      const exportedSize = await p.evaluate(html => {
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        return parseFloat(doc.querySelector(".shape-label").style.fontSize);
+      }, html);
+      assert.ok(exportedSize > 24);
       assert.match(html, /<rect[^>]+fill="transparent"[^>]+stroke="transparent"/);
       assert.match(html, /Coleta\nde\ndados/);
     }
@@ -172,7 +177,7 @@ for (const layout of ["canvas", "pages", "grid"]) {
 
 await withApp(async c => {
   const file = "Rótulos.sboard";
-  const title = "Coleta de dados";
+  const title = "Sol";
   const longTitle = "Coleta de dados\nValidação e análise\nIdentificadorSemEspaços123456789";
   const shapes = ["square", "rectangle", "ellipse", "diamond"];
   const nodes = shapes.map((shape, i) => ({
@@ -211,9 +216,17 @@ await withApp(async c => {
   for (const shape of shapes) {
     const box = p.locator(`.board-box[data-node-id="${shape}"]`);
     const initial = await check(box);
+    assert.ok(initial > 20, `${shape}: ${initial}px`);
+    await resize(box, 125, 125);
+    await eventually(async () => assert.ok(Math.abs(await check(box) * 2 - initial) < 0.1, shape));
+    await resize(box, 250, 250);
+    await eventually(async () => assert.equal(await check(box), initial));
+    await box.dblclick();
+    await eventually(async () => assert.equal(await check(box, true), initial));
+    await box.locator(".shape-title").press("Escape");
     await resize(box, 80, 80);
-    const small = await check(box);
-    assert.ok(small < initial, shape);
+    const small = initial * 80 / 250;
+    await eventually(async () => assert.ok(Math.abs(await check(box) - small) < 0.1, shape));
     await box.dblclick();
     const editor = box.locator(".shape-title");
     await editor.fill(longTitle);

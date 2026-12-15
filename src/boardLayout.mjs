@@ -183,13 +183,17 @@ export function limitMove(node, others, wanted) {
   return { ...node, x, y };
 }
 
+// The harmonic mean responds to either edge, with more weight on the shorter axis.
+export function contentScale(width, height, baseWidth, baseHeight) {
+  return 2 / (baseWidth / width + baseHeight / height);
+}
+
 // Scale the contents independently of the frame, handles and connection ports.
 export function boxScales({ type, width, height }) {
   const chrome = Math.min(1, width / 220, height / 150);
-  // The harmonic mean responds to either edge, with more weight on the shorter axis.
-  if (type === "sticky") return { chrome, content: 2 / (265 / width + 205 / height) };
+  if (type === "sticky") return { chrome, content: contentScale(width, height, 265, 205) };
   if (type === "markdown") {
-    return { chrome, content: Math.min(width / 220, height / 150, 2 / (320 / width + 240 / height)) };
+    return { chrome, content: Math.min(width / 220, height / 150, contentScale(width, height, 320, 240)) };
   }
   return { chrome, content: chrome };
 }
