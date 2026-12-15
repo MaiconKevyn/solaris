@@ -119,11 +119,11 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
       }
 
       setStatus("loading");
-      const { exportToSvg } = await import("@excalidraw/excalidraw");
+      const { exportToSvg, displayElement } = await import("./drawingEngine");
       if (!active) return;
       const marked = interactive ? interactiveExport(data.elements) : null;
       const svg = await exportToSvg({
-        elements: marked?.elements || data.elements,
+        elements: (marked?.elements || data.elements).map(displayElement),
         appState: {
           ...(data.appState || {}),
           exportWithDarkMode: dark,

@@ -1,0 +1,366 @@
+.drawing-workspace {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
+  isolation: isolate;
+  container: drawing / inline-size;
+}
+.drawing-stage,
+.di-overlay {
+  grid-area: 1/1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+.drawing-stage {
+  isolation: isolate;
+}
+.drawing-workspace:has(.di-overlay[data-replace]) .excalidraw .selected-shape-actions {
+  display: none;
+}
+.drawing-workspace:has(.di-overlay[data-brush]) canvas.interactive {
+  cursor: copy !important;
+}
+.di-overlay {
+  pointer-events: none;
+  color: #3272ed;
+}
+.di-overlay button {
+  pointer-events: auto;
+}
+.di-overlay .di-port {
+  position: absolute;
+  width: 21px;
+  height: 21px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  cursor: crosshair;
+  touch-action: none;
+  border-radius: 50%;
+  background: transparent !important;
+}
+.di-port::before {
+  content: "";
+  display: block;
+  width: 8px;
+  height: 8px;
+  background: #4c86ff;
+  border: 2px solid white;
+  box-shadow: 0 0 0 1px #2563eb90;
+  border-radius: 50%;
+}
+.di-port:is(:hover, :active)::before {
+  background: #1959d1;
+  transform: scale(1.35);
+}
+.di-highlight {
+  position: absolute;
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+  border-radius: 10px;
+  background: #3979ea18;
+}
+.di-open {
+  position: absolute;
+  right: 12px;
+  top: 80px;
+  background: var(--card);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 6px #0001;
+  padding: 8px;
+  display: flex;
+}
+.drawing-inspector {
+  --di-highlight: color-mix(in srgb, var(--accent) 12%, var(--card));
+  border-right: 0;
+  padding: 0;
+  grid-area: 1/2;
+  width: clamp(286px, 29cqw, 348px);
+  background: var(--card);
+  color: var(--fg);
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  font: 13px var(--ui);
+}
+.drawing-inspector header,
+.drawing-inspector footer,
+.di-line,
+.di-row,
+.di-row label,
+.di-options {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.drawing-inspector header {
+  padding: 12px 14px 6px;
+}
+.drawing-inspector header strong {
+  font-size: 17px;
+  letter-spacing: -0.45px;
+  flex: 1;
+}
+.di-content {
+  min-height: 0;
+  overflow: auto;
+  flex: 1;
+  padding: 4px 16px 14px;
+  scrollbar-width: thin;
+}
+.di-line {
+  font-weight: 600;
+  justify-content: space-between;
+  margin: 9px 0 5px;
+  min-height: 19px;
+}
+.di-line small {
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 11px;
+}
+.drawing-inspector button,
+.di-picker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0;
+  height: 29px;
+  min-width: 0;
+}
+.drawing-inspector :is(header, .di-row, footer) button {
+  width: 29px;
+}
+.drawing-inspector button[aria-pressed="true"] {
+  background: var(--di-highlight);
+  color: var(--accent);
+}
+.drawing-inspector .di-brush,
+.drawing-inspector footer button {
+  height: 34px;
+  width: 100%;
+  font-weight: 500;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.drawing-inspector .di-brush[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+.di-brush kbd {
+  font: 11px var(--ui);
+}
+.di-presets,
+.di-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+.di-grid {
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 5px;
+}
+.di-presets button {
+  border: 1.5px solid;
+  font: 500 16px Arial;
+  height: 34px;
+}
+.di-grid button {
+  aspect-ratio: 1;
+  height: auto;
+  box-shadow: inset 0 0 0 1px #0000000c;
+}
+:is(.di-grid, .di-presets) button:is(:hover, [aria-pressed="true"]) {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 1px;
+}
+.di-grid .di-empty {
+  border: 1px solid var(--line);
+  background-image: linear-gradient(135deg, transparent 46%, #e35755 47% 53%, transparent 54%);
+}
+.di-picker {
+  position: relative;
+  width: 24px;
+  height: 19px;
+  color: var(--muted);
+}
+.di-picker:hover {
+  color: var(--accent);
+}
+.di-picker input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  padding: 0;
+}
+.di-shape {
+  display: grid;
+  grid-template-columns: 3fr 2fr 3fr;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+}
+.di-pair,
+.di-arrange {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.di-arrange {
+  grid-template-columns: minmax(0, 3fr) minmax(62px, 1fr);
+}
+.di-opacity input {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  height: 29px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.di-options {
+  gap: 2px;
+}
+.di-options button {
+  flex: 1;
+  border: 1px solid var(--line);
+}
+.di-options button[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+.di-options i {
+  display: block;
+  width: 65%;
+  border-top: 2px solid;
+}
+.di-options b {
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid;
+}
+.di-row {
+  margin: 8px 0;
+  justify-content: space-between;
+}
+.di-row input,
+.di-row select {
+  padding: 4px;
+  min-width: 0;
+  height: 29px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--field);
+}
+.di-row input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 15px;
+  margin: 0;
+}
+.di-row input[type="number"] {
+  width: 54px;
+}
+.di-row > select {
+  flex: 1;
+}
+.drawing-inspector footer {
+  color: var(--fg);
+  font-size: 13px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+}
+.drawing-inspector footer button:first-child {
+  flex: 1;
+}
+@container drawing (width < 890px) {
+  .drawing-inspector {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    grid-area: auto;
+    z-index: 3;
+    max-width: 90%;
+    box-shadow: -4px 0 20px #0001;
+  }
+}
+/* Keep the native tools and their keyboard bindings, dock the rail on the left. */
+.drawing-stage {
+  container: diagram / size;
+}
+@container diagram (height >= 600px) {
+  .drawing-stage .excalidraw:not(.excalidraw--mobile) .App-menu_top {
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+  }
+  .drawing-stage .excalidraw:not(.excalidraw--mobile) .shapes-section {
+    position: absolute;
+    left: 0;
+    top: 55px;
+  }
+  .drawing-stage .excalidraw:not(.excalidraw--mobile) .App-toolbar > .Stack {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .drawing-stage .excalidraw .App-toolbar .HintViewer {
+    display: none;
+  }
+  .drawing-stage .excalidraw .App-toolbar .App-toolbar__divider {
+    width: 20px;
+    height: 1px;
+    margin: 3px 0;
+  }
+  .drawing-stage .excalidraw .App-toolbar__extra-tools-dropdown {
+    left: 42px;
+    right: auto;
+    bottom: 0;
+    top: auto;
+  }
+  .drawing-stage .excalidraw .selected-shape-actions {
+    margin-left: 56px;
+  }
+  .drawing-stage .excalidraw .App-toolbar .ToolIcon__keybinding {
+    display: none;
+  }
+  .drawing-stage .excalidraw .App-toolbar .ToolIcon__icon {
+    width: 32px;
+    height: 32px;
+  }
+  .drawing-stage .excalidraw .App-toolbar .ToolIcon__icon svg {
+    width: 17px;
+    height: 17px;
+  }
+  .drawing-stage .excalidraw .App-toolbar .ToolIcon_type_radio .ToolIcon__icon {
+    color: var(--fg);
+  }
+  .drawing-stage .excalidraw .App-toolbar .ToolIcon_type_radio input:checked + .ToolIcon__icon {
+    background: var(--tint);
+    color: var(--accent);
+  }
+}
+.di-brush-hint {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.di-cancel {
+  position: absolute;
+  bottom: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--card);
+  border: 1px solid var(--accent);
+  padding: 8px 14px;
+  color: var(--fg);
+}

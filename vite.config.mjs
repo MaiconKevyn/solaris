@@ -22,9 +22,27 @@ const mermaidClusters = {
   },
 };
 
+// Excalidraw 0.18 registers layout actions but omits execution from its public
+// API. Reuse the editor's handling of groups, bound elements and undo history.
+const drawingActions = {
+  name: "solaris-drawing-actions",
+  transform(code, id) {
+    if (!/\/@excalidraw\/excalidraw\/dist\/(dev|prod)\/index\.js$/.test(id)) return;
+    const anchor = "registerAction:";
+    if (code.split(anchor).length !== 2 || !code.includes("this.actionManager.registerAction("))
+      this.error("Recheck the Excalidraw action API integration.");
+    return code.replace(anchor, `
+      runInspectorAction: (name, value) => {
+        const manager = this.actionManager;
+        manager.executeAction(manager.actions[name], "ui", value);
+      },
+      registerAction:`);
+  },
+};
+
 export default defineConfig({
   base: "./",
-  plugins: [mermaidClusters],
+  plugins: [mermaidClusters, drawingActions],
   define: { "process.env.IS_PREACT": "false" },
   build: { target: "es2023", reportCompressedSize: false },
 });

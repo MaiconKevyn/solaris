@@ -1,7 +1,7 @@
 import { t } from "../desktop/i18n.mjs";
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { convertToExcalidrawElements, newElementWith, restoreElements } from "@excalidraw/excalidraw";
+import { displayElement, FONT_FAMILY, convertToExcalidrawElements, newElementWith, restoreElements } from "./drawingEngine";
 
 function updateLabel(label, shape, text, ink, labelPatch, shapePatch) {
   if (!text.trim()) {
@@ -11,7 +11,7 @@ function updateLabel(label, shape, text, ink, labelPatch, shapePatch) {
     return null;
   }
   if (!shape) {
-    const [measured] = restoreElements([{ ...label, text, originalText: text }], null,
+    const [measured] = restoreElements([{ ...displayElement(label), text, originalText: text }], null,
       { repairBindings: true, refreshDimensions: true });
     Object.assign(labelPatch, { text: measured.text, originalText: text, width: measured.width, height: measured.height });
     return null;
@@ -19,7 +19,7 @@ function updateLabel(label, shape, text, ink, labelPatch, shapePatch) {
   // Ask the native engine to wrap and position the label. Keep the original
   // elements, IDs and bindings; copy back just the computed layout.
   const [container, measured] = convertToExcalidrawElements([{
-    ...shape, boundElements: [], label: { ...label, text, originalText: text, strokeColor: ink },
+    ...shape, boundElements: [], label: { fontFamily: FONT_FAMILY.Helvetica, ...(label && displayElement(label)), text, originalText: text, strokeColor: ink },
   }], { regenerateIds: false });
   if (shape.type !== "arrow") {
     shapePatch.width = container.width;

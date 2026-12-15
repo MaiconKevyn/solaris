@@ -98,9 +98,9 @@ async function sceneToCleanSvg(scene) {
   if (!scene || !Array.isArray(scene.elements) || scene.elements.length === 0) {
     return `<p><em>${t("Cena Excalidraw vazia")}</em></p>`;
   }
-  const { exportToSvg } = await import("@excalidraw/excalidraw");
+  const { exportToSvg, displayElement } = await import("./drawingEngine");
   const svg = await exportToSvg({
-    elements: scene.elements,
+    elements: scene.elements.map(displayElement),
     appState: {
       ...(scene.appState || {}),
       exportWithDarkMode: false,
@@ -109,6 +109,12 @@ async function sceneToCleanSvg(scene) {
     files: scene.files || {},
     exportPadding: 16,
   });
+  for(const text of svg.querySelectorAll('text[font-family^="Solaris"]')){
+    const face=text.getAttribute("font-family");
+    text.setAttribute("font-family","Arial, Helvetica, sans-serif");
+    if(face.includes("Bold")) text.setAttribute("font-weight","bold");
+    if(face.includes("Italic")) text.setAttribute("font-style","italic");
+  }
   return DOMPurify.sanitize(svg.outerHTML, {
     USE_PROFILES: { svg: true, svgFilters: true },
   });

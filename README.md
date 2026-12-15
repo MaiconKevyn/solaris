@@ -19,6 +19,18 @@ O Solaris abre um caderno de exemplo. Clique no nome **Meu caderno** ou pression
 - **YouTube no quadro.** Cole um link de vídeo no fundo do quadro ou escolha **Inserir box → YouTube**. Dê play na própria box. O link fica salvo no arquivo do quadro e a reprodução usa internet.
 - **PDF.** Amplie até 500% com os botões de zoom ou com **⌘ + rolagem**. Clique no percentual para voltar a 100% ou, na leitura dividida, ajustar a página à largura do painel. Traços, marcações e notas de texto são salvos automaticamente no PDF original. O arquivo marcado pode ser aberto em outros leitores, e as marcações continuam editáveis no Solaris.
 
+## Estilizar e conectar caixas no Excalidraw
+
+Abra um desenho ou use o lápis de uma cena incorporada no quadro. Ao selecionar uma caixa, o painel **Estilo da caixa** oferece seis combinações prontas, cores independentes para fundo, borda e texto, espessura, cantos, traçado, opacidade e fonte. Em janelas estreitas, abra o painel pelo botão à direita. O ícone de ajustes exibe também os controles originais.
+
+- **Padrão.** Novos retângulos começam com cantos arredondados, traço Arquiteto e fonte Arial. Use **Salvar como padrão** para reutilizar o estilo ao abrir outros desenhos neste Mac. As caixas existentes mantêm a formatação.
+- **Alinhar texto** permite combinar esquerda, centro ou direita com topo, meio ou base dentro da caixa.
+- **Alinhar caixas** aparece ao selecionar duas ou mais caixas com **Shift + clique**. Escolha uma borda ou um eixo central. Com três ou mais caixas, **Distribuir** iguala os espaços na horizontal ou na vertical.
+- **Guias de alinhamento** vêm ativadas. Ao arrastar, linhas temporárias indicam o encaixe entre bordas ou centros. Segure **⌘** durante o arraste para suspender o encaixe ou desmarque a opção no painel. A grade e as guias funcionam separadamente.
+- **Camadas** permite recuar ou avançar uma posição e enviar a seleção diretamente ao fundo ou à frente. Arraste **Opacidade** para ajustar a caixa e o texto de 0% a 100%.
+- **Pincel.** Selecione a origem, clique em **Pincel de formatação** e clique no destino. Segure **Shift** ao clicar para continuar aplicando em outras caixas. **Esc** cancela. O pincel mantém o texto, a posição e os vínculos da caixa de destino.
+- **Setas.** Com a ferramenta de seleção, passe o mouse sobre um retângulo, uma elipse ou um losango. Arraste uma das quatro bolinhas azuis até outra forma. Solte na borda desejada ou no centro para escolher o lado mais próximo da origem. Soltar no vazio cancela a conexão. **⌘ Z** desfaz.
+
 ## Estudar com o PDF e o quadro
 
 - Clique com o botão direito em uma pasta e escolha **Novo Canvas** para começar no Canvas Livre com navegação ou **Novo Board** para começar na Grade Bento. Os dois usam o formato `.sboard`. Você pode alternar entre Canvas Livre, Grade Bento e Páginas no mesmo arquivo.

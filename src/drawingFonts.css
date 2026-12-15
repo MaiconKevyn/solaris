@@ -1,0 +1,17 @@
+/* Excalidraw's local, non-handwritten sans-serif slot. */
+@font-face {
+  font-family: Helvetica;
+  src: local("Arial");
+}
+@font-face {
+  font-family: SolarisBold;
+  src: local("Arial Bold"), local("Arial-BoldMT");
+}
+@font-face {
+  font-family: SolarisItalic;
+  src: local("Arial Italic"), local("Arial-ItalicMT");
+}
+@font-face {
+  font-family: SolarisBoldItalic;
+  src: local("Arial Bold Italic"), local("Arial-BoldItalicMT");
+}
