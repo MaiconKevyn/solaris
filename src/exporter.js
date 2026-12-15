@@ -2,6 +2,7 @@ import { restoreConnectors } from "./drawingGeometry.mjs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ShapeFace } from "./BoardShapes";
+import { fitShapeTitle } from "./boardTextFit";
 import { Connections } from "./BoardConnections";
 import { canvasAreas } from "./CanvasNavigation";
 import { youtubeVideo } from "../desktop/youtube.mjs";
@@ -131,6 +132,25 @@ async function sceneToCleanSvg(scene) {
   return DOMPurify.sanitize(svg.outerHTML, {
     USE_PROFILES: { svg: true, svgFilters: true },
   });
+}
+
+// Static HTML and PDF cannot run the board's ResizeObserver. Fit the same
+// markup at the exported board dimensions before serializing the label.
+function exportShape(node, { width, height }) {
+  const box = document.createElement("div");
+  Object.assign(box.style, {
+    position: "fixed", visibility: "hidden", width: width + "px", height: height + "px",
+  });
+  const markup = renderToStaticMarkup(React.createElement(ShapeFace, { node }));
+  box.innerHTML = markup;
+  document.body.appendChild(box);
+  try {
+    const frame = box.querySelector(".shape-label");
+    fitShapeTitle(frame, node.titleStyle.size);
+    return parseFloat(frame.style.fontSize) === node.titleStyle.size ? markup : box.innerHTML;
+  } finally {
+    box.remove();
+  }
 }
 
 export async function buildExportHtml({
@@ -269,7 +289,7 @@ export async function buildExportHtml({
           ? ` style="width:min(100%,220px);aspect-ratio:1;place-self:center"`
           : ` style="min-height:${Math.max(220, Math.min(node.height, 360))}px"`;
       if (node.type === "shape") {
-        const shape = renderToStaticMarkup(React.createElement(ShapeFace, { node }));
+        const shape = exportShape(node, gridFrame?.boxes?.find(box => box.id === node.id) ?? node);
         cards.push(`<section class="export-shape"${position}>${shape}</section>`);
         continue;
       }

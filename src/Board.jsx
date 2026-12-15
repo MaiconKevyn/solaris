@@ -1,3 +1,4 @@
+import { fitText } from "./boardTextFit";
 import { ShapeFace, ShapeLayer, ShapeMenu, ShapeToolbar, isShapeTool, shapeDefaults, shapeStyle } from "./BoardShapes";
 import { toggleTask } from "./noteNavigation";
 import { createPortal } from "react-dom";
@@ -347,27 +348,6 @@ export function parseBoard(rawContent) {
   } catch {
     return null;
   }
-}
-
-// Start at the preferred size on every pass so growing after a shrink is reversible.
-function fitText(maximum, apply, fits) {
-  apply(maximum);
-  if (fits()) return;
-  let high = maximum, low = high / 2;
-  // Find a fitting interval even for very long lines or many paragraphs.
-  while (low > maximum / 65536) {
-    apply(low);
-    if (fits()) break;
-    high = low;
-    low /= 2;
-  }
-  for (let i = 0; i < 8; i++) {
-    const mid = (low + high) / 2;
-    apply(mid);
-    if (fits()) low = mid;
-    else high = mid;
-  }
-  apply(low);
 }
 
 function fitsFrame(el) {

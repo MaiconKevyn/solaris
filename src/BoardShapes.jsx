@@ -1,9 +1,10 @@
-import React, { useId, useRef, useState } from "react";
+import React, { useId, useLayoutEffect, useRef, useState } from "react";
 import { Bold, Check, Circle, Copy, Diamond, Italic, Pencil, RectangleHorizontal,
   Shapes, Square, Strikethrough, Trash2, Underline } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
 import { useFloatingToolbar } from "./CanvasTools";
 import { ALIGNMENTS, FONTS, SIZES, normalizeTitleStyle, titleFontFamily } from "./BoxTitleSettings";
+import { fitShapeTitle } from "./boardTextFit";
 import "./boardShapes.css";
 
 const textStyles = [
@@ -73,16 +74,28 @@ function ShapeOutline({ node }) {
 export function ShapeFace({ node, edit, finish, rename, changeStyle }) {
   const style = node.titleStyle;
   const decoration = [style.underline && "underline", style.strike && "line-through"].filter(Boolean).join(" ");
-  const inset = node.shape === "diamond" ? "24%" : node.shape === "ellipse" ? "15%" : "6%";
+  const frame = useRef(null);
+  useLayoutEffect(() => {
+    const el = frame.current;
+    const fit = () => fitShapeTitle(el, node.titleStyle.size);
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [node.title, node.titleStyle, edit]);
+
+  // Inscribed rectangles keep the corners of the text clear of the outline.
+  const margin = node.shape === "diamond" ? 25 : node.shape === "ellipse" ? 15 : 5;
+  const stroke = node.stroke === "transparent" ? 0 : node.weight / 2;
+  const inset = `min(40%, calc(${margin}% + ${stroke}px))`;
   return <>
     <ShapeOutline node={node}/>
-    <div style={{ position: "absolute", inset, display: "grid", alignItems: "center",
-      gridTemplateColumns: "100%", overflow: "hidden", color: node.ink,
+    <div ref={frame} className="shape-label" style={{ position: "absolute", inset, display: "grid",
+      placeItems: "center", gridTemplate: "100% / 100%", overflow: "clip", color: node.ink,
       fontFamily: titleFontFamily(style.font), fontSize: style.size, lineHeight: 1.2,
       // Older shapes used a fixed semibold label.
       fontWeight: style.bold === undefined ? 600 : style.bold ? 700 : 400,
       fontStyle: style.italic ? "italic" : "normal", textDecorationLine: decoration || "none",
-      textAlign: style.align, justifyItems: "stretch",
+      textAlign: style.align,
       whiteSpace: "pre-wrap", overflowWrap: "anywhere", pointerEvents: edit ? "auto" : "none" }}>
       {edit ? <textarea autoFocus rows={1} className="shape-title" aria-label={t("Título da forma")}
         placeholder={t("Título")} value={node.title} onFocus={e => e.target.select()}
@@ -107,7 +120,7 @@ export function ShapeFace({ node, edit, finish, rename, changeStyle }) {
             e.stopPropagation();
             finish();
           }
-        }}/> : node.title}
+        }}/> : <span style={{ minWidth: 0, width: "100%", textDecorationLine: "inherit" }}>{node.title}</span>}
     </div>
   </>;
 }
