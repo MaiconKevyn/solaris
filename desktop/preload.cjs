@@ -36,6 +36,7 @@ for (const action of [
   "copyPath",
   "reveal",
   "image",
+  "requestNoteSite",
   "external",
   "closeReady",
 ]) {

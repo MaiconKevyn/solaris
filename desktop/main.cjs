@@ -1,3 +1,4 @@
+const { allowNoteSite, consumeNoteRequest, requestNoteSite } = require("./noteSite.mjs");
 const { getLanguage, languages, setLanguage, t } = require("./i18n.mjs");
 const {
   app,
@@ -415,6 +416,7 @@ function registerIPC() {
       (await fs.readFile(file)).toString("base64")
     );
   });
+  handle("requestNoteSite", requestNoteSite);
   handle("external", async (url) => {
     if (["https:", "http:"].includes(new URL(url).protocol))
       await shell.openExternal(url);
@@ -656,14 +658,28 @@ else
       );
       session.defaultSession.webRequest.onBeforeRequest(
         { urls: ["http://*/*", "https://*/*"] },
-        (details, callback) => callback({ cancel: details.webContentsId !== win?.webContents.id || !allowVideoRequest(details) }),
+        (details, callback) => callback({ cancel: details.webContentsId !== win?.webContents.id || !(allowVideoRequest(details) || consumeNoteRequest(details)) }),
       );
       session.defaultSession.webRequest.onBeforeSendHeaders(
-        { urls: ["https://www.youtube-nocookie.com/embed/*"] },
+        { urls: ["https://*/*"] },
         (details, callback) => {
           const headers = details.requestHeaders;
           if (isBoardPlayerRequest(details)) headers.Referer = "https://com.maiconkevyn.solaris/";
+          else if (allowNoteSite(details)) {
+            for (const key of Object.keys(headers))
+              if (/^(cookie|authorization|referer)$/i.test(key)) delete headers[key];
+          }
           callback({ requestHeaders: headers });
+        },
+      );
+      session.defaultSession.webRequest.onHeadersReceived(
+        { urls: ["https://*/*"] },
+        (details, callback) => {
+          if (!allowNoteSite(details) || isBoardPlayerRequest(details)) return callback({});
+          const headers = details.responseHeaders || {};
+          for (const key of Object.keys(headers))
+            if (/^set-cookie$/i.test(key)) delete headers[key];
+          callback({ responseHeaders: headers });
         },
       );
       vault = await startVault();

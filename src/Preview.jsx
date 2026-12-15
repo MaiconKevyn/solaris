@@ -1,3 +1,4 @@
+import { youtubeVideo } from "../desktop/youtube.mjs";
 import { useLanguage } from "./useLanguage";
 import { t } from "../desktop/i18n.mjs";
 import React, { memo, useEffect, useRef, useState } from "react";
@@ -235,7 +236,7 @@ export const Diagram = memo(function Diagram({ source, dark }) {
   );
 });
 
-export const LocalImage = memo(function LocalImage({ vault, name, alt }) {
+export const LocalImage = memo(function LocalImage({ vault, name, alt, width }) {
   useLanguage();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -246,6 +247,7 @@ export const LocalImage = memo(function LocalImage({ vault, name, alt }) {
   }
   return (
     <img
+      style={width ? {width} : undefined}
       data-local-image={name}
       src={vaultImageUrl(vault, name)}
       alt={alt || name}
@@ -475,6 +477,76 @@ const CALLOUT_LABELS = {
   CAUTION: "Cuidado",
 };
 
+const LinkContext = React.createContext(null);
+
+// Stable component identities keep the player alive while the note changes.
+function Paragraph({ children, node }) {
+  if (textFromChildren(children) === SPACER_TOKEN)
+    return <div className="md-spacer" aria-hidden="true" />;
+  return <p {...node.properties}>{children}</p>;
+}
+
+function NoteLink({ href, children, title, node }) {
+  const { vault, file, entries, notify, navigate, onMissing, compact } = React.useContext(LinkContext);
+  const [loaded, setLoaded] = useState("");
+  const external = /^https?:\/\//i.test(href);
+  const video = external && youtubeVideo(href);
+  const standalone = !title && node.properties["data-standalone"] && textFromChildren(children) === href;
+  const target = external && URL.canParse(href) ? new URL(href) : null;
+  const site = (title === "embed" || standalone) && target?.protocol === "https:" &&
+    !target.port && !target.username && !target.password && !video;
+  const anchor = <a href={href} title={title === "embed" ? href : title} onClick={event => {
+    event.preventDefault();
+    if (external) {
+      window.solaris.external(vault, href).catch(e => notify(e.message));
+      return;
+    }
+    const dest = resolveHref(href, file, entries);
+    if (dest.name) navigate(dest.name);
+    else if (onMissing && (dest.choices || dest.missing)) onMissing(dest);
+    else notify(t("Destino ausente ou ambíguo no cofre."));
+  }}>{children}</a>;
+  if (!navigate || compact || !(site || video && (title === "embed" || standalone))) return anchor;
+  const active = loaded === href;
+  return <span className="note-media">
+    <span className="note-media-head">
+      <ExternalLink size={14}/>{anchor}
+      {site && <button type="button" onClick={async () => {
+        if (active) return setLoaded("");
+        try {
+          await window.solaris.requestNoteSite(vault, href);
+          setLoaded(href);
+        } catch (error) { notify(error.message); }
+      }}>
+        {active ? t("Ocultar site") : t("Carregar site")}
+      </button>}
+    </span>
+    {video ? <iframe title="YouTube" src={video.embed} loading="lazy"
+      sandbox="allow-scripts allow-same-origin allow-presentation"
+      allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen/> :
+      <>
+        <small>{target.hostname} · {t("Se a prévia não abrir, use o link acima.")}</small>
+        {active && <iframe className="note-site" title={href} src={href}
+          sandbox="allow-same-origin" referrerPolicy="no-referrer"/>}
+      </>}
+  </span>;
+}
+
+function highlights() {
+  function walk(node) {
+    if (!node.children || node.type === "link") return;
+    node.children = node.children.flatMap(child => {
+      if (child.type !== "text") { walk(child); return [child]; }
+      const parts = child.value.split(/==([^=\n]+)==/g);
+      if (parts.length === 1) return [child];
+      return parts.map((value, i) => i % 2 ?
+        { type:"highlight", data:{ hName:"mark" }, children:[{type:"text",value}] } :
+        { type:"text",value });
+    });
+  }
+  return walk;
+}
+
 const Preview = memo(function Preview({
   text,
   dark,
@@ -495,6 +567,8 @@ const Preview = memo(function Preview({
   function annotate() {
     return root => {
       function visit(node, taskLine) {
+        if (node.tagName === "p" && node.children.length === 1 && node.children[0].tagName === "a")
+          node.children[0].properties["data-standalone"] = true;
         if (node.tagName === "li") taskLine = sourceLines[node.position?.start.line];
         if (node.tagName === "input" && node.properties.type === "checkbox" && taskLine)
           node.properties["data-task-line"] = taskLine;
@@ -530,8 +604,9 @@ const Preview = memo(function Preview({
       }
       style={articleStyle}
     >
+      <LinkContext.Provider value={{ vault, file, entries, notify, navigate, onMissing, compact }}>
       <Markdown
-        remarkPlugins={[remarkGfm, wikiLinks, softLineBreaks]}
+        remarkPlugins={[remarkGfm, wikiLinks, highlights, softLineBreaks]}
         rehypePlugins={[annotate]}
         components={{
           input({node, checked, ...props}) {
@@ -541,13 +616,7 @@ const Preview = memo(function Preview({
               aria-label={t("Tarefa na linha {0}",line)}
               onChange={enabled ? () => onTask(line, text) : undefined} />;
           },
-          p({ children,node }) {
-            const raw = textFromChildren(children);
-            if (raw === SPACER_TOKEN) {
-              return <div className="md-spacer" aria-hidden="true" />;
-            }
-            return <p {...node.properties}>{children}</p>;
-          },
+          p: Paragraph,
           h1({ children,node }) {
             return <h1 {...node.properties} id={"h-" + slugify(textFromChildren(children))}>{children}</h1>;
           },
@@ -588,7 +657,7 @@ const Preview = memo(function Preview({
             const raw = textFromChildren(children);
             return <InlineCopyCode text={raw} />;
           },
-          img({ src, alt }) {
+          img({ src, alt, title }) {
             const resolved = resolveLink(src, file, entries);
             if (src?.startsWith("./__embed__/")) {
               if (!resolved) {
@@ -621,34 +690,15 @@ const Preview = memo(function Preview({
                 );
               }
             }
-            return <LocalImage vault={vault} name={resolved} alt={alt} />;
+            const width = /^width=([1-9]\d?%|100%)$/.exec(title)?.[1];
+            return <LocalImage vault={vault} name={resolved} alt={alt} width={width} />;
           },
-          a({ href, children }) {
-            return (
-              <a
-                href={href}
-                onClick={(event) => {
-                  event.preventDefault();
-                  if (/^https?:\/\//i.test(href)) {
-                    window.solaris
-                      .external(vault, href)
-                      .catch((e) => notify(e.message));
-                    return;
-                  }
-                  const dest = resolveHref(href, file, entries);
-                  if (dest.name) navigate(dest.name);
-                  else if (onMissing && (dest.choices || dest.missing)) onMissing(dest);
-                  else notify(t("Destino ausente ou ambíguo no cofre."));
-                }}
-              >
-                {children}
-              </a>
-            );
-          },
+          a: NoteLink,
         }}
       >
         {preparedText}
       </Markdown>
+      </LinkContext.Provider>
     </article>
   );
 });

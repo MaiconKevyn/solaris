@@ -3252,21 +3252,53 @@ dialog:has(.studio-tabs) .fields {
 .tab-close { flex: none; }
 .workspace-row { container: workspace / inline-size; position: relative; }
 .editor-pane { container: editor / inline-size; }
-.insert-toggle, .close-index { display: none; }
-.insert-options { display: contents; }
-@container editor (width < 730px) {
-  .md-quickbar { padding: 6px 10px; position: relative; }
-  .insert-toggle { display: block; }
-  .insert-toggle[aria-expanded="false"] + .insert-options { display: contents; }
-  .insert-toggle[aria-expanded="false"] + .insert-options button:not(.quick-diagram) { display: none; }
-  .insert-options {
-    position: absolute; top: 100%; left: 4px; z-index: 8;
-    background: var(--side); box-shadow: 0 5px 18px #0002;
-    display: grid; grid-template-columns: repeat(auto-fit,minmax(min(105px,100%),1fr));
-    padding: 6px; gap: 4px; width: min(272px,100% - 8px);
-    max-height: 40vh; overflow: auto; border-radius: 8px;
-  }
+.close-index { display: none; }
+.md-quickbar {
+  flex-wrap: nowrap; padding: 5px 8px; flex-shrink: 0;
 }
+.note-tools, .note-more {
+  display: flex; align-items: center; gap: 2px;
+}
+.note-tools { flex: 1; overflow-x: auto; scrollbar-width: thin; }
+.note-tools i { flex: none; background: var(--line); width: 1px; height: 16px; margin: 0 3px; }
+.note-tools button, .note-tools select, .note-more > button {
+  border: 0; background: transparent; color: var(--fg); flex: none;
+  height: 29px; padding: 0 6px; border-radius: 5px; font: 12px var(--ui);
+}
+.note-tools button { display: grid; place-items: center; }
+.note-tools button:hover, .note-more > button:hover, .note-tools select:hover { background: var(--hover); }
+.note-more { border-left: 1px solid var(--line); padding-left: 4px; }
+.insert-toggle[aria-expanded="false"] + .insert-options { display: contents; }
+.insert-toggle[aria-expanded="false"] + .insert-options button:not(.quick-diagram) { display: none; }
+.insert-options {
+  position: absolute; top: 40px; right: 4px; z-index: 8;
+  background: var(--side); box-shadow: 0 5px 18px #0002;
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(min(105px,100%),1fr));
+  padding: 6px; gap: 4px; width: min(272px,100% - 8px);
+  max-height: 40vh; overflow: auto; border-radius: 8px;
+}
+.note-link {
+  background: var(--card); border: 1px solid var(--line); color: var(--fg);
+  width: min(390px, 90vw); border-radius: 14px; padding: 20px;
+  box-shadow: 0 16px 54px #0003;
+}
+.note-link::backdrop { background: #13171155; }
+.note-link form, .note-link label { display: grid; gap: 14px; }
+.note-link label { gap: 5px; font-weight: 500; }
+.note-link input { width: 100%; padding: 9px; border-radius: 6px; }
+.note-link button[aria-pressed=true] { background: var(--hover); font-weight: 600; }
+.note-link footer { display: flex; justify-content: end; gap: 8px; }
+.note-media {
+  display: block; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--card); margin: 12px 0; overflow: hidden; text-align: left;
+}
+.note-media-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font: 13px var(--ui); }
+.note-media-head a { flex: 1; overflow-wrap: anywhere; }
+.note-media-head button { background: var(--hover); font-size: 12px; }
+.note-media small { display: block; padding: 0 12px 10px; font: 12px/1.5 var(--ui); color: var(--muted); overflow-wrap: anywhere; }
+.note-media iframe { display: block; width: 100%; aspect-ratio: 16/9; border: none; background: white; }
+.note-media .note-site { height: 50vh; resize: vertical; min-height: 160px; }
+.prose mark { background: #ffe697; color: #362c16; border-radius: 3px; }
 @container workspace (width < 790px) {
   .is-split > .inspector {
     width: min(50%, 265px);

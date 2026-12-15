@@ -1,3 +1,4 @@
+import { relativeUrl } from "../desktop/links.mjs";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
@@ -31,16 +32,6 @@ function waitForEmbeds(host) {
     });
     check();
   });
-}
-
-function relativeUrl(target, exportName) {
-  const base = exportName.split("/").slice(0, -1),
-    parts = target.split("/");
-  while (base.length && base[0] === parts[0]) {
-    base.shift();
-    parts.shift();
-  }
-  return "../".repeat(base.length) + parts.map(encodeURIComponent).join("/");
 }
 
 // The live reading pane can be absent or one deferred update behind the draft.

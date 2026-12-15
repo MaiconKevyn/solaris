@@ -1,3 +1,4 @@
+import NoteEditor from "./NoteEditor";
 import { setLanguage, t } from "../desktop/i18n.mjs";
 import { useLanguage } from "./useLanguage";
 import React, {
@@ -244,9 +245,9 @@ function QuickInsert({ children }) {
     };
   }, [expanded]);
   return (
-    <div ref={bar} className="md-quickbar" aria-label={t("Inserção rápida")}>
+    <div ref={bar} className="note-more" aria-label={t("Inserção rápida")}>
       <button className="insert-toggle" type="button" aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}>{t("Inserir…")}</button>
+        onClick={() => setExpanded(!expanded)} title={t("Inserir…")} aria-label={t("Inserir…")}>•••</button>
       <div className="insert-options" onClick={() => setExpanded(false)}>{children}</div>
     </div>
   );
@@ -2591,7 +2592,14 @@ function App() {
                     style={{ "--note-zoom": mdZoom }}
                   >
                     {(mode === "edit" || mode === "split") && (
-                      <div className="editor-pane">
+                      <NoteEditor key={file.viewId} vault={vault.id} file={file.name} draggedEntry={draggedEntry}
+                        editorRef={editorRef} busy={busy} notify={notify}
+                        onImages={names => {
+                          if (scope.current?.id !== vault.id) return;
+                          setEntries(prev => [...prev, ...names.filter(name => !prev.some(e => e.name === name))
+                            .map(name => ({name, kind:"attachment"}))]);
+                        }}
+                        extras={
                         <QuickInsert key={file.name}>
                           <button
                             type="button"
@@ -2606,26 +2614,6 @@ function App() {
                             title={t("Inserir box destacada pronta para copiar (ou digite /copy)")}
                           >
                             {t("+ Copiável")}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => insertMarkdownSnippet(t("\n## Seção\n"))}
-                          >
-                            H2
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => insertMarkdownSnippet("**negrito**")}
-                          >
-                            {t("Negrito")}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              insertMarkdownSnippet("\n- [ ] Tarefa\n")
-                            }
-                          >
-                            Checklist
                           </button>
                           <button
                             type="button"
@@ -2656,7 +2644,7 @@ function App() {
                           >
                             + Excalidraw
                           </button>
-                        </QuickInsert>
+                        </QuickInsert>}>
                         {slashMenu && filteredSlashCommands.length > 0 && (
                           <div
                             className="slash-menu"
@@ -2740,7 +2728,7 @@ function App() {
                             );
                           }}
                         />
-                      </div>
+                      </NoteEditor>
                     )}
                     {(mode === "read" || mode === "split") && (
                       <div

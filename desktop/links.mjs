@@ -91,3 +91,13 @@ export function resolveHref(href, source, entries) {
     return {};
   }
 }
+
+export function relativeUrl(target, source) {
+  const base = source.split("/").slice(0, -1),
+    parts = target.split("/");
+  while (base.length && base[0] === parts[0]) {
+    base.shift();
+    parts.shift();
+  }
+  return "../".repeat(base.length) + parts.map(encodeURIComponent).join("/");
+}
