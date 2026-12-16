@@ -220,3 +220,11 @@
  .nb-cell .nb-fold+div:not([hidden]) {animation:nb-appear .16s ease-out}
  .notebook[data-reader=true] .nb-sheet {animation:nb-appear .18s ease-out}
 }
+
+.nb-sheet ::highlight(solaris-notebook) {
+  background-color: #ffe477d9;
+  color: #302500;
+}
+.clip-tools.nb-clip { position:fixed; z-index:40; }
+.nb-clip .primary { background:#ffe477; color:#302500; }
+.nb-clip .primary:hover:not(:disabled) { background:#ffda45; }

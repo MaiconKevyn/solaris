@@ -75,3 +75,23 @@ test("Gestos distinguem elipse, retângulo, sublinhado e traço livre", () => {
   assert.equal(gesture(rectangle.slice(0, 3)), null);
   assert.equal(gesture([]), null);
 });
+
+const { locateHighlight, withHighlights } = require("../src/notebookPassages.mjs");
+
+test("Grifo acompanha o trecho único e distingue ocorrências repetidas ou removidas", () => {
+  const mark = { start: 6, quote: "luz" };
+  assert.equal(locateHighlight("luz e luz", mark), 6);
+  assert.equal(locateHighlight("☀️ com luz", mark), 7);
+  assert.equal(locateHighlight("luz ou luz", mark), -1);
+  assert.equal(locateHighlight("sombra", mark), -1);
+  for (const invalid of [null, {}, { start: -1, quote: "luz" }, { start: 0, quote: [] }])
+    assert.equal(locateHighlight("luz", invalid), -1);
+});
+
+test("Remover o último grifo preserva as outras chaves dos metadados da célula", () => {
+  const metadata = { tags: ["aula"], solaris: { custom: 3 } };
+  const marked = withHighlights(metadata, [{ start: 0, quote: "Sol" }]);
+  assert.equal(marked.solaris_highlights.length, 1);
+  assert.ok(!Object.hasOwn(metadata, "solaris_highlights"));
+  assert.deepEqual(withHighlights(marked, []), metadata);
+});

@@ -33,6 +33,8 @@ import { getViewState, patchViewState } from "./viewState";
 import NotebookDesign, { designStyle } from "./NotebookDesign";
 import NotebookRoutes from "./NotebookRoutes";
 import NotebookStage from "./NotebookStage";
+import NotebookHighlights from "./NotebookHighlights";
+import { withHighlights } from "./notebookPassages.mjs";
 import { Marks, useNotebookLaser } from "./NotebookLaser";
 import { describeCells, highlights, resolveSteps } from "./notebookStudio.mjs";
 import PythonEditor from "./PythonEditor";
@@ -62,7 +64,8 @@ function focusCell(id) {
 }
 
 function cleared(cell) {
-  return cell.cell_type === "code" ? { ...cell, execution_count: null, outputs: [] } : cell;
+  if (cell.cell_type !== "code") return cell;
+  return { ...cell, execution_count: null, outputs: [], metadata: withHighlights(cell.metadata, []) };
 }
 
 export default function Notebook(props) {
@@ -302,7 +305,7 @@ export default function Notebook(props) {
           continue;
         }
         const { failed, ...result } = await api.runPython(vault, file, kernel.id, source);
-        patch(cell.id, result);
+        patch(cell.id, { ...result, metadata: withHighlights(cell.metadata, []) });
         setDirty((previous) => {
           const next = new Set(previous);
           next.delete(cell.id);
@@ -667,7 +670,7 @@ export default function Notebook(props) {
                       </div>
                     </>
                   ) : preview ? (
-                    <div onDoubleClick={toggle}>
+                    <div data-nb-text="markdown" onDoubleClick={toggle}>
                       <Preview text={source} {...previewProps} />
                     </div>
                   ) : (
@@ -692,7 +695,7 @@ export default function Notebook(props) {
                               ...newCell(code ? "markdown" : "code"),
                               id,
                               source,
-                              metadata: cell.metadata,
+                              metadata: withHighlights(cell.metadata, []),
                             };
                             save(cells.map((c) => (c === cell ? converted : c)));
                             edit(code ? id : null);
@@ -739,6 +742,7 @@ export default function Notebook(props) {
                       {cell.outputs.map((output, j) => (
                         <NotebookOutput
                           key={j}
+                          index={j}
                           {...{ output, boards, pin, notify }}
                           vault={reader ? null : vault}
                           inkId={id + "-" + j}
@@ -774,6 +778,14 @@ export default function Notebook(props) {
           )}
         </div>
       </div>
+      <NotebookHighlights
+        root={scroll}
+        cells={cells}
+        editing={editing}
+        paused={locked || laser.active || !!stage || !!dialog}
+        patch={patch}
+        notify={notify}
+      />
     </div>
   );
 }

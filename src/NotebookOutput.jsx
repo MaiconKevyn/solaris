@@ -17,6 +17,7 @@ function safeTable(html) {
 
 export const NotebookOutput = memo(function NotebookOutput({
   output,
+  index,
   vault,
   boards,
   pin,
@@ -81,15 +82,18 @@ export const NotebookOutput = memo(function NotebookOutput({
       </div>
     );
   }
-  return <TextOutput output={output} />;
+  return <TextOutput output={output} index={index} />;
 });
 
 // Formatting a table with hundreds of rows should not run again on every
 // keystroke, pointer gesture or slide change in the surrounding notebook.
-const TextOutput = memo(function TextOutput({ output }) {
+const TextOutput = memo(function TextOutput({ output, index }) {
   const data = output.data || {};
   const table = safeTable(sourceText(data["text/html"]));
-  if (table) return <div className="nb-table" dangerouslySetInnerHTML={{ __html: table }} />;
+  if (table)
+    return (
+      <div data-nb-text={index} className="nb-table" dangerouslySetInnerHTML={{ __html: table }} />
+    );
   const error = output.output_type === "error";
   let text = error
     ? (Array.isArray(output.traceback) ? output.traceback.map(sourceText).join("\n") : "") ||
@@ -97,7 +101,10 @@ const TextOutput = memo(function TextOutput({ output }) {
     : sourceText(output.text) || sourceText(data["text/plain"]);
   text = text.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "");
   return (
-    <pre className={error || output.name === "stderr" ? "nb-error" : ""}>
+    <pre
+      data-nb-text={text ? index : undefined}
+      className={error || output.name === "stderr" ? "nb-error" : ""}
+    >
       {text || t("Saída preservada. Abra no Jupyter para visualizar.")}
     </pre>
   );

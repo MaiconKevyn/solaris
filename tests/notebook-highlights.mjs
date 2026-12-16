@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { newCell, newNotebook } from "../desktop/notebook.mjs";
+import { eventually, withApp } from "./app-fixture.mjs";
+
+const name = "Estudo.ipynb";
+const book = newNotebook();
+const intro = {
+  ...newCell("markdown"),
+  source: [
+    "# Energia solar\n",
+    "\n",
+    "A geração **solar** depende da luz.\n\nA geração solar varia.",
+  ],
+  metadata: { tags: ["estudo"], custom: { keep: true } },
+};
+const code = book.cells[0];
+code.source = "print('Sol')";
+code.outputs = [
+  { output_type: "stream", name: "stdout", text: ["Sol\n"] },
+  {
+    output_type: "display_data",
+    metadata: {},
+    data: { "text/html": "<table><tr><td>Energia</td></tr></table>" },
+  },
+];
+book.cells.unshift(intro);
+async function check(page, expected) {
+  await eventually(async () =>
+    assert.deepEqual(
+      await page.evaluate(() =>
+        Array.from(CSS.highlights.get("solaris-notebook") || [], (r) => r.toString()),
+      ),
+      expected,
+    ),
+  );
+}
+async function drag(p, locator) {
+  const box = await locator.evaluate((el) => {
+    const r = new Range();
+    r.selectNodeContents(el);
+    const { left, right, top, height } = r.getBoundingClientRect();
+    return { left, right, y: top + height / 2 };
+  });
+  await p.mouse.move(box.left + 0.5, box.y);
+  await p.mouse.down();
+  await p.mouse.move(box.right - 0.5, box.y, { steps: 12 });
+  await p.mouse.up();
+}
+
+let saved;
+await withApp(async (c) => {
+  await c.write(name, JSON.stringify(book));
+  const p = await c.launch();
+  await c.open(name);
+  await c.btn("Ler").click();
+  const mark = c.btn("Grifar trecho");
+  await drag(p, p.locator(".nb-markdown p").first());
+  await mark.waitFor();
+  await p.keyboard.press("Escape");
+  await mark.waitFor({ state: "detached" });
+  await drag(p, p.locator(".nb-markdown p").first());
+  await mark.waitFor();
+  await c.shot("grifar");
+  await mark.click();
+  await check(p, ["A geração solar depende da luz."]);
+  await c.btn("Aumentar zoom").click();
+  await c.btn("Largura total").click();
+  await drag(p, p.locator(".nb-output pre"));
+  await mark.click();
+  await drag(p, p.locator(".nb-table td"));
+  await mark.click();
+  const quotes = ["A geração solar depende da luz.", "Sol", "Energia"];
+  await check(p, quotes);
+  await c.shot("grifos");
+  await c.btn("Explorar").click();
+  await check(p, quotes);
+  await c.btn("Editar Markdown").click();
+  await check(p, ["Sol", "Energia"]);
+  await c.btn("Visualizar Markdown").click();
+  await check(p, quotes);
+  await c.close();
+  saved = await c.read(name);
+  const actual = JSON.parse(saved);
+  assert.deepEqual(
+    actual.cells[0].metadata.solaris_highlights.map((m) => m.quote),
+    [quotes[0]],
+  );
+  assert.deepEqual(
+    actual.cells[1].metadata.solaris_highlights.map((m) => m.output),
+    [0, 1],
+  );
+  for (const cell of actual.cells) delete cell.metadata.solaris_highlights;
+  assert.deepEqual(actual, book);
+});
+
+// Only the file is carried over. The new profile has no prior view state.
+await withApp(async (c) => {
+  const copy = "Cópia.ipynb";
+  await c.write(copy, saved);
+  const p = await c.launch();
+  await c.open(copy);
+  await check(p, ["A geração solar depende da luz.", "Sol", "Energia"]);
+  await c.btn("Ler").click();
+  await p.locator(".nb-markdown strong").click();
+  await c.btn("Remover grifo").click();
+  await check(p, ["Sol", "Energia"]);
+  await c.btn("Explorar").click();
+  await drag(p, p.locator(".nb-markdown p").last());
+  await c.btn("Grifar trecho").click();
+  await check(p, ["A geração solar varia.", "Sol", "Energia"]);
+  await p
+    .locator(".nb-markdown p")
+    .last()
+    .click({ position: { x: 12, y: 10 } });
+  await c.btn("Remover grifo").click();
+  await c.btn("Limpar saídas").click();
+  await check(p, []);
+  await c.close();
+  const actual = JSON.parse(await c.read(copy));
+  assert.deepEqual(actual.cells[0], intro);
+  assert.deepEqual(actual.cells[1].metadata, code.metadata);
+  console.log(
+    "OK · seleção, zoom, Markdown, texto, tabela, cópia em outro perfil, remoção e limpeza",
+  );
+});
