@@ -190,7 +190,10 @@ test("Índice local é privado, revalidado por arquivo e reconstruível após co
   const snapshot = v.index.snapshot.file;
   assert.equal((await fs.stat(snapshot)).mode & 0o077, 0);
   assert.ok(!snapshot.startsWith(root + "/"));
-  assert.notEqual(open(profile).index.snapshot.file, snapshot);
+  assert.equal(open(profile).index.snapshot, undefined);
+  const second = path.join(profile, "other");
+  await fs.mkdir(second);
+  assert.notEqual(open(second).index.snapshot.file, snapshot);
   v.index.stop();
   await fs.writeFile(path.join(root, "0-0.md"), "trocas");
   await fs.unlink(path.join(root, "0-1.md"));

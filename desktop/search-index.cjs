@@ -1,3 +1,4 @@
+const path = require("node:path");
 const { watch } = require("node:fs");
 const { setImmediate: pause } = require("node:timers/promises");
 const { destination } = require("./links.mjs");
@@ -72,7 +73,11 @@ class SearchIndex {
     this.version = 0;
     this.entries = [];
     this.parser = new IndexParser(documentFields);
-    this.snapshot = profile && new IndexSnapshot(profile, vault.root);
+    // Never put an index in the vault it describes, even if the user opens
+    // a parent of the application profile as a notebook.
+    const relative = profile && path.relative(vault.root, profile);
+    if (relative === ".." || relative?.startsWith(".." + path.sep))
+      this.snapshot = new IndexSnapshot(profile, vault.root);
     this.persisted = Promise.resolve();
     this.reused = 0;
   }

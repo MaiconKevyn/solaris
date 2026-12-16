@@ -39,10 +39,11 @@ function usePageObserver(scrollRef, zoom) {
   const targets = useRef(new Map());
   const observer = useRef(null);
   const observe = useCallback((element, setNear) => {
-    targets.current.set(element, setNear);
+    const subscriptions = targets.current;
+    subscriptions.set(element, setNear);
     observer.current?.observe(element);
     return () => {
-      targets.current.delete(element);
+      subscriptions.delete(element);
       observer.current?.unobserve(element);
     };
   }, []);

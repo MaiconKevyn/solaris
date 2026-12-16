@@ -1144,7 +1144,7 @@ export default function Board({
     setBoard(next);
   }, []);
   const changeRef = useRef(change);
-  changeRef.current = change;
+  useLayoutEffect(() => { changeRef.current = change; }, [change]);
   const persist = useCallback((snapshot) => {
     changeRef.current(() => JSON.stringify(snapshot, null, 2));
   }, []);
@@ -1294,6 +1294,32 @@ export default function Board({
   }), [entries]);
 
   React.useImperativeHandle(insertRef, () => (spec) => addNode(spec.type, null, spec));
+  const isPages = board?.layout === "pages";
+  const isSpatial = board?.layout === "canvas" || isPages;
+
+  const canvasBounds = useMemo(() => {
+    if (!board) return null;
+    const contents = [...board.nodes, annotationExtent(board.annotations)];
+    if (isPages) {
+      const count = computePageCount(
+        contents,
+        Math.max(renderedPages, board.pageCount || 2),
+      );
+      return {
+        w: PAGE_WIDTH,
+        h: count * PAGE_STRIDE - PAGE_GAP,
+        pageCount: count,
+      };
+    }
+    const bounds = computeInfiniteCanvasBounds(contents, canvasExtent, { zoom });
+    return { ...bounds, pageCount: 0 };
+  }, [board?.nodes, board?.annotations, board?.pageCount, isPages, renderedPages, canvasExtent, zoom]);
+
+  useEffect(() => {
+    if (framingId && (!selectedIds.has(framingId) || selectedIds.size !== 1 ||
+        connectMode || pointerTool !== "select" || expandedExcalidrawId)) setFramingId(null);
+  }, [framingId, selectedIds, connectMode, pointerTool, expandedExcalidrawId]);
+
   if (!board) {
     return (
       <div className="empty">
@@ -1424,11 +1450,6 @@ export default function Board({
     }
     if (["freeText", "shape", "markdown", "code", "mermaid", "youtube"].includes(type)) setEditingId(id);
   };
-
-  useEffect(() => {
-    if (framingId && (!selectedIds.has(framingId) || selectedIds.size !== 1 ||
-        connectMode || pointerTool !== "select" || expandedExcalidrawId)) setFramingId(null);
-  }, [framingId, selectedIds, connectMode, pointerTool, expandedExcalidrawId]);
 
   const updateText = (node, patch, recordUndo = false) => {
     const limit = board.layout === "pages" ? PAGE_WIDTH - PAGE_PAD - node.x : 1200;
@@ -1754,26 +1775,6 @@ export default function Board({
     }
     if (rootRef.current.clientWidth < 780) showNav(false);
   }
-  const isPages = board.layout === "pages";
-  const isSpatial = board.layout === "canvas" || isPages;
-
-  const canvasBounds = useMemo(() => {
-    const contents = [...board.nodes, annotationExtent(board.annotations)];
-    if (isPages) {
-      const count = computePageCount(
-        contents,
-        Math.max(renderedPages, board.pageCount || 2),
-      );
-      return {
-        w: PAGE_WIDTH,
-        h: count * PAGE_STRIDE - PAGE_GAP,
-        pageCount: count,
-      };
-    }
-    const bounds = computeInfiniteCanvasBounds(contents, canvasExtent, { zoom });
-    return { ...bounds, pageCount: 0 };
-  }, [board.nodes, board.annotations, board.pageCount, isPages, renderedPages, canvasExtent, zoom]);
-
   const switchLayout = (nextLayout) => {
     canvasOptions?.closest("[popover]")?.hidePopover();
     if (isShapeTool(pointerTool) || pointerTool === "freeText") chooseTool("select");

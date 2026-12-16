@@ -288,8 +288,7 @@ function App() {
     [mdZoom, setMdZoom] = useState(1),
     [formatMenuOpen, setFormatMenuOpen] = useState(false);
   const kinds = useMemo(() => new Map(entries.map(e => [e.name, e.kind])), [entries]);
-  const [history, setHistory] = useState([]),
-    [historyIndex, setHistoryIndex] = useState(-1);
+  const [{ paths: history, index: historyIndex }, setHistory] = useState({ paths: [], index: -1 });
   const [resume, setResume] = useState(true);
   const [readyVault, setReadyVault] = useState(null);
   const [bookmarks, setBookmarks] = useState([]);
@@ -385,6 +384,7 @@ function App() {
   const executing = useRef(false);
   const navigation = useRef(null);
   const closeRequested = useRef(false);
+  const afterNavigation = useRef(null);
   const firstFocus = useRef(null);
   const lock = useRef(false),
     scope = useRef(null),
@@ -493,7 +493,11 @@ function App() {
     }
     if (lock.current) return;
     lock.current = true;
-    setBusy(true);
+    // Reading a note has no editable surface to lock. For a fast cache
+    // validation skip the intermediate disabled render of the whole window.
+    const reading = navigation.current && mode === "read" && file?.kind === "note" && !draft.dirty();
+    const pending = reading ? setTimeout(() => setBusy(true), 60) : undefined;
+    if (!reading) setBusy(true);
     try {
       if (sideSession.current) await sideSession.current.flush();
       await draft.flush();
@@ -503,12 +507,15 @@ function App() {
       notify(error.message);
       setFormError(error.message);
     } finally {
+      clearTimeout(pending);
       lock.current = false;
       setBusy(false);
+      const next = afterNavigation.current;
+      afterNavigation.current = null;
       if (closeRequested.current) {
         closeRequested.current = false;
         setTimeout(() => commands.current("close"), 0);
-      }
+      } else if (next) setTimeout(next, 0);
     }
   }
 
@@ -531,11 +538,11 @@ function App() {
     }
   }
 
-  function load(next, editMode = false, recordHistory = true) {
+  function load(next, editMode = false, recordHistory = true, rememberPrevious = true) {
     savePosition();
     const prevDoc = draft.current();
     if (prevDoc?.name !== next?.name) setAlert(prev => prev?.success ? null : prev);
-    if (scope.current?.id === vault?.id && prevDoc?.name && prevDoc.name !== next?.name && prevDoc.content !== null) {
+    if (rememberPrevious && scope.current?.id === vault?.id && prevDoc?.name && prevDoc.name !== next?.name && prevDoc.content !== null && kinds.has(prevDoc.name)) {
       docReadCache.set(`${scope.current.id}::${prevDoc.name}`, { ...prevDoc });
     }
     setHit(null);
@@ -571,18 +578,17 @@ function App() {
         tabs.includes(next.name) ? tabs : [...tabs, next.name],
       );
       if (recordHistory) {
-        setHistory((prev) => {
-          const base = prev.slice(0, historyIndex + 1);
-          if (base[base.length - 1] === next.name) return base;
-          const nextHist = [...base, next.name].slice(-40);
-          setHistoryIndex(nextHist.length - 1);
-          return nextHist;
+        setHistory(prev => {
+          const base = prev.paths.slice(0, prev.index + 1);
+          if (base.at(-1) === next.name) return prev;
+          const paths = [...base, next.name].slice(-40);
+          return { paths, index: paths.length - 1 };
         });
       }
     }
   }
 
-  async function openFile(fileName, editMode = false, recordHistory = true, request = null) {
+  async function openFile(fileName, editMode = false, recordHistory = true, request = null, rememberPrevious = true) {
     const owner = scope.current;
     const key = owner.id + "::" + fileName;
     const cached = docReadCache.get(key);
@@ -597,7 +603,7 @@ function App() {
     if (stale()) return false;
     const next = read.unchanged ? cached : read;
     if (next.content !== null) docReadCache.set(key, next);
-    load(next, editMode, recordHistory);
+    load(next, editMode, recordHistory, rememberPrevious);
     revealParents(fileName);
     return true;
   }
@@ -630,8 +636,7 @@ function App() {
     setVault(next);
     setEntries([]);
     setOpenTabs([]);
-    setHistory([]);
-    setHistoryIndex(-1);
+    setHistory({ paths: [], index: -1 });
     setSelectedFolder(null);
     setBookmarks(loadBookmarks(next.storageKey));
     setSnippets([]);
@@ -671,6 +676,7 @@ function App() {
       setOpenTabs(tabs);
       setEntries([{ name: active, kind: early.kind }]);
       load(early, false, false);
+      setHistory({ paths: [active], index: 0 });
     }
     const files = await listing;
     if (scope.current !== next) return;
@@ -680,13 +686,14 @@ function App() {
     const existing = tabs.filter(name => paths.has(name));
     setOpenTabs(existing);
     if (!early || !paths.has(early.name)) {
-      const first = (existing.length && {name: existing.at(-1)}) ||
-        files.find(e => e.name === "Primeiros passos.md") ||
-        files.find(e => e.kind === "note") ||
-        files.find(e => e.kind !== "folder");
-      if (first) await openFile(first.name);
+      const recent = existing.filter(name => name !== active);
+      const first = recent.at(-1) || files.find(e => e.name === "Primeiros passos.md" && e.name !== active)?.name ||
+        files.find(e => e.kind === "note" && e.name !== active)?.name ||
+        files.find(e => e.kind !== "folder" && e.name !== active)?.name;
+      setHistory({ paths: [], index: -1 });
+      if (first) await openFile(first);
       else if (early) load(null, false, false);
-      if (active && !paths.has(active)) notify(t("O arquivo foi movido ou excluído no Finder."));
+      if (active) notify(t(paths.has(active) ? "Não foi possível abrir o arquivo." : "O arquivo foi movido ou excluído no Finder."));
     }
     if (scope.current !== next) return;
     collapse(new Set((restored.collapsed || []).filter(name => dirs.has(name))));
@@ -867,12 +874,16 @@ function App() {
     }
   }
 
-  function choose() {
+  const choose = useAction(() => {
+    if (navigation.current) {
+      afterNavigation.current = choose;
+      return;
+    }
     run(async () => {
       const next = await api.choose(vault.id);
       if (next) await openVault(next);
     });
-  }
+  });
 
   function defaultTargetFolder() {
     if (selectedFolder !== null) return selectedFolder;
@@ -975,6 +986,12 @@ function App() {
     await finishMove(plan.id);
   }
 
+  function forgetDocument(name) {
+    const key = vault.id + "::" + name;
+    docReadCache.delete(key);
+    docReadCache.clearPrefix(key + "/");
+  }
+
   async function finishMove(id, update=true, undo=false) {
     const {from:oldPath,to:targetPath,updated:modified} = await api.commitMove(vault.id,id,update,undo);
     setModal("");
@@ -990,7 +1007,7 @@ function App() {
     if (companion && (remap(companion.name)!==companion.name || modified.includes(companion.name)))
       closeCompanion();
     setOpenTabs((tabs) => tabs.map(remap));
-    setHistory((paths) => paths.map(remap));
+    setHistory(prev => ({ ...prev, paths: prev.paths.map(remap) }));
     setSelectedFolder((dir) => dir && remap(dir));
     setBookmarks((prev) => {
       const next = prev.map(remap);
@@ -1009,7 +1026,8 @@ function App() {
     if (vault) {
       renameViewState(vault.storageKey, oldPath, targetPath);
       invalidatePdfCache(vault.id, oldPath);
-      docReadCache.clearPrefix(`${vault.id}::`);
+      forgetDocument(oldPath);
+      for (const name of modified) forgetDocument(name);
     }
     const active = draft.current();
     if (active && remap(active.name) !== active.name) {
@@ -1085,13 +1103,13 @@ function App() {
       if (vault) {
         deleteViewState(vault.storageKey, targetName);
         invalidatePdfCache(vault.id, targetName);
-        docReadCache.clearPrefix(`${vault.id}::`);
+        forgetDocument(targetName);
       }
       if (file?.name === targetName || file?.name?.startsWith(prefix)) {
         if (remainingTabs.length) {
-          await openFile(remainingTabs[remainingTabs.length - 1], false, false);
+          await openFile(remainingTabs.at(-1), false, false, null, false);
         } else {
-          load(null, false, false);
+          load(null, false, false, false);
         }
       }
       setModal("");
@@ -1206,8 +1224,7 @@ function App() {
 
   function pinToBoard(boardPath, nodeSpec) {
     run(async () => {
-      const doc = await api.read(vault.id, boardPath);
-      const { parseBoard } = await import("./Board");
+      const [doc, { parseBoard }] = await Promise.all([api.read(vault.id, boardPath), import("./Board")]);
       const parsed = parseBoard(doc.content);
       if (!parsed) throw new Error(t("Não foi possível ler o quadro de destino."));
       if (nodeSpec.plot) {
@@ -1245,16 +1262,18 @@ function App() {
         notify(t("O arquivo mudou no disco. Suas alterações foram salvas em ") + pinned.name);
         return;
       }
-      docReadCache.delete(`${vault.id}::${boardPath}`);
       await openFile(boardPath);
       notify(t("\"{0}\" fixado no quadro {1}.", nodeSpec.title, boardPath), true);
     });
   }
 
   const closeTab = useAction(tabName => {
+    if (navigation.current) {
+      afterNavigation.current = () => closeTab(tabName);
+      return;
+    }
     run(async () => {
       const nextTabs = openTabs.filter((t) => t !== tabName);
-      setOpenTabs(nextTabs);
       if (file?.name === tabName) {
         if (nextTabs.length) {
           await openFile(nextTabs[nextTabs.length - 1], false, false);
@@ -1262,6 +1281,7 @@ function App() {
           load(null, false, false);
         }
       }
+      setOpenTabs(nextTabs);
     });
   });
 
@@ -1278,7 +1298,7 @@ function App() {
       while (navigation.current) {
         const request = navigation.current;
         if (!await openFile(request.targetName, false, request.historyTarget === null, request)) continue;
-        if (request.historyTarget !== null) setHistoryIndex(request.historyTarget);
+        if (request.historyTarget !== null) setHistory(prev => ({ ...prev, index: request.historyTarget }));
         navigation.current = null;
       }
     }).finally(() => { navigation.current = null; });
@@ -1323,7 +1343,8 @@ function App() {
           load(next, mode === "edit", false);
         }
       } else if (active) {
-        load(null, false, false);
+        forgetDocument(active.name);
+        load(null, false, false, false);
         notify(t("O arquivo foi movido ou excluído no Finder."));
       }
     });
@@ -1771,6 +1792,7 @@ function App() {
       if (!modal && vault) setPaletteOpen((v) => !v);
       return;
     }
+    if (!modal && navigation.current && cmd === "choose") return choose();
     if (modal || lock.current || !vault) return;
     if (cmd === "refresh" && !executing.current) refresh();
     if (cmd === "focusRefresh" && !executing.current) refresh(false);

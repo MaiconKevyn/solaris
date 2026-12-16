@@ -55,7 +55,7 @@ export default function PythonEditor({
     current = useRef(),
     editor = useRef(),
     activation = useRef(null);
-  current.current = { onChange, onRun };
+  useLayoutEffect(() => { current.current = { onChange, onRun }; }, [onChange, onRun]);
   useLayoutEffect(() => {
     if (!active) return;
     const saved = sessions?.get(id);

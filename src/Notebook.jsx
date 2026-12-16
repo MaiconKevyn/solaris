@@ -125,6 +125,8 @@ export default function Notebook(props) {
     () => new Map(position?.selection ? [[selected, { selection: position.selection }]] : []),
   );
   const actions = useRef(null);
+  let handlers = null;
+  useLayoutEffect(() => { actions.current = handlers; });
   const [outputScroll] = useState(() => new WeakMap());
   const [editing, edit] = useState(null);
   const [running, setRunning] = useState(null);
@@ -433,7 +435,7 @@ export default function Notebook(props) {
   const previewProps = { dark: isDark, file, vault, entries, navigate, notify, onMissing };
   // Stable dispatch ref lets unchanged cells skip renders, while actions
   // such as "move" and "duplicate" always operate on the latest book.
-  actions.current = {
+  handlers = {
     select,
     edit,
     advance,

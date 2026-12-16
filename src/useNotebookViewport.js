@@ -85,7 +85,7 @@ export default function useNotebookViewport({
   });
   const last = useRef(initial);
   const current = useRef();
-  current.current = { selected, file };
+  useLayoutEffect(() => { current.current = { selected, file }; }, [selected, file]);
 
   useLayoutEffect(() => {
     const pane = scroll.current;
