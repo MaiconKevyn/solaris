@@ -174,15 +174,6 @@ function registerIPC() {
   closeKernels = require("./jupyter.cjs").notebookService({
     app, dialog, getWindow: () => win, getVault: () => vault, handle,
   });
-  // The lens only samples the current application view, never the desktop.
-  handle("notebookDetail", async (rect) => {
-    const [w, h] = win.getContentSize();
-    const { x, y, width, height } = rect;
-    if (![x, y, width, height].every(Number.isInteger) || x < 0 || y < 0 ||
-        width < 1 || height < 1 || x + width > w || y + height > h) return null;
-    const image = await win.webContents.capturePage({ x, y, width, height });
-    return image.isEmpty() ? null : image.toDataURL();
-  });
   let presenting = null;
   handle("notebookFullscreen", (enabled) => {
     if (enabled && !win.isFullScreen() && !win.isSimpleFullScreen()) {

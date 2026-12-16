@@ -32,9 +32,27 @@ function marksOf(cell) {
   return Array.isArray(marks) ? marks : [];
 }
 
-export default function NotebookHighlights({ root, cells, editing, paused, patch, notify }) {
+export default function NotebookHighlights({
+  root,
+  cells,
+  editing,
+  paused,
+  disabled,
+  active,
+  toggle,
+  patch,
+  notify,
+}) {
   const [clip, setClip] = useState(null);
   const painted = useRef(new Map());
+  // Saving re-renders the cell between mouseup and click. Only a fresh click
+  // should open the removal menu on the newly painted passage.
+  const applied = useRef(false);
+  const save = useRef(null);
+  save.current = ({ cell, marks }) => {
+    patch(cell.id, { metadata: withHighlights(cell.metadata, marks) });
+    done();
+  };
   useLayoutEffect(() => {
     const layer = new Highlight();
     const blocks = new Map();
@@ -72,14 +90,15 @@ export default function NotebookHighlights({ root, cells, editing, paused, patch
     function startDrag(e) {
       if (e.button !== 0) return;
       dragging = true;
+      applied.current = false;
       dismiss();
     }
     function endDrag() {
       if (!dragging) return;
       dragging = false;
-      selectionChanged();
+      selectionChanged(active);
     }
-    function selectionChanged() {
+    function selectionChanged(apply = false) {
       if (dragging) return;
       const selection = window.getSelection();
       if (selection.isCollapsed || !selection.rangeCount) return dismiss();
@@ -103,7 +122,7 @@ export default function NotebookHighlights({ root, cells, editing, paused, patch
       const remove = matching.some((entry) => entry.start <= start && end <= entry.end);
       const from = Math.min(start, ...matching.map((m) => m.start));
       const to = Math.max(end, ...matching.map((m) => m.end));
-      const id = block.closest(".nb-cell").dataset.ink;
+      const id = block.closest(".nb-cell").dataset.cellId;
       const cell = cells.find((c) => c.id === id);
       const marks = marksOf(cell).filter((mark) => !matching.some((m) => m.mark === mark));
       if (!remove)
@@ -112,6 +131,11 @@ export default function NotebookHighlights({ root, cells, editing, paused, patch
           quote: block.textContent.slice(from, to),
           output: outputIndex(block),
         });
+      if (apply && !remove) {
+        applied.current = true;
+        save.current({ cell, marks });
+        return;
+      }
       setClip({
         cell,
         marks,
@@ -122,7 +146,8 @@ export default function NotebookHighlights({ root, cells, editing, paused, patch
       });
     }
     function click(e) {
-      if (!window.getSelection().isCollapsed || e.target.closest("a,button")) return;
+      if (applied.current || !window.getSelection().isCollapsed || e.target.closest("a,button"))
+        return;
       const entries = painted.current.get(e.target.closest("[data-nb-text]"));
       const hit = entries?.find(({ range }) =>
         Array.from(range.getClientRects()).some(
@@ -139,69 +164,87 @@ export default function NotebookHighlights({ root, cells, editing, paused, patch
         selection.addRange(hit.range.cloneRange());
       }
     }
+    const preview = () => selectionChanged();
     pane.addEventListener("mousedown", startDrag);
     document.addEventListener("mouseup", endDrag);
-    document.addEventListener("selectionchange", selectionChanged);
+    document.addEventListener("selectionchange", preview);
     pane.addEventListener("click", click);
     pane.addEventListener("scroll", dismiss, true);
     window.addEventListener("resize", dismiss);
     return () => {
       pane.removeEventListener("mousedown", startDrag);
       document.removeEventListener("mouseup", endDrag);
-      document.removeEventListener("selectionchange", selectionChanged);
+      document.removeEventListener("selectionchange", preview);
       pane.removeEventListener("click", click);
       pane.removeEventListener("scroll", dismiss, true);
       window.removeEventListener("resize", dismiss);
     };
-  }, [root, cells, editing, paused]);
+  }, [root, cells, editing, paused, active]);
 
   useEffect(() => {
-    if (!clip) return;
+    if (paused || (!clip && !active)) return;
     function escape(e) {
-      if (e.key === "Escape") done();
+      if (e.key !== "Escape") return;
+      if (clip) done();
+      else toggle(false);
     }
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
-  }, [clip]);
+  }, [clip, active, paused, toggle]);
 
-  if (!clip || paused) return null;
   function done() {
     window.getSelection().removeAllRanges();
     setClip(null);
   }
-  return createPortal(
-    <div
-      className="clip-tools nb-clip"
-      role="toolbar"
-      style={{ left: clip.x, top: clip.y }}
-      onMouseDown={(e) => e.preventDefault()}
-    >
+  return (
+    <>
       <button
-        className="primary"
+        type="button"
+        className="nb-highlight-tool"
+        title={t("Arraste sobre o texto para grifar · Esc para sair")}
+        aria-label={t("Grifar")}
+        aria-pressed={active}
+        disabled={disabled}
+        onMouseDown={(e) => e.preventDefault()}
         onClick={() => {
-          patch(clip.cell.id, { metadata: withHighlights(clip.cell.metadata, clip.marks) });
-          done();
+          if (clip && !clip.remove && !paused) save.current(clip);
+          else toggle(!active);
         }}
       >
-        {clip.remove ? <Eraser size={16} /> : <Highlighter size={16} />}
-        {clip.remove ? t("Remover grifo") : t("Grifar trecho")}
+        <Highlighter size={16} />
+        <span>{t("Grifar")}</span>
       </button>
-      <button
-        className="icon"
-        aria-label={t("Copiar trecho")}
-        title={t("Copiar trecho")}
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(clip.text);
-            done();
-          } catch (e) {
-            notify(e.message);
-          }
-        }}
-      >
-        <Copy size={15} />
-      </button>
-    </div>,
-    document.body,
+      {clip &&
+        !paused &&
+        createPortal(
+          <div
+            className="clip-tools nb-clip"
+            role="toolbar"
+            style={{ left: clip.x, top: clip.y }}
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            <button className="primary" onClick={() => save.current(clip)}>
+              {clip.remove ? <Eraser size={16} /> : <Highlighter size={16} />}
+              {clip.remove ? t("Remover grifo") : t("Grifar trecho")}
+            </button>
+            <button
+              className="icon"
+              aria-label={t("Copiar trecho")}
+              title={t("Copiar trecho")}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(clip.text);
+                  done();
+                } catch (e) {
+                  notify(e.message);
+                }
+              }}
+            >
+              <Copy size={15} />
+            </button>
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }

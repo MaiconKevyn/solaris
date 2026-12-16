@@ -150,7 +150,6 @@
   @keyframes nb-turn { to { transform: rotate(360deg); } }
 }
 @container notebook (max-width: 800px) {
-  .nb-bar .laser-tool-btn span { display: none; }
   .nb-bar i { margin-inline: 2px; }
 }
 @container notebook (max-width: 700px) {

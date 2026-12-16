@@ -23,16 +23,13 @@ export const NotebookOutput = memo(function NotebookOutput({
   pin,
   notify,
   onExpand,
-  inkId,
-  children,
 }) {
   const plot = plotSource(output);
   if (plot) {
     return (
       <div className="nb-plot">
-        <div className="nb-frame" data-ink={inkId}>
+        <div className="nb-frame">
           <img src={plot} alt={t("Gráfico do notebook")} onDoubleClick={onExpand} />
-          {children}
           {onExpand && (
             <button
               className="nb-expand"

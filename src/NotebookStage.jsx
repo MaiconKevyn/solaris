@@ -14,18 +14,9 @@ import { t } from "../desktop/i18n.mjs";
 import { NotebookOutput } from "./NotebookOutput";
 import Preview from "./Preview";
 import PythonEditor from "./PythonEditor";
-import { Marks, useNotebookLaser } from "./NotebookLaser";
+import { useNotebookLaser } from "./NotebookLaser";
 
-export default function NotebookStage({
-  steps,
-  name,
-  start = 0,
-  close,
-  theme,
-  preview,
-  saved,
-  save,
-}) {
+export default function NotebookStage({ steps, name, start = 0, close, theme, preview }) {
   const dialog = useRef(null),
     root = useRef(null),
     drag = useRef(null);
@@ -45,9 +36,6 @@ export default function NotebookStage({
   const { vault, file } = preview;
   const laser = useNotebookLaser({
     root,
-    vault,
-    saved,
-    save,
     page: index + "-" + single + "-" + code,
   });
   const id = image ? cell.id + "-" + image.position : cell.id;
@@ -174,7 +162,7 @@ export default function NotebookStage({
             }}
             onLostPointerCapture={() => (drag.current = null)}
           >
-            <div data-ink={id} className="nb-stage-image">
+            <div className="nb-stage-image">
               <img
                 onLoad={(e) => {
                   const img = e.currentTarget;
@@ -185,12 +173,11 @@ export default function NotebookStage({
                 alt={t("Gráfico do notebook")}
                 src={image.url}
               />
-              <Marks marks={laser.marks} id={id} />
             </div>
           </div>
         ) : (
           <div key={index} className="nb-scene-inner">
-            <article data-ink={cell.id} className={item.cover ? "nb-cover" : ""}>
+            <article className={item.cover ? "nb-cover" : ""}>
               {item.code ? (
                 <>
                   {(code || !cell.outputs.length) && (
@@ -199,19 +186,15 @@ export default function NotebookStage({
                   <div className="nb-output">
                     {cell.outputs.map((output, j) => {
                       if (item.image && item.image.position !== j) return null;
-                      const inkId = cell.id + "-" + j;
                       return (
                         <NotebookOutput
                           key={j}
                           output={output}
-                          inkId={inkId}
                           onExpand={() => {
                             focus(item.images.find((img) => img.position === j));
                             reveal(false);
                           }}
-                        >
-                          <Marks marks={laser.marks} id={inkId} />
-                        </NotebookOutput>
+                        />
                       );
                     })}
                   </div>
@@ -221,7 +204,6 @@ export default function NotebookStage({
               ) : (
                 <Preview {...preview} dark={dark} text={item.source} />
               )}
-              <Marks marks={laser.marks} id={cell.id} />
             </article>
           </div>
         )}

@@ -149,13 +149,14 @@ await withApp(async (c) => {
   };
   await pt(0.5, 0.5);
   await p.mouse.down();
-  await visible(stage.locator(".nb-lens"));
+  await wait(520);
+  assert.equal(await stage.locator(".nb-lens").count(), 0);
   await p.mouse.up();
   await pt(0.32, 0.52);
   await p.mouse.down();
   await pt(0.67, 0.52);
   await p.mouse.up();
-  await visible(stage.locator(".nb-marks:has(polyline)"));
+  assert.equal(await stage.locator(".nb-marks").count(), 0);
   await p.keyboard.press("p");
   await pt(0.6, 0.5);
   await p.mouse.down();
@@ -164,8 +165,7 @@ await withApp(async (c) => {
     await pt(0.5 + 0.1 * Math.cos(a), 0.5 + 0.14 * Math.sin(a));
   }
   await p.mouse.up();
-  await visible(stage.locator(".nb-marks ellipse"));
-  await shot("destaque");
+  assert.equal(await stage.locator(".nb-marks").count(), 0);
   await pt(0.2, 0.2);
   await p.mouse.down();
   await pt(0.6, 0.2);
@@ -173,16 +173,30 @@ await withApp(async (c) => {
   await pt(0.2, 0.6);
   await pt(0.2, 0.2);
   await p.mouse.up();
-  await visible(stage.locator(".nb-detail img"));
-  await shot("detalhe");
-  await button("Fechar detalhe").click();
+  await wait(1150);
+  assert.equal(await stage.locator(".nb-detail, .nb-marks, .nb-lens").count(), 0);
+  assert.ok(
+    await canvas.evaluate(
+      (el) => !el.getContext("2d").getImageData(0, 0, el.width, el.height).data.some(Boolean),
+    ),
+  );
+  await shot("laser-limpo");
   await p.keyboard.press("Escape");
   await canvas.waitFor({ state: "detached" });
   await exit();
   await c.close();
   const reopened = await c.launch();
   await c.open(name);
-  await visible(reopened.locator(".nb-frame .nb-marks:has(polyline)"));
+  await visible(reopened.locator(".nb-frame").first());
+  assert.equal(await reopened.locator(".nb-marks").count(), 0);
+  assert.ok(
+    await reopened.evaluate(
+      () =>
+        !Object.values(JSON.parse(localStorage.getItem("solaris:view-state:v1"))).some((vault) =>
+          Object.values(vault).some((entry) => entry.notebook?.marks?.length),
+        ),
+    ),
+  );
   assert.equal(await button("Ler").getAttribute("aria-pressed"), "true");
   assert.equal(await reopened.locator(".notebook").getAttribute("data-theme-nb"), "editorial");
   await button("Apresentar").click();
@@ -192,5 +206,5 @@ await withApp(async (c) => {
   assert.equal(await reopened.locator(".nb-notes").innerText(), "Comparar os períodos");
   await reopened.keyboard.press("Escape");
   for (const [file, original] of books) assert.equal(await c.read(file), original);
-  console.log("OK · modos, temas, roteiros, gestos, tela cheia, reabertura e originais");
+  console.log("OK · modos, temas, roteiros, laser temporário, tela cheia, reabertura e originais");
 });

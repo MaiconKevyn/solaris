@@ -58,6 +58,7 @@ function paintTip(ctx, { x, y }) {
 export default function LaserOverlay({
   active,
   passThrough = false,
+  hideTipOnRelease = false,
   viewportRef,
   onZoomWheel,
   onScrollExtent,
@@ -139,7 +140,8 @@ export default function LaserOverlay({
     function end(event) {
       if (drawing?.id !== event.pointerId) return;
       if (event.type === "pointerup") move(event);
-      if (event.type !== "pointerup" || event.pointerType === "touch") tip = null;
+      if (hideTipOnRelease || event.type !== "pointerup" || event.pointerType === "touch")
+        tip = null;
       drawing = null;
       schedule();
     }
@@ -186,7 +188,7 @@ export default function LaserOverlay({
       cancelAnimationFrame(frame);
       canvas.width = canvas.height = 1;
     };
-  }, [enabled, viewportRef]);
+  }, [enabled, viewportRef, hideTipOnRelease]);
 
   return (
     <canvas

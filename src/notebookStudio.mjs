@@ -89,38 +89,3 @@ export function reorder(steps, index, offset) {
   list.splice(next, 0, ...list.splice(index, 1));
   return list;
 }
-
-export function gesture(points) {
-  if (points.length < 2) return null;
-  const xs = points.map((p) => p.x),
-    ys = points.map((p) => p.y);
-  const x = Math.min(...xs),
-    y = Math.min(...ys),
-    width = Math.max(...xs) - x,
-    height = Math.max(...ys) - y;
-  const a = points[0],
-    b = points.at(-1);
-  if (width > 48 && height < Math.min(16, width * 0.1) && Math.abs(b.x - a.x) > width * 0.9)
-    return { type: "underline", x, y: y + height / 2, width, height: 0 };
-  if (
-    width < 40 ||
-    height < 28 ||
-    Math.hypot(a.x - b.x, a.y - b.y) > Math.min(width, height) * 0.38
-  )
-    return null;
-  // Require the path to surround the center. Four occupied corners distinguish
-  // rectangles from ellipses independently of the direction of the gesture.
-  const corners = new Set(),
-    sides = new Set();
-  let inside = 0;
-  for (const p of points) {
-    const dx = (p.x - x) / width - 0.5,
-      dy = (p.y - y) / height - 0.5;
-    const quadrant = (dx > 0 ? 1 : 0) + (dy > 0 ? 2 : 0);
-    sides.add(quadrant);
-    if (Math.abs(dx) > 0.409 && Math.abs(dy) > 0.409) corners.add(quadrant);
-    if (Math.hypot(dx, dy) < 0.29) inside++;
-  }
-  if (sides.size < 4 || inside > points.length * 0.15) return null;
-  return { type: corners.size === 4 ? "zoom" : "ring", x, y, width, height };
-}

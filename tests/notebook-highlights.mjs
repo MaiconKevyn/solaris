@@ -52,7 +52,22 @@ await withApp(async (c) => {
   await c.write(name, JSON.stringify(book));
   const p = await c.launch();
   await c.open(name);
+  const highlighter = c.btn("Grifar");
+  const laser = c.btn("Laser");
+  await c.size(780, 540);
+  await highlighter.locator("span").waitFor();
+  await c.shot("explorar-compacto");
+  await c.size(1280, 840);
   await c.btn("Ler").click();
+  await highlighter.click();
+  assert.equal(await highlighter.getAttribute("aria-pressed"), "true");
+  await laser.click();
+  assert.equal(await highlighter.getAttribute("aria-pressed"), "false");
+  await highlighter.click();
+  assert.equal(await laser.getAttribute("aria-pressed"), "false");
+  assert.equal(await p.locator(".nb-laser").count(), 0);
+  await p.keyboard.press("Escape");
+  assert.equal(await highlighter.getAttribute("aria-pressed"), "false");
   const mark = c.btn("Grifar trecho");
   await drag(p, p.locator(".nb-markdown p").first());
   await mark.waitFor();
@@ -65,13 +80,16 @@ await withApp(async (c) => {
   await check(p, ["A geração solar depende da luz."]);
   await c.btn("Aumentar zoom").click();
   await c.btn("Largura total").click();
+  await highlighter.click();
   await drag(p, p.locator(".nb-output pre"));
-  await mark.click();
+  await check(p, ["A geração solar depende da luz.", "Sol"]);
+  assert.equal(await p.locator(".nb-clip").count(), 0);
   await drag(p, p.locator(".nb-table td"));
-  await mark.click();
   const quotes = ["A geração solar depende da luz.", "Sol", "Energia"];
   await check(p, quotes);
   await c.shot("grifos");
+  await p.keyboard.press("Escape");
+  assert.equal(await highlighter.getAttribute("aria-pressed"), "false");
   await c.btn("Explorar").click();
   await check(p, quotes);
   await c.btn("Editar Markdown").click();
@@ -105,8 +123,9 @@ await withApp(async (c) => {
   await c.btn("Remover grifo").click();
   await check(p, ["Sol", "Energia"]);
   await c.btn("Explorar").click();
+  await c.btn("Grifar").click();
   await drag(p, p.locator(".nb-markdown p").last());
-  await c.btn("Grifar trecho").click();
+  await p.keyboard.press("Escape");
   await check(p, ["A geração solar varia.", "Sol", "Energia"]);
   await p
     .locator(".nb-markdown p")

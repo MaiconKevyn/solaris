@@ -55,6 +55,22 @@ await withApp(async (c) => {
   await enable();
   const { x, y } = await overlay.boundingBox();
   const point = (dx, dy) => p.mouse.move(x + dx, y + dy);
+  const noMarks = async () => {
+    assert.equal(await p.locator(".nb-marks, .nb-lens, .nb-detail").count(), 0);
+    assert.equal(await c.btn("Fixar traço (P)").count(), 0);
+  };
+  // Release without moving the cursor away. The entire layer must clear.
+  for (const distance of [3, 60]) {
+    await point(160, 95);
+    await p.mouse.down();
+    await point(160 + distance, 95);
+    await tipAt(160 + distance, 95);
+    await p.mouse.up();
+    await p.keyboard.press("p");
+    await noMarks();
+    await clear();
+    await noMarks();
+  }
   await point(200, 230);
   await tipAt(200, 230);
   await p.mouse.down();
@@ -88,6 +104,7 @@ await withApp(async (c) => {
   console.log("Cobertura do traço em px", await measure());
   await capture("straight");
   await p.mouse.up();
+  await noMarks();
   await p.mouse.move(10, 10);
   await clear();
   const curve = async () => {
@@ -150,5 +167,7 @@ await withApp(async (c) => {
   await c.open("Outra.md");
   await c.open(name);
   assert.equal(await overlay.count(), 0);
-  console.log("OK · curva, expiração, rolagem, zoom, apresentação, teclado e cancelamento");
+  console.log(
+    "OK · traços curtos, fim sem mover o mouse, curva, expiração, rolagem, zoom, apresentação, teclado e cancelamento",
+  );
 });

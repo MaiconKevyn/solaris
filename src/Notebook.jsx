@@ -35,7 +35,7 @@ import NotebookRoutes from "./NotebookRoutes";
 import NotebookStage from "./NotebookStage";
 import NotebookHighlights from "./NotebookHighlights";
 import { withHighlights } from "./notebookPassages.mjs";
-import { Marks, useNotebookLaser } from "./NotebookLaser";
+import { useNotebookLaser } from "./NotebookLaser";
 import { describeCells, highlights, resolveSteps } from "./notebookStudio.mjs";
 import PythonEditor from "./PythonEditor";
 import { NotebookOutput } from "./NotebookOutput";
@@ -65,7 +65,12 @@ function focusCell(id) {
 
 function cleared(cell) {
   if (cell.cell_type !== "code") return cell;
-  return { ...cell, execution_count: null, outputs: [], metadata: withHighlights(cell.metadata, []) };
+  return {
+    ...cell,
+    execution_count: null,
+    outputs: [],
+    metadata: withHighlights(cell.metadata, []),
+  };
 }
 
 export default function Notebook(props) {
@@ -103,7 +108,7 @@ export default function Notebook(props) {
   const [dialog, panel] = useState(null);
   const [stage, present] = useState(null);
   const anchor = useRef(null);
-  const { reader = false, style = {}, marks = [], routes = [], route } = prefs;
+  const { reader = false, style = {}, routes = [], route } = prefs;
   const activeRoute = routes.find((r) => r.id === route);
   const theme =
     style.theme && style.theme !== "auto"
@@ -118,7 +123,7 @@ export default function Notebook(props) {
   const { all = reader, exceptions = [] } = prefs[foldKey] || {};
   function update(change) {
     const next = { ...prefs, ...change };
-    const authored = "marks" in change || "routes" in change;
+    const authored = "routes" in change;
     if (patchViewState(storageKey, file, { notebook: next }, authored) === false) {
       notify(t("Sem espaço para salvar as preferências do notebook."));
       return false;
@@ -179,12 +184,10 @@ export default function Notebook(props) {
     cancel = useRef(false);
   const model = useRef(book);
   useDocumentWheelZoom(scroll, onStep);
-  const saveMarks = (marks) => update({ marks });
+  const [highlighting, setHighlighting] = useState(false);
   const laser = useNotebookLaser({
     root: scroll,
-    vault,
-    saved: marks,
-    save: saveMarks,
+    onActivate: () => setHighlighting(false),
     paused: !!stage || !!dialog,
   });
   useEffect(
@@ -360,7 +363,13 @@ export default function Notebook(props) {
   const items = dialog === "routes" ? describeCells(cells) : [];
   const previewProps = { dark: isDark, file, vault, entries, navigate, notify, onMissing };
   return (
-    <div className="notebook" data-reader={reader} data-theme-nb={theme} style={designStyle(style)}>
+    <div
+      className="notebook"
+      data-highlighting={highlighting}
+      data-reader={reader}
+      data-theme-nb={theme}
+      style={designStyle(style)}
+    >
       {tools &&
         createPortal(
           <div role="group" aria-label={t("Modo do notebook")} className="segment nb-modes">
@@ -415,8 +424,6 @@ export default function Notebook(props) {
           name={stage.gallery ? t("Gráficos") : activeRoute?.name || t("Automático")}
           close={() => present(null)}
           theme={style.theme || "auto"}
-          saved={marks}
-          save={saveMarks}
         />
       )}
       <div className="nb-bar" data-laser={laser.active}>
@@ -486,6 +493,23 @@ export default function Notebook(props) {
           onClick={() => panel("routes")}
         />
         <i />
+        <NotebookHighlights
+          root={scroll}
+          cells={cells}
+          editing={editing}
+          paused={locked || laser.active || !!stage || !!dialog}
+          disabled={locked}
+          active={highlighting}
+          toggle={(next) => {
+            if (next) {
+              laser.stop();
+              edit(null);
+            }
+            setHighlighting(next);
+          }}
+          patch={patch}
+          notify={notify}
+        />
         {laser.tools}
         <div className="nb-space" />
         {!reader && (
@@ -588,7 +612,7 @@ export default function Notebook(props) {
               <section
                 key={id}
                 id={"cell-" + id}
-                data-ink={id}
+                data-cell-id={id}
                 data-folded={folded}
                 tabIndex={-1}
                 className={"nb-cell nb-" + type + (active ? " active" : "")}
@@ -606,7 +630,6 @@ export default function Notebook(props) {
                   } else if (e.target === e.currentTarget && preview) toggle();
                 }}
               >
-                <Marks marks={laser.marks} id={id} />
                 {!reader && (
                   <div className="nb-gutter">
                     {code ? (
@@ -670,7 +693,7 @@ export default function Notebook(props) {
                       </div>
                     </>
                   ) : preview ? (
-                    <div data-nb-text="markdown" onDoubleClick={toggle}>
+                    <div data-nb-text="markdown" onDoubleClick={highlighting ? undefined : toggle}>
                       <Preview text={source} {...previewProps} />
                     </div>
                   ) : (
@@ -745,13 +768,10 @@ export default function Notebook(props) {
                           index={j}
                           {...{ output, boards, pin, notify }}
                           vault={reader ? null : vault}
-                          inkId={id + "-" + j}
                           onExpand={
                             locked ? null : () => openStage(null, { cell: id, position: j })
                           }
-                        >
-                          <Marks marks={laser.marks} id={id + "-" + j} />
-                        </NotebookOutput>
+                        />
                       ))}
                     </div>
                   )}
@@ -778,14 +798,6 @@ export default function Notebook(props) {
           )}
         </div>
       </div>
-      <NotebookHighlights
-        root={scroll}
-        cells={cells}
-        editing={editing}
-        paused={locked || laser.active || !!stage || !!dialog}
-        patch={patch}
-        notify={notify}
-      />
     </div>
   );
 }

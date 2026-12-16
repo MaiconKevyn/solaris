@@ -1,13 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { parseNotebook, newNotebook, newCell } = require("../desktop/notebook.mjs");
-const {
-  describeCells,
-  resolveSteps,
-  reorder,
-  highlights,
-  gesture,
-} = require("../src/notebookStudio.mjs");
+const { describeCells, resolveSteps, reorder, highlights } = require("../src/notebookStudio.mjs");
 
 test("Preferências referenciam as mesmas células legadas ao reabrir sem editar", () => {
   const book = newNotebook();
@@ -55,25 +49,6 @@ test("Sem gráficos a apresentação inclui código, texto e resultados", () => 
   assert.equal(resolved.length, 2);
   assert.equal(resolved[0].showCode, true);
   assert.equal(resolved[1].source, "Análise");
-});
-
-test("Gestos distinguem elipse, retângulo, sublinhado e traço livre", () => {
-  const ring = Array.from({ length: 41 }, (_, i) => ({
-    x: 100 + 80 * Math.cos((i * Math.PI) / 20),
-    y: 65 + 40 * Math.sin((i * Math.PI) / 20),
-  }));
-  assert.equal(gesture(ring).type, "ring");
-  const rectangle = [
-    { x: 15, y: 30 },
-    { x: 155, y: 30 },
-    { x: 155, y: 120 },
-    { x: 15, y: 120 },
-    { x: 15, y: 30 },
-  ];
-  assert.equal(gesture(rectangle).type, "zoom");
-  assert.equal(gesture(rectangle.slice(0, 2)).type, "underline");
-  assert.equal(gesture(rectangle.slice(0, 3)), null);
-  assert.equal(gesture([]), null);
 });
 
 const { locateHighlight, withHighlights } = require("../src/notebookPassages.mjs");
