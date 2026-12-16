@@ -8,6 +8,8 @@ for (const action of [
   "setLanguage",
   "list",
   "read",
+  "openDocument",
+  "createDocument",
   "save",
   "create",
   "createUntitled",

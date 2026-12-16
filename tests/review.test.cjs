@@ -166,16 +166,18 @@ test("Cache de bitmaps limita a soma de RGBA dos documentos e libera o mais anti
     cache.invalidatePdfCache();
     delete global.document;
   });
-  const a = cache.setCachedPdf("A", "x.pdf", { doc: {} });
-  const b = cache.setCachedPdf("B", "y.pdf", { doc: {} });
+  cache.setCachedPdf("A", "x.pdf", { doc: {}, revision: "r", sourceBytes: 1 });
+  const a = cache.getCachedPdf("A", "x.pdf", "r");
+  cache.setCachedPdf("B", "y.pdf", { doc: {}, revision: "r", sourceBytes: 1 });
+  const b = cache.getCachedPdf("B", "y.pdf", "r");
   const canvas = { width: 2048, height: 2048 };
   for (let i = 1; i <= 3; i++)
-    cache.setCachedPageBitmap("A", "x.pdf", i, 1, 1, canvas);
-  const first = cache.getCachedPageBitmap("A", "x.pdf", 1, 1, 1);
-  const second = cache.getCachedPageBitmap("A", "x.pdf", 2, 1, 1);
-  cache.setCachedPageBitmap("B", "y.pdf", 1, 1, 1, canvas);
+    cache.setCachedPageBitmap("A", "x.pdf", a.doc, i, 1, 1, canvas);
+  const first = cache.getCachedPageBitmap("A", "x.pdf", a.doc, 1, 1, 1);
+  const second = cache.getCachedPageBitmap("A", "x.pdf", a.doc, 2, 1, 1);
+  cache.setCachedPageBitmap("B", "y.pdf", b.doc, 1, 1, 1, canvas);
   assert.equal(a.bitmaps.size + b.bitmaps.size, 3);
-  assert.equal(cache.getCachedPageBitmap("A", "x.pdf", 3, 1, 1), null);
+  assert.equal(cache.getCachedPageBitmap("A", "x.pdf", a.doc, 3, 1, 1), null);
   cache.invalidatePdfCache("A");
   assert.equal(first.width + second.width, 0);
 });

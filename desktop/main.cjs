@@ -44,7 +44,7 @@ let vault,
   allowClose = false;
 const { History } = require("./history.cjs");
 function openNotebook(root) {
-  const notebook = new Vault(root);
+  const notebook = new Vault(root, app.getPath("userData"));
   notebook.history = new History(app.getPath("userData"),root);
   notebook.index.onChange = names => {
     if (win && !win.isDestroyed() && notebook === vault) win.webContents.send("solaris:index",notebook.id,names);
@@ -216,13 +216,15 @@ function registerIPC() {
     vault = openNotebook(root);
     return descriptor();
   });
-  handle("list", async () => {
+  handle("list", async (verify = false) => {
     const owner = vault;
     const entries = await owner.list();
-    owner.index.start(entries);
+    owner.index.start(entries, verify === true);
     return entries;
   });
   handle("read", (name) => vault.read(name));
+  handle("openDocument", (name, knownRevision) => vault.openDocument(name, knownRevision));
+  handle("createDocument", (folder, kind, layout) => vault.createDocument(folder, kind, layout));
   handle("save", (...args) => vault.save(...args));
   handle("create", (...args) => vault.create(...args));
   handle("createUntitled", (folder, kind, layout) => vault.createUntitled(folder, kind, layout));
@@ -310,7 +312,7 @@ function registerIPC() {
   handle("listSnippets", () => vault.listSnippets());
   handle("saveSnippet", (name, css) => vault.saveSnippet(name, css));
   handle("deleteSnippet", (name) => vault.deleteSnippet(name));
-  handle("readPdfForMarkup", (name) => vault.readPdfForMarkup(name));
+  handle("readPdfForMarkup", (name, knownRevision) => vault.readPdfForMarkup(name, knownRevision));
   handle("savePdfOriginal", (name, bytes, base) => vault.savePdfOriginal(name, bytes, base));
   handle("readWordPreview", async (name) => {
     if (typeof name !== "string" || !/\.docx?$/i.test(name)) {
@@ -601,7 +603,7 @@ function createWindow() {
     const now = Date.now();
     if (now - lastFocusRefresh < 3000) return;
     lastFocusRefresh = now;
-    send("refresh");
+    send("focusRefresh");
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -617,6 +619,7 @@ function createWindow() {
   });
   win.webContents.on("render-process-gone", closeKernels);
   win.on("closed", () => {
+    vault.index.stop();
     closeKernels();
     win = null;
   });

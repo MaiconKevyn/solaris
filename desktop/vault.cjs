@@ -7,6 +7,7 @@ const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
 
 const revision = (text) => createHash("sha256").update(text).digest("hex");
+const decode = (bytes) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
 const isNote = (name) => /\.(md|markdown)$/i.test(name);
 const isNotebook = (name) => /\.ipynb$/i.test(name);
 const isLatex = (name) => /\.tex$/i.test(name);
@@ -122,21 +123,23 @@ function validateSnippetName(name) {
 }
 
 class Vault {
-  constructor(root) {
+  constructor(root, profile) {
     this.root = root;
     this.id = randomUUID();
     this.queue = Promise.resolve();
-    this.index = new SearchIndex(this);
+    this.index = new SearchIndex(this, profile);
   }
 
   // Walk each existing component. A symlink inside a vault must never grant access outside it.
-  async resolve(relative, newFile = false) {
+  async resolve(relative, newFile = false, metadata) {
     const parts = components(relative);
     let current = this.root;
     for (const part of newFile ? parts.slice(0, -1) : parts) {
       current = path.join(current, part);
-      if ((await fs.lstat(current)).isSymbolicLink())
+      const stat = await fs.lstat(current, metadata ? { bigint: true } : undefined);
+      if (stat.isSymbolicLink())
         throw new Error(t("Links simbólicos não são abertos pelo Solaris."));
+      if (metadata) metadata.stat = stat;
     }
     return path.join(this.root, ...parts);
   }
@@ -177,6 +180,19 @@ class Vault {
     }
   }
 
+  async fileStamp(name) {
+    const metadata = {};
+    await this.resolve(name, false, metadata);
+    const { stat } = metadata;
+    if (!stat.isFile()) throw new Error(t("O destino não é um arquivo regular."));
+    return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":");
+  }
+
+  async regularFileKind(name) {
+    const stat = await fs.lstat(await this.resolve(name));
+    return stat.isFile() ? this.fileKind(name) : null;
+  }
+
   async list(folder = "") {
     const entries = await fs.readdir(
       folder ? await this.resolve(folder) : this.root,
@@ -203,14 +219,26 @@ class Vault {
     return result;
   }
 
+  // Validate a cache hit against the current file, even when the watcher
+  // has not delivered an external write or rename yet.
+  async openDocument(name, knownRevision) {
+    const file = await this.resolve(name);
+    const kind = await this.fileKind(name);
+    if (!isEditable(name) && kind !== "html") {
+      const stat = await fs.lstat(file, { bigint: true });
+      if (!stat.isFile()) throw new Error(t("O destino não é um arquivo regular."));
+      return { name, kind, content: null, stamp: [stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":") };
+    }
+    const raw = await fs.readFile(file);
+    const hash = revision(raw);
+    if (hash === knownRevision) return { name, kind, revision: hash, unchanged: true };
+    return { name, kind, revision: hash, content: decode(raw) };
+  }
+
   async read(name) {
     if (!isEditable(name) && await this.fileKind(name) !== "html") return { name, content: null };
     const raw = await fs.readFile(await this.resolve(name));
-    const content = new TextDecoder("utf-8", {
-      fatal: true,
-      ignoreBOM: true,
-    }).decode(raw);
-    return { name, content, revision: revision(raw) };
+    return { name, content: decode(raw), revision: revision(raw) };
   }
 
   async importFiles(folder, sources, onNotebook) {
@@ -326,6 +354,10 @@ class Vault {
   }
 
   async createUntitled(folder, kind, layout) {
+    return (await this.createDocument(folder, kind, layout)).name;
+  }
+
+  async createDocument(folder, kind, layout) {
     const extensions = { note: ".md", notebook: ".ipynb", latex: ".tex", drawing: ".excalidraw", board: ".sboard", html: ".html" };
     if (!Object.hasOwn(extensions, kind)) throw new Error(t("Tipo de arquivo inválido."));
     for (let index = 1; ; index++) {
@@ -335,8 +367,8 @@ class Vault {
       const base = stem + extensions[kind];
       const name = folder ? folder + "/" + base : base;
       try {
-        await this.create(name, kind, { blankNote: true, layout });
-        return name;
+        const content = await this.create(name, kind, { blankNote: true, layout });
+        return { name, kind, content, revision: revision(content) };
       } catch (error) {
         if (error.code !== "EEXIST") throw error;
       }
@@ -363,7 +395,7 @@ class Vault {
         : JSON.stringify(newNotebook(), null, 1);
       await fs.writeFile(await this.resolve(name, true), content, { flag: "wx" });
       this.index.changed(name);
-      return;
+      return content;
     }
     const body = kind === "latex" ? emptyLatex() :
       kind === "drawing"
@@ -375,14 +407,15 @@ class Vault {
             : blankNote ? "" : "# " + stem + "\n\n";
     await fs.writeFile(await this.resolve(name, true), body, { flag: "wx" });
     this.index.changed(name);
+    return body;
   }
 
   async createLinkedNote(name) {
     if (!isNote(name)) throw new Error(t("Arquivo inválido."));
     const dir = path.posix.dirname(name);
     if (dir !== ".") await this.ensureFolder(dir);
-    await this.create(name,"note");
-    return this.read(name);
+    const content = await this.create(name, "note");
+    return { name, content, revision: revision(content) };
   }
 
   async rename(oldName, newName) {
@@ -656,7 +689,7 @@ class Vault {
     }
   }
 
-  async readPdfForMarkup(name) {
+  async readPdfForMarkup(name, knownRevision) {
     if (!isPdf(name)) throw new Error(t("Arquivo PDF inválido."));
     const file = await this.resolve(name);
     const stat = await fs.stat(file);
@@ -664,7 +697,8 @@ class Vault {
     if (stat.size > 80 * 1024 * 1024)
       throw new Error(t("PDF grande demais para abrir no editor (> 80 MB)."));
     const bytes = await fs.readFile(file);
-    return { bytes: new Uint8Array(bytes), revision: revision(bytes) };
+    const hash = revision(bytes);
+    return hash === knownRevision ? { revision: hash } : { bytes: new Uint8Array(bytes), revision: hash };
   }
 
   savePdfOriginal(name, bytes, base) {

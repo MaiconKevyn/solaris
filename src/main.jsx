@@ -1,4 +1,4 @@
-import { parseNotebook, sourceText } from "../desktop/notebook.mjs";
+import { sourceText } from "../desktop/notebook.mjs";
 import NoteEditor from "./NoteEditor";
 import { setLanguage, t } from "../desktop/i18n.mjs";
 import { useLanguage } from "./useLanguage";
@@ -67,9 +67,7 @@ import {
 import Preview, { CodeLanguageOptions, LocalImage, extractOutline, extractTags } from "./Preview";
 import { freePosition } from "./boardLayout.mjs";
 import CanvasReader from "./CanvasReader";
-import Board, { parseBoard } from "./Board";
 import { measureGridBoxes } from "./connections.mjs";
-import { HtmlViewer, WordViewer } from "./DocumentViewers";
 import { useDocumentWheelZoom } from "./documentWheelZoom";
 import { closeLatexPdfs } from "./latexTasks";
 import { flushPdfAutosaves } from "./pdfAutosave";
@@ -78,7 +76,6 @@ import ContextMenu from "./ContextMenu";
 import CommandPalette from "./CommandPalette";
 import SolarisLogo from "./SolarisLogo";
 import ZoomControls, { clampDocumentZoom } from "./ZoomControls";
-import { buildExportHtml } from "./exporter";
 import { documentSession } from "./document";
 import {
   deleteViewState, readSession, writeSession, hasLegacyState, importLegacyState,
@@ -87,7 +84,7 @@ import {
   patchViewState,
   renameViewState,
 } from "./viewState";
-import { invalidatePdfCache } from "./pdfCache";
+import { invalidatePdfCache, cachedPdfRevision } from "./pdfCache";
 import { docReadCache } from "./renderCache";
 import SidebarResizeHandle, { useSidebarWidth } from "./SidebarResizeHandle";
 import FolderColorControls from "./FolderColorControls";
@@ -101,7 +98,7 @@ import {
   saveFolderHighlights,
   saveFolderOrder,
 } from "./sidebarPreferences";
-import { orderTree, parent, relocateFolderOrder, reorderFolders } from "./folderOrder.mjs";
+import { insertFile, orderTree, parent, relocateFolderOrder, reorderFolders } from "./folderOrder.mjs";
 import VersionHistory from "./VersionHistory";
 import FileTree, { fileIcons, leaf, title } from "./FileTree";
 import { revealLine, toggleTask } from "./noteNavigation";
@@ -111,6 +108,9 @@ import "./freeCanvas.css";
 
 window.EXCALIDRAW_ASSET_PATH = "solaris://app/";
 const Notebook = lazy(() => import("./Notebook"));
+const Board = lazy(() => import("./Board"));
+const HtmlViewer = lazy(() => import("./DocumentViewers").then(m => ({ default: m.HtmlViewer })));
+const WordViewer = lazy(() => import("./DocumentViewers").then(m => ({ default: m.WordViewer })));
 const Drawing = lazy(() => import("./Drawing"));
 const LatexEditor = lazy(() => import("./LatexEditor"));
 const PdfAnnotator = lazy(() => import("./PdfAnnotator"));
@@ -160,8 +160,8 @@ const types = {
   attachment: "Anexo",
 };
 
-function inferKind(entries, name) {
-  const found = entries.find((e) => e.name === name)?.kind;
+function inferKind(kinds, name) {
+  const found = kinds.get(name);
   if (found) return found;
   if (!name) return "note";
   if (/\.ipynb$/i.test(name)) return "notebook";
@@ -264,6 +264,13 @@ function QuickInsert({ children }) {
   );
 }
 
+// Keep callbacks passed to memoized previews stable across unrelated renders.
+function useAction(handler) {
+  const latest = useRef(handler);
+  useLayoutEffect(() => { latest.current = handler; });
+  return React.useCallback((...args) => latest.current(...args), []);
+}
+
 function App() {
   const language = useLanguage();
   const sidebarSize = useSidebarWidth();
@@ -280,6 +287,7 @@ function App() {
     [mdFont, setMdFont] = useState(""),
     [mdZoom, setMdZoom] = useState(1),
     [formatMenuOpen, setFormatMenuOpen] = useState(false);
+  const kinds = useMemo(() => new Map(entries.map(e => [e.name, e.kind])), [entries]);
   const [history, setHistory] = useState([]),
     [historyIndex, setHistoryIndex] = useState(-1);
   const [resume, setResume] = useState(true);
@@ -331,6 +339,7 @@ function App() {
     [sidebar, showSidebar] = useState(true);
   // The study and map workspaces borrow the file column while they are active.
   const [workspace,setWorkspace] = useState("");
+  const [notebookCells, setNotebookCells] = useState(null);
   const [notebookTools, setNotebookTools] = useState(null);
   const [canvasHeader, setCanvasHeader] = useState(null);
   const [canvasOptions, setCanvasOptions] = useState(null);
@@ -374,6 +383,9 @@ function App() {
     prefs.theme === "dark" || (prefs.theme === "system" && systemDark);
 
   const executing = useRef(false);
+  const navigation = useRef(null);
+  const closeRequested = useRef(false);
+  const firstFocus = useRef(null);
   const lock = useRef(false),
     scope = useRef(null),
     input = useRef(null),
@@ -423,6 +435,13 @@ function App() {
     pendingSideNode.current = null;
   }, [companion]);
 
+  async function createDocument(folder, kind, layout) {
+    const doc = await api.createDocument(vault.id, folder, kind, layout);
+    const next = insertFile(entries, doc, language);
+    setEntries(next ?? await api.list(vault.id));
+    return doc;
+  }
+
   function closeCompanion() {
     sideSession.current = null;
     pendingSideNode.current = null;
@@ -435,11 +454,9 @@ function App() {
       return;
     }
     run(async () => {
-      if (!path) {
-        path = await api.createUntitled(vault.id, parent(file.name), "board");
-        setEntries(await api.list(vault.id));
-      }
-      const doc = await api.read(vault.id, path);
+      const doc = path ? await api.read(vault.id, path)
+        : await createDocument(parent(file.name), "board");
+      const { parseBoard } = await import("./Board");
       if (!parseBoard(doc.content)) throw new Error(t("Quadro inválido."));
       const side = documentSession(
         async (name, body, revision) => {
@@ -488,6 +505,10 @@ function App() {
     } finally {
       lock.current = false;
       setBusy(false);
+      if (closeRequested.current) {
+        closeRequested.current = false;
+        setTimeout(() => commands.current("close"), 0);
+      }
     }
   }
 
@@ -501,6 +522,8 @@ function App() {
       if (editorRef.current) {
         patch.editorScrollTop = Math.round(editorRef.current.scrollTop);
         patch.cursorPos = editorRef.current.selectionStart ?? 0;
+        patch.selectionEnd = editorRef.current.selectionEnd;
+        patch.selectionDirection = editorRef.current.selectionDirection;
       }
       if (Object.keys(patch).length) {
         patchViewState(scope.current.storageKey, file.name, patch);
@@ -513,10 +536,7 @@ function App() {
     const prevDoc = draft.current();
     if (prevDoc?.name !== next?.name) setAlert(prev => prev?.success ? null : prev);
     if (scope.current?.id === vault?.id && prevDoc?.name && prevDoc.name !== next?.name && prevDoc.content !== null) {
-      docReadCache.set(`${scope.current.id}::${prevDoc.name}`, {
-        doc: { ...prevDoc },
-        ts: Date.now(),
-      });
+      docReadCache.set(`${scope.current.id}::${prevDoc.name}`, { ...prevDoc });
     }
     setHit(null);
     setLinkPrompt(null);
@@ -562,21 +582,31 @@ function App() {
     }
   }
 
-  async function openFile(fileName, editMode = false, recordHistory = true) {
-    const requestVault = scope.current;
-    const cacheKey = `${scope.current.id}::${fileName}`;
-    const cached = docReadCache.get(cacheKey);
-    if (cached && Date.now() - cached.ts < 8000) {
-      load(cached.doc, editMode, recordHistory);
-    } else {
-      const next = await api.read(requestVault.id, fileName);
-      if (scope.current !== requestVault) return;
-      docReadCache.set(cacheKey, { doc: next, ts: Date.now() });
-      load(next, editMode, recordHistory);
+  async function openFile(fileName, editMode = false, recordHistory = true, request = null) {
+    const owner = scope.current;
+    const key = owner.id + "::" + fileName;
+    const cached = docReadCache.get(key);
+    const stale = () => scope.current !== owner || (request && navigation.current !== request);
+    let read;
+    try {
+      read = await api.openDocument(owner.id, fileName, cached?.revision);
+    } catch (error) {
+      if (stale()) return false;
+      throw error;
     }
-    collapse(
-      (old) => new Set([...old].filter((dir) => !fileName.startsWith(dir + "/"))),
-    );
+    if (stale()) return false;
+    const next = read.unchanged ? cached : read;
+    if (next.content !== null) docReadCache.set(key, next);
+    load(next, editMode, recordHistory);
+    revealParents(fileName);
+    return true;
+  }
+
+  function revealParents(fileName) {
+    collapse(old => {
+      const dirs = [...old].filter(dir => !fileName.startsWith(dir + "/"));
+      return dirs.length === old.size ? old : new Set(dirs);
+    });
   }
 
   async function loadSnippets(vaultId) {
@@ -625,24 +655,39 @@ function App() {
     setLimit(60);
     setResultIndex(0);
     collapse(new Set());
-    const [files] = await Promise.all([
-      api.list(next.id),
-      loadSnippets(next.id),
-    ]);
-    if (scope.current !== next) return;
-    setEntries(files);
     const restored = readSession(next.storageKey);
-    const paths = new Set(files.filter(e => e.kind !== "folder").map(e => e.name));
-    const dirs = new Set(files.filter(e => e.kind === "folder").map(e => e.name));
-    const tabs = [...new Set((restored.tabs || []).filter(name => paths.has(name)))];
+    const tabs = [...new Set((restored.tabs || []).filter(name => typeof name === "string"))];
     const active = tabs.includes(restored.active) ? restored.active : tabs.at(-1);
     setResume(restored.enabled !== false);
-    setOpenTabs(tabs);
-    const first = (active && {name: active}) ||
-      files.find((e) => e.name === "Primeiros passos.md") ||
-      files.find((e) => e.kind === "note") ||
-      files.find((e) => e.kind !== "folder");
-    if (first) await openFile(first.name);
+    const listing = api.list(next.id);
+    // Attach an error handler while the independent active read is in flight.
+    listing.catch(() => {});
+    void loadSnippets(next.id);
+    // Start reading the last document independently of directory enumeration.
+    // Only the main process resolves and validates the path from the session.
+    const early = active && await api.openDocument(next.id, active).catch(() => null);
+    if (scope.current !== next) return;
+    if (early) {
+      setOpenTabs(tabs);
+      setEntries([{ name: active, kind: early.kind }]);
+      load(early, false, false);
+    }
+    const files = await listing;
+    if (scope.current !== next) return;
+    setEntries(files);
+    const paths = new Set(files.filter(e => e.kind !== "folder").map(e => e.name));
+    const dirs = new Set(files.filter(e => e.kind === "folder").map(e => e.name));
+    const existing = tabs.filter(name => paths.has(name));
+    setOpenTabs(existing);
+    if (!early || !paths.has(early.name)) {
+      const first = (existing.length && {name: existing.at(-1)}) ||
+        files.find(e => e.name === "Primeiros passos.md") ||
+        files.find(e => e.kind === "note") ||
+        files.find(e => e.kind !== "folder");
+      if (first) await openFile(first.name);
+      else if (early) load(null, false, false);
+      if (active && !paths.has(active)) notify(t("O arquivo foi movido ou excluído no Finder."));
+    }
     if (scope.current !== next) return;
     collapse(new Set((restored.collapsed || []).filter(name => dirs.has(name))));
     setReadyVault(next.id);
@@ -681,16 +726,15 @@ function App() {
 
   useEffect(() => {
     run(async () => openVault(await api.current()));
-    // Warm up PDF.js chunk in idle time so the very first PDF opens instantaneously
-    const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 600));
-    const handle = idle(() => {
-      import("./PdfAnnotator").catch(() => {});
-    });
-    return () => {
-      if (window.cancelIdleCallback) window.cancelIdleCallback(handle);
-      else clearTimeout(handle);
-    };
   }, []);
+
+  // Prefer the recent session over speculative loading on every launch.
+  const warmPdf = openTabs.some(name => /\.pdf$/i.test(name));
+  useEffect(() => {
+    if (!warmPdf || !readyVault) return;
+    const handle = requestIdleCallback(() => import("./PdfAnnotator").catch(() => {}));
+    return () => cancelIdleCallback(handle);
+  }, [warmPdf, readyVault]);
 
   useEffect(() => {
     const media = matchMedia("(prefers-color-scheme: dark)");
@@ -735,7 +779,7 @@ function App() {
 
   // Restore saved Markdown scroll & cursor position when opening or switching mode
   useEffect(() => {
-    if (!vault?.storageKey || !file?.name || inferKind(entries, file.name) !== "note")
+    if (!vault?.storageKey || !file?.name || inferKind(kinds, file.name) !== "note")
       return;
     const saved = getViewState(vault.storageKey, file.name);
     if (!saved) return;
@@ -748,11 +792,11 @@ function App() {
       }
       if (
         editorRef.current &&
-        mode === "edit" &&
+        mode !== "read" &&
         Number.isFinite(saved.cursorPos)
       ) {
         const pos = Math.min(saved.cursorPos, editorRef.current.value.length);
-        editorRef.current.setSelectionRange(pos, pos);
+        editorRef.current.setSelectionRange(pos, saved.selectionEnd ?? pos, saved.selectionDirection ?? "none");
       }
     });
     return () => cancelAnimationFrame(raf);
@@ -861,14 +905,21 @@ function App() {
       return;
     }
     run(async () => {
-      const path = await api.createUntitled(vault.id, targetFolder, kind, layout);
-      if (layout === "canvas") patchViewState(vault.storageKey, path, { navigation: true });
-      setEntries(await api.list(vault.id));
+      const doc = await createDocument(targetFolder, kind, layout);
+      if (layout === "canvas") patchViewState(vault.storageKey, doc.name, { navigation: true });
       search("");
-      await openFile(path, kind === "note");
-      if (kind === "note") requestAnimationFrame(() => editorRef.current?.focus());
+      revealParents(doc.name);
+      if (kind === "note") firstFocus.current = doc.name;
+      load(doc, kind === "note");
     });
   }
+
+  useLayoutEffect(() => {
+    if (!busy && firstFocus.current && firstFocus.current === file?.name) {
+      firstFocus.current = null;
+      editorRef.current?.focus();
+    }
+  }, [file?.name, busy]);
 
   function createFolder(e) {
     e.preventDefault();
@@ -1092,7 +1143,7 @@ function App() {
 
   function openExportModal(targetFile = file) {
     if (!targetFile || /\.canvas$/i.test(targetFile.name)) return;
-    if (inferKind(entries, targetFile.name) === "pdf") {
+    if (inferKind(kinds, targetFile.name) === "pdf") {
       return run(async () => {
         const buildPdf = annotatedPdfExportRef.current;
         if (!buildPdf) throw new Error(t("Aguarde o PDF terminar de carregar."));
@@ -1122,13 +1173,14 @@ function App() {
       if (!base.toLowerCase().endsWith(ext)) base += ext;
       const cleanFolder = folder.trim().replace(/^\/+|\/+$/g, "");
       const targetPath = cleanFolder ? cleanFolder + "/" + base : base;
-      const currentKind = inferKind(entries, file.name);
+      const currentKind = inferKind(kinds, file.name);
       const grid = document.querySelector(".board-bento");
 
+      const { buildExportHtml } = await import("./exporter");
       const htmlDoc = await buildExportHtml({
         kind: currentKind,
         name: file.name,
-        body,
+        body: draft.materialize(),
         vault: vault.id,
         prefs,
         entries, exportName:targetPath,
@@ -1155,6 +1207,7 @@ function App() {
   function pinToBoard(boardPath, nodeSpec) {
     run(async () => {
       const doc = await api.read(vault.id, boardPath);
+      const { parseBoard } = await import("./Board");
       const parsed = parseBoard(doc.content);
       if (!parsed) throw new Error(t("Não foi possível ler o quadro de destino."));
       if (nodeSpec.plot) {
@@ -1198,7 +1251,7 @@ function App() {
     });
   }
 
-  function closeTab(tabName) {
+  const closeTab = useAction(tabName => {
     run(async () => {
       const nextTabs = openTabs.filter((t) => t !== tabName);
       setOpenTabs(nextTabs);
@@ -1210,26 +1263,39 @@ function App() {
         }
       }
     });
-  }
+  });
 
-  function navigate(targetName) {
-    run(() => openFile(targetName));
-  }
+  const navigate = useAction((targetName, historyTarget = null) => {
+    if (executing.current || (lock.current && !navigation.current)) {
+      if (executing.current) notify(t("Aguarde a execução ou interrompa o kernel para sair do notebook."));
+      return;
+    }
+    const inFlight = navigation.current;
+    navigation.current = { targetName, historyTarget };
+    if (inFlight) return;
+    // A second click supersedes a pending read, never an outstanding save.
+    run(async () => {
+      while (navigation.current) {
+        const request = navigation.current;
+        if (!await openFile(request.targetName, false, request.historyTarget === null, request)) continue;
+        if (request.historyTarget !== null) setHistoryIndex(request.historyTarget);
+        navigation.current = null;
+      }
+    }).finally(() => { navigation.current = null; });
+  });
 
   function goHistory(delta) {
-    const nextIdx = historyIndex + delta;
+    const nextIdx = (navigation.current?.historyTarget ?? historyIndex) + delta;
     if (nextIdx < 0 || nextIdx >= history.length) return;
     const targetName = history[nextIdx];
-    if (!entries.some((e) => e.name === targetName)) return;
-    setHistoryIndex(nextIdx);
-    run(() => openFile(targetName, false, false));
+    if (!kinds.has(targetName)) return;
+    navigate(targetName, nextIdx);
   }
 
-  function refresh() {
+  function refresh(verify = true) {
     run(async () => {
-      docReadCache.clearPrefix(`${vault.id}::`);
       const [files] = await Promise.all([
-        api.list(vault.id),
+        api.list(vault.id, verify),
         loadSnippets(vault.id),
       ]);
       setEntries((prev) => {
@@ -1241,18 +1307,21 @@ function App() {
         }
         return files;
       });
-      setOpenTabs((tabs) =>
-        tabs.filter((t) => files.some((entry) => entry.name === t)),
-      );
+      const paths = new Set(files.map(entry => entry.name));
+      setOpenTabs(tabs => tabs.every(name => paths.has(name)) ? tabs : tabs.filter(name => paths.has(name)));
       const active = draft.current();
-      if (active && files.some((entry) => entry.name === active.name)) {
-        const next = await api.read(vault.id, active.name);
-        docReadCache.set(`${vault.id}::${active.name}`, {
-          doc: next,
-          ts: Date.now(),
-        });
-        if (next.revision !== active.revision)
+      if (active && paths.has(active.name)) {
+        const next = await api.openDocument(vault.id, active.name, active.revision);
+        if (!next.unchanged && (next.revision !== active.revision || next.stamp !== active.stamp)) {
+          if (next.kind === "pdf") {
+            const known = cachedPdfRevision(vault.id, active.name);
+            if (known && (await api.readPdfForMarkup(vault.id, active.name, known)).revision === known) {
+              active.stamp = next.stamp;
+              return;
+            }
+          }
           load(next, mode === "edit", false);
+        }
       } else if (active) {
         load(null, false, false);
         notify(t("O arquivo foi movido ou excluído no Finder."));
@@ -1602,7 +1671,7 @@ function App() {
       setHit(null);
       setTaskUndo(null);
       draft.change(text);
-      setBody(text);
+      if (typeof text !== "function") setBody(text);
       if (scope.current?.id && file?.name) {
         docReadCache.delete(`${scope.current.id}::${file.name}`);
       }
@@ -1683,6 +1752,7 @@ function App() {
   const commands = useRef(null);
   commands.current = (cmd) => {
     if (cmd === "close") {
+      if (lock.current) { closeRequested.current = true; return; }
       savePosition();
       flushViewState();
       run(async () => {
@@ -1692,8 +1762,9 @@ function App() {
       return;
     }
     if (cmd === "save") {
-      if (executing.current) draft.flush().catch(e => notify(e.message));
-      else run(async () => {});
+      // Do not lock the editor while an explicit save waits for the disk.
+      Promise.all([draft.flush(), sideSession.current?.flush(), flushPdfAutosaves()])
+        .catch(error => notify(t("Falha ao salvar: ") + error.message));
       return;
     }
     if (cmd === "palette") {
@@ -1702,6 +1773,7 @@ function App() {
     }
     if (modal || lock.current || !vault) return;
     if (cmd === "refresh" && !executing.current) refresh();
+    if (cmd === "focusRefresh" && !executing.current) refresh(false);
     if (cmd === "choose") choose();
     if (cmd === "note") newItem("note");
     if (cmd === "board") newItem("board");
@@ -1717,7 +1789,7 @@ function App() {
     }
   };
   useEffect(() => api.onCommand((cmd) => commands.current(cmd)), []);
-  const kind = inferKind(entries, file?.name);
+  const kind = inferKind(kinds, file?.name);
   const adjustMdZoom = (delta) => {
     setMdZoom((previous) => {
       const next = clampDocumentZoom(previous + delta);
@@ -1726,7 +1798,19 @@ function App() {
     });
   };
   useDocumentWheelZoom(noteZoomRef, adjustMdZoom, kind === "note" && Boolean(file));
-  const deferredBody = useDeferredValue(body);
+  // Deferred text is valid only for an edit in the same document. Feeding a
+  // previous notebook (including Base64 plots) to Markdown can block for minutes.
+  const noteText = kind === "note" ? body : "";
+  const currentPreview = useMemo(() => ({ id: file?.viewId, text: noteText }), [file?.viewId, noteText]);
+  const deferred = useDeferredValue(currentPreview);
+  const deferredBody = deferred.id === file?.viewId ? deferred.text : noteText;
+  const togglePreviewTask = useAction((line, source) => {
+    if (busy || source !== body) return;
+    const next = toggleTask(source, line);
+    if (next === source) return;
+    edit(next);
+    setTaskUndo({ source, next });
+  });
   useEffect(() => {
     if (kind !== "note" || !hit || hit.name !== file?.name || deferredBody !== body) return;
     const id = requestAnimationFrame(() => revealLine(editorRef.current,proseWrapRef.current,hit,body));
@@ -1860,11 +1944,12 @@ function App() {
     if (slashMenu) document.querySelector(".slash-item.active")?.scrollIntoView({block:"nearest"});
   },[slashMenu,slashIndex]);
   const narrative = useMemo(() => {
+    if (!showInspector) return "";
     if (kind === "note") return deferredBody;
-    if (kind !== "notebook" || !showInspector) return "";
-    return parseNotebook(deferredBody)?.cells.filter(c => c.cell_type === "markdown")
+    if (kind !== "notebook") return "";
+    return notebookCells?.filter(c => c.cell_type === "markdown")
       .map(c => sourceText(c.source)).join("\n\n") || "";
-  }, [kind, deferredBody, showInspector]);
+  }, [kind, deferredBody, showInspector, notebookCells]);
   const outline = useMemo(() => extractOutline(narrative), [narrative]);
   const tags = useMemo(() => extractTags(narrative), [narrative]);
   const activeSnippetsCss = useMemo(
@@ -2044,12 +2129,12 @@ function App() {
 
   const paletteFiles = useMemo(
     () =>
-      entries.map((e) => ({
+      !paletteOpen ? [] : entries.map((e) => ({
         ...e,
         icon: fileIcons[e.kind] || Paperclip,
         kindLabel: t(types[e.kind] || "Arquivo"),
       })),
-    [entries, language],
+    [entries, language, paletteOpen],
   );
 
   const isBookmarked = file?.name ? bookmarks.includes(file.name) : false;
@@ -2058,8 +2143,51 @@ function App() {
     setVersions(await api.historyList(vault.id, draft.current().name));
     setModal("versions");
   });
-  const titleField = file && <FileTitle key={file.name} path={file.name} disabled={busy}
-    rename={renameFromTitle} inputRef={titleRef} />;
+  const renameActive = useAction(renameFromTitle);
+  const titleField = useMemo(() => file && <FileTitle key={file.name} path={file.name} disabled={busy}
+    rename={renameActive} inputRef={titleRef} />, [file, busy, renameActive, language]);
+  const tabStrip = useMemo(() => (
+    <div ref={tabsRef} className="tab-strip" role="tablist" aria-label={t("Abas abertas")}>
+      {openTabs.map((tabName) => {
+        const tabKind = inferKind(kinds, tabName);
+        const TabIcon = fileIcons[tabKind] || FileText;
+        const active = file?.name === tabName;
+        return (
+          <div
+            key={tabName}
+            className={"tab-item" + (active ? " active" : "")}
+          >
+            {active && canvasActive && filesVisible ?
+              <div className="tab-trigger" role="tab" aria-selected="true"
+                aria-label={title(tabName)} title={tabName}><TabIcon size={14}/>{titleField}</div>
+            : <button
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className="tab-trigger"
+              title={tabName}
+              onClick={() => active && !navigation.current ? titleRef.current?.focus() : navigate(tabName)}
+            >
+              <TabIcon size={13} />
+              <span>
+                {["note", "drawing", "board", "notebook"].includes(tabKind) && !/\.canvas$/i.test(tabName)
+                  ? title(tabName)
+                  : leaf(tabName)}
+              </span>
+            </button>}
+            <button
+              type="button"
+              className="tab-close"
+              aria-label={t("Fechar aba ") + leaf(tabName)}
+              onClick={() => closeTab(tabName)}
+            >
+              <X size={11} />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  ), [openTabs, kinds, file, canvasActive, filesVisible, titleField, navigate, closeTab, language]);
   function canvasMenu(event, items) {
     const rect = event.currentTarget.getBoundingClientRect();
     setCtxMenu({ x: rect.left, y: rect.bottom + 4, items });
@@ -2131,46 +2259,7 @@ function App() {
             </div>
           </div>}
           {openTabs.length > 0 ? (
-            <div ref={tabsRef} className="tab-strip" role="tablist" aria-label={t("Abas abertas")}>
-              {openTabs.map((tabName) => {
-                const tabKind = inferKind(entries, tabName);
-                const TabIcon = fileIcons[tabKind] || FileText;
-                const active = file?.name === tabName;
-                return (
-                  <div
-                    key={tabName}
-                    className={"tab-item" + (active ? " active" : "")}
-                  >
-                    {active && canvasActive && filesVisible ?
-                      <div className="tab-trigger" role="tab" aria-selected="true"
-                        aria-label={title(tabName)} title={tabName}><TabIcon size={14}/>{titleField}</div>
-                    : <button
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      className="tab-trigger"
-                      title={tabName}
-                      onClick={() => active ? titleRef.current?.focus() : navigate(tabName)}
-                    >
-                      <TabIcon size={13} />
-                      <span>
-                        {["note", "drawing", "board", "notebook"].includes(tabKind) && !/\.canvas$/i.test(tabName)
-                          ? title(tabName)
-                          : leaf(tabName)}
-                      </span>
-                    </button>}
-                    <button
-                      type="button"
-                      className="tab-close"
-                      aria-label={t("Fechar aba ") + leaf(tabName)}
-                      onClick={() => closeTab(tabName)}
-                    >
-                      <X size={11} />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
+            tabStrip
           ) : (
             <div className="breadcrumb">
               <span>{vault?.name}</span>
@@ -2252,7 +2341,7 @@ function App() {
                 <strong>{t("Favoritos")}</strong>
               </div>
               {validBookmarks.map((bm) => {
-                const bmKind = inferKind(entries, bm);
+                const bmKind = inferKind(kinds, bm);
                 const BmIcon = fileIcons[bmKind] || FileText;
                 return (
                   <button
@@ -2331,7 +2420,7 @@ function App() {
               <>
                 <FileTree visible={visible} active={file?.name} query={query} selectedFolder={selectedFolder}
                   folderColors={folderColors} folderHighlights={folderHighlights} accent={prefs.accent} dark={dark}
-                  draggedPath={draggedEntry?.name} dragOverTarget={dragOverTarget} busy={busy} collapsed={collapsed}
+                  draggedPath={draggedEntry?.name} dragOverTarget={dragOverTarget} busy={busy && !navigation.current} collapsed={collapsed}
                   navigate={navigate} openEntryContextMenu={openEntryContextMenu} language={language}
                   setDraggedEntry={setDraggedEntry} setDragOverTarget={setDragOverTarget}
                   collapse={collapse} setSelectedFolder={setSelectedFolder} />
@@ -2819,13 +2908,7 @@ function App() {
                           text={deferredBody}
                           hit={hit}
                           onMissing={setLinkPrompt}
-                          onTask={(line, source) => {
-                            if (busy || source !== body) return;
-                            const next = toggleTask(source,line);
-                            if (next === source) return;
-                            edit(next);
-                            setTaskUndo({source,next});
-                          }}
+                          onTask={togglePreviewTask}
                           file={file.name}
                           vault={vault.id}
                           entries={entries}
@@ -2843,7 +2926,9 @@ function App() {
 
                 {kind === "notebook" && (
                   <Suspense fallback={<p className="hint">{t("Notebook Jupyter")}</p>}>
-                    <Notebook key={file.viewId} tools={notebookTools} storageKey={vault.storageKey} initial={file.content} file={file.name}
+                    <Notebook key={file.viewId} revision={file.revision}
+                      onNotebookCells={showInspector ? setNotebookCells : undefined}
+                      tools={notebookTools} storageKey={vault.storageKey} initial={file.content} file={file.name}
                       layout={mdLayout}
                       vault={vault.id} entries={entries} dark={dark} notify={notify}
                       change={edit} navigate={navigate} onMissing={setLinkPrompt}
@@ -2856,31 +2941,33 @@ function App() {
                 {legacyCanvas && <CanvasReader content={file.content} busy={busy}
                   convert={(warnings) => { setConversion(warnings); setModal("convert"); }} />}
                 {kind === "board" && !legacyCanvas && (
-                  <Board
-                    canvasHeader={canvasHeader} canvasOptions={canvasOptions} setFreeCanvas={setFreeCanvas}
-                    setWorkspace={setWorkspace}
-                    onSource={revealSource}
-                    onMissing={setLinkPrompt}
-                    key={file.viewId}
-                    initial={file.content}
-                    file={file.name}
-                    vault={vault.id}
-                    vaultName={vault.storageKey}
-                    entries={entries}
-                    draggedEntry={draggedEntry}
-                    dark={dark || workspace==="map"}
-                    boardBg={prefs.boardBg || "dots"}
-                    change={edit}
-                    navigate={navigate}
-                    notify={notify}
-                    onVaultChange={async () => {
-                      if (!vault) return;
-                      try {
-                        const list = await api.list(vault.id);
-                        if (vault.id === scope.current?.id) setEntries(list);
-                      } catch {}
-                    }}
-                  />
+                  <Suspense fallback={<p className="hint">{t("Abrindo caderno…")}</p>}>
+                    <Board
+                      canvasHeader={canvasHeader} canvasOptions={canvasOptions} setFreeCanvas={setFreeCanvas}
+                      setWorkspace={setWorkspace}
+                      onSource={revealSource}
+                      onMissing={setLinkPrompt}
+                      key={file.viewId}
+                      initial={file.content}
+                      file={file.name}
+                      vault={vault.id}
+                      vaultName={vault.storageKey}
+                      entries={entries}
+                      draggedEntry={draggedEntry}
+                      dark={dark || workspace==="map"}
+                      boardBg={prefs.boardBg || "dots"}
+                      change={edit}
+                      navigate={navigate}
+                      notify={notify}
+                      onVaultChange={async () => {
+                        if (!vault) return;
+                        try {
+                          const list = await api.list(vault.id);
+                          if (vault.id === scope.current?.id) setEntries(list);
+                        } catch {}
+                      }}
+                    />
+                  </Suspense>
                 )}
 
                 {kind === "drawing" && (
@@ -2938,22 +3025,26 @@ function App() {
                   </Suspense>
                 )}
                 {kind === "html" && (
-                  <HtmlViewer
-                    key={file.viewId}
-                    revision={draft.current()?.revision}
-                    vault={vault.id}
-                    vaultName={vault.storageKey}
-                    body={body}
-                    busy={busy}
-                    edit={edit}
-                    file={file.name}
-                    boards={boardsList}
-                    onPinToBoard={pinToBoard}
-                  />
+                  <Suspense fallback={<p className="hint">{t("Abrindo caderno…")}</p>}>
+                    <HtmlViewer
+                      key={file.viewId}
+                      revision={draft.current()?.revision}
+                      vault={vault.id}
+                      vaultName={vault.storageKey}
+                      body={body}
+                      busy={busy}
+                      edit={edit}
+                      file={file.name}
+                      boards={boardsList}
+                      onPinToBoard={pinToBoard}
+                    />
+                  </Suspense>
                 )}
 
                 {kind === "word" && (
-                  <WordViewer key={file.viewId} vault={vault.id} vaultName={vault.storageKey} file={file.name} />
+                  <Suspense fallback={<p className="hint">{t("Abrindo caderno…")}</p>}>
+                    <WordViewer key={file.viewId} vault={vault.id} vaultName={vault.storageKey} file={file.name} />
+                  </Suspense>
                 )}
 
                 {kind === "attachment" && (
@@ -2986,6 +3077,10 @@ function App() {
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    if (kind === "notebook") {
+                                      document.dispatchEvent(new CustomEvent("solaris:notebook-heading", { detail: i }));
+                                      return;
+                                    }
                                     if (kind === "note" && mode === "edit") setMode("split");
                                     requestAnimationFrame(() => {
                                       document
@@ -3142,7 +3237,7 @@ function App() {
         />
       )}
 
-      {modal === "versions" && versions && <VersionHistory name={file.name} current={body}
+      {modal === "versions" && versions && <VersionHistory name={file.name} current={draft.materialize()}
         vault={vault.id} initial={versions} busy={busy} close={()=>setModal("")} Modal={Modal}
         restore={async id=>{
           const copy=await api.historyRestore(vault.id,file.name,id);

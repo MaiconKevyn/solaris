@@ -8,7 +8,22 @@ import remarkGfm from "remark-gfm";
 import DOMPurify from "dompurify";
 import { Check, Code2, Copy, ExternalLink, GitFork, LayoutGrid, PenTool } from "lucide-react";
 import ExcalidrawPreview from "./ExcalidrawPreview";
-import { mermaidSvgCache } from "./renderCache";
+import { createLru, mermaidSvgCache } from "./renderCache";
+
+// Raw syntax only, keyed by the exact source. All transforms (including
+// links, tasks and search marks) run against a private tree on every mount.
+const syntax = createLru(8, 16 * 1024 * 1024, source => source.length * 64);
+function cachedSyntax() {
+  const parse = this.parser;
+  this.parser = (source, file) => {
+    if (source.length < 4096 || source.length > 200000) return parse(source, file);
+    const cached = syntax.get(source);
+    if (cached) return structuredClone(cached);
+    const tree = parse(source, file);
+    syntax.set(source, structuredClone(tree));
+    return tree;
+  };
+}
 
 function vaultImageUrl(vaultId, filePath) {
   return (
@@ -639,7 +654,7 @@ const Preview = memo(function Preview({
     >
       <LinkContext.Provider value={{ vault, file, entries, notify, navigate, onMissing, compact }}>
       <Markdown
-        remarkPlugins={[remarkGfm, wikiLinks, highlights, softLineBreaks]}
+        remarkPlugins={[remarkGfm, cachedSyntax, wikiLinks, highlights, softLineBreaks]}
         rehypePlugins={[annotate]}
         components={{
           input({node, checked, ...props}) {

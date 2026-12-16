@@ -1,4 +1,5 @@
-export const parent = (path) => path?.substring(0, path.lastIndexOf("/")) || "";
+import { parent } from "../desktop/entries.mjs";
+export { parent, insertFile } from "../desktop/entries.mjs";
 
 // The vault lists folders first, in depth-first order. Sort only siblings,
 // keeping each subtree together and unranked entries in their original order.
