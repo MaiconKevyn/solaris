@@ -126,12 +126,36 @@ await withApp(async (c) => {
   const vp = p.locator(".board-viewport");
   const scroll = async (x, y) =>
     vp.evaluate((el, [x, y]) => el.scrollTo(x, y), [x, y]);
+  const first = p.locator('[data-node-id="n0"]');
+  await first.locator(".prose").waitFor();
+  const drag = async (x, y, dx, dy) => {
+    await p.mouse.move(x, y);
+    await p.mouse.down();
+    await p.mouse.move(x + dx, y + dy, { steps: 8 });
+    await p.mouse.up();
+  };
+  const bounds = await first.boundingBox();
+  await drag(bounds.x + 9, bounds.y + 13, -10, -8);
+  const grip = await first.locator('[data-direction="se"]').boundingBox();
+  await drag(grip.x + grip.width / 2, grip.y + grip.height / 2, -40, -30);
+  const expected = [20, 22, 280, 210];
+  await eventually(async () => assert.deepEqual(await first.evaluate(el =>
+    [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight]), expected));
+  const port = await first.locator('.connection-port[data-side="right"]').boundingBox();
+  await drag(port.x + port.width / 2, port.y + port.height / 2, 140, 0);
+  await eventually(async () => assert.equal(await p.locator(".board-edge-line").count(), 2));
+  const view = await vp.boundingBox();
+  await btn("Mão").click();
+  await drag(view.x + 340, view.y + 250, -150, -120);
+  await btn("Selecionar").click();
+  await eventually(async () => assert.deepEqual(await vp.evaluate(el =>
+    [el.scrollLeft, el.scrollTop]), [150, 120]));
   await scroll(2600, 2010);
   await p.locator('[data-node-id="n99"] .prose').waitFor();
-  await p.locator('[data-node-id="n0"][data-deferred]').waitFor();
   await p
     .locator('[data-node-id="n99"] .board-box-head')
     .click({ position: { x: 9, y: 13 } });
+  await p.locator('[data-node-id="n0"][data-deferred]').waitFor();
   await scroll(0, 0);
   await p.locator('[data-node-id="n0"] .prose').waitFor();
   await p.locator('[data-node-id="n99"].selected .prose').waitFor();
@@ -155,13 +179,15 @@ await withApp(async (c) => {
     assert.equal(await p.locator(".board-box").count(), 100),
   );
   await open("Longo.pdf");
-  assert.deepEqual(
-    JSON.parse(await c.read("Mapa.sboard")).nodes.map((n) => n.text),
-    nodes.map((n) => n.text),
-  );
+  const map = JSON.parse(await c.read("Mapa.sboard"));
+  assert.deepEqual(map.nodes.map(n => n.text), nodes.map(n => n.text));
+  const { x, y, width, height } = map.nodes[0];
+  assert.deepEqual([x, y, width, height], expected);
+  assert.equal(map.edges.length, 2);
+  assert.ok(map.edges.some(e => e.fromNode === "n0" && e.toNode === "n1"));
   await p.locator('[data-page="87"] .pdf-annot-svg path').waitFor({state:"attached"});
   await eventually(async () => assert.equal(await jump.inputValue(), "87"));
-  console.log("11 · 100 blocos, suspensão, seleção, zoom, colar e desfazer");
+  console.log("11 · 100 blocos, arraste, tamanho, conexão, câmera, suspensão, seleção, zoom, colar e desfazer");
 
   // Replace an inactive PDF under the same path before the cached tab expires.
   await open("Mapa.sboard");

@@ -20,6 +20,8 @@ export default function DrawingViewport({ view = fit, active, save, finish, open
   const drag = useRef(null);
   const [draft, setDraft] = useState(null);
   const current = draft || view;
+  const frame = useRef(null);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
   const wheelTime = useRef(-Infinity);
 
   function zoomTo(value, x = 0, y = 0, history = true) {
@@ -33,6 +35,8 @@ export default function DrawingViewport({ view = fit, active, save, finish, open
     if (!active) {
       wheelTime.current = -Infinity;
       drag.current = null;
+      cancelAnimationFrame(frame.current);
+      frame.current = null;
       setDraft(null);
       return;
     }
@@ -54,9 +58,27 @@ export default function DrawingViewport({ view = fit, active, save, finish, open
   function pan(e) {
     const start = drag.current;
     if (!start || start.id !== e.pointerId) return;
-    setDraft(drawingView({ zoom: view.zoom,
+    start.next = drawingView({
+      zoom: view.zoom,
       x: view.x + (e.clientX - start.x) / start.rect.width,
-      y: view.y + (e.clientY - start.y) / start.rect.height }));
+      y: view.y + (e.clientY - start.y) / start.rect.height,
+    });
+    if (frame.current === null) frame.current = requestAnimationFrame(() => {
+      frame.current = null;
+      setDraft(start.next);
+    });
+  }
+
+  function finishPan(e) {
+    const start = drag.current;
+    if (start?.id !== e.pointerId) return;
+    if (e.type === "pointerup" && (start.next || start.x !== e.clientX || start.y !== e.clientY))
+      pan(e);
+    cancelAnimationFrame(frame.current);
+    frame.current = null;
+    drag.current = null;
+    if (start.next && active) save(start.next, true);
+    setDraft(null);
   }
 
   return <div className="box-excalidraw-stage">
@@ -70,12 +92,8 @@ export default function DrawingViewport({ view = fit, active, save, finish, open
         drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, rect: e.currentTarget.getBoundingClientRect() };
       }}
       onPointerMove={pan}
-      onLostPointerCapture={e => {
-        if (drag.current?.id !== e.pointerId) return;
-        drag.current = null;
-        if (draft && active) save(draft, true);
-        setDraft(null);
-      }}>
+      onPointerUp={finishPan}
+      onLostPointerCapture={finishPan}>
       <ExcalidrawPreview {...preview} allowQuickEdit={!active && preview.allowQuickEdit} />
     </div>
     {active && <div className="drawing-view-controls" onMouseDown={e => e.stopPropagation()}>

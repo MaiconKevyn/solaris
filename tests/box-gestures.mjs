@@ -34,6 +34,26 @@ for (const type of ["Excalidraw", "HTML"]) {
       assert.deepEqual([saved.width, saved.height], [after.width, after.height]);
       assert.deepEqual([saved.x, saved.y], await box.evaluate(el => [el.offsetLeft, el.offsetTop]));
     });
+    // Force release in the same task as movement, before any frame can run.
+    // The release position differs from the last sample.
+    const expected = await box.locator(".board-box-head").evaluate(header => {
+      const frame = header.closest(".board-box");
+      const { x, y } = header.getBoundingClientRect();
+      const start = { clientX: x + 9, clientY: y + 13, bubbles: true, button: 0 };
+      const final = [frame.offsetLeft + 30, frame.offsetTop + 20];
+      header.dispatchEvent(new MouseEvent("mousedown", start));
+      for (const [type, dx, dy] of [["pointermove", 7, 4], ["pointerup", 30, 20]]) {
+        window.dispatchEvent(new PointerEvent(type, {
+          isPrimary: true, clientX: start.clientX + dx, clientY: start.clientY + dy,
+        }));
+      }
+      return final;
+    });
+    await eventually(async () => {
+      const [saved] = JSON.parse(await c.read(file)).nodes;
+      assert.deepEqual([saved.x, saved.y], expected);
+      assert.deepEqual(await box.evaluate(el => [el.offsetLeft, el.offsetTop]), expected);
+    });
     await title.click();
     await p.keyboard.press("Meta+a");
     await p.keyboard.type("Teste");

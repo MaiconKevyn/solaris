@@ -1,10 +1,107 @@
 import React, { useId, useLayoutEffect, useRef, useState } from "react";
+import { useLanguage } from "./useLanguage";
 import { Trash2, X } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
 import { anchor, connectionPath, measureGridBoxes, sides } from "./connections.mjs";
 
+// Nodes keep their identities across unrelated drags. Only recompute a path
+// when an endpoint, the edge itself or its active state has changed.
+const Edge = React.memo(function Edge({ a, b, grid, edge, prefix, index, edit, active, editLabel }) {
+  const {
+    d,
+    label: [x, y],
+  } = connectionPath(a, b, edge, grid);
+  const color = edge.color || "var(--connector-color, var(--accent))";
+  const id = prefix + "-" + index;
+  const marker = "url(#" + id + ")";
+  const size = 8 + Math.min(edge.width, 4);
+  const horizontal = Math.abs(a.y - b.y) < Math.min(a.height, b.height) / 2 && y > Math.min(a.y, b.y);
+  const beside = !horizontal && Math.abs(a.x - b.x) < Math.min(a.width, b.width) / 2;
+  return (
+    <g
+      className={edit ? "board-edge-group" : undefined}
+      data-active={active || undefined}
+      onMouseDown={edit ? (e) => e.stopPropagation() : undefined}
+      onDoubleClick={edit ? (e) => e.stopPropagation() : undefined}
+      onClick={edit ? (e) => edit(edge.id, e) : undefined}
+    >
+      {edge.direction !== "none" && (
+        <defs>
+          <marker
+            id={id}
+            markerWidth={size}
+            markerHeight={size}
+            refX="10"
+            refY="5"
+            viewBox="0 0 10 10"
+            markerUnits="userSpaceOnUse"
+            orient="auto-start-reverse"
+          >
+            <path d="M0 0 10 5 0 10Z" fill={color} />
+          </marker>
+        </defs>
+      )}
+      <path
+        className={edit ? "board-edge-line" : "export-edge"}
+        d={d}
+        fill="none"
+        style={{
+          stroke: color,
+          strokeWidth: edge.width,
+          strokeDasharray: edge.dashed ? "7 5" : "none",
+          strokeLinejoin: "round",
+        }}
+        markerStart={["reverse", "both"].includes(edge.direction) ? marker : undefined}
+        markerEnd={["forward", "both"].includes(edge.direction) ? marker : undefined}
+      />
+      {edit && (
+        <path className="board-edge-hit" d={d}>
+          <title>{editLabel}</title>
+        </path>
+      )}
+      {edge.label && (
+        <foreignObject
+          x={beside ? x + 8 : x - 120}
+          y={horizontal ? y - 45 : y - 30}
+          width="240"
+          height="60"
+        >
+          <div
+            xmlns="http://www.w3.org/1999/xhtml"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: beside ? "start" : "center",
+              height: "100%",
+            }}
+          >
+            <span
+              className="board-edge-label"
+              title={edge.label}
+              style={{
+                color: "var(--fg,#292b26)",
+                background: "var(--card,white)",
+                padding: "2px 4px",
+                borderRadius: 4,
+                font: "600 12px/15px system-ui",
+                textAlign: "center",
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}
+            >
+              {edge.label}
+            </span>
+          </div>
+        </foreignObject>
+      )}
+    </g>
+  );
+});
+
 export function Connections({ boxes, edges, grid, prefix, edit, active, drag }) {
-  const nodes = new Map(boxes.map((n) => [n.id, n]));
+  const nodes = React.useMemo(() => new Map(boxes.map((n) => [n.id, n])), [boxes]);
+  const editLabel = edit && t("Editar conexão");
   const source = nodes.get(drag?.id);
   const start = source && anchor(source, drag.side);
   return (
@@ -13,97 +110,8 @@ export function Connections({ boxes, edges, grid, prefix, edit, active, drag }) 
         const a = nodes.get(edge.fromNode),
           b = nodes.get(edge.toNode);
         if (!a || !b) return null;
-        const {
-          d,
-          label: [x, y],
-        } = connectionPath(a, b, edge, grid);
-        const color = edge.color || "var(--connector-color, var(--accent))";
-        const id = prefix + "-" + index;
-        const marker = "url(#" + id + ")";
-        const size = 8 + Math.min(edge.width, 4);
-        const horizontal = Math.abs(a.y - b.y) < Math.min(a.height, b.height) / 2 && y > Math.min(a.y, b.y);
-        const beside = !horizontal && Math.abs(a.x - b.x) < Math.min(a.width, b.width) / 2;
-        return (
-          <g
-            key={edge.id}
-            className={edit ? "board-edge-group" : undefined}
-            data-active={active === edge.id || undefined}
-            onMouseDown={edit ? (e) => e.stopPropagation() : undefined}
-            onDoubleClick={edit ? (e) => e.stopPropagation() : undefined}
-            onClick={edit ? (e) => edit(edge.id, e) : undefined}
-          >
-            {edge.direction !== "none" && (
-              <defs>
-                <marker
-                  id={id}
-                  markerWidth={size}
-                  markerHeight={size}
-                  refX="10"
-                  refY="5"
-                  viewBox="0 0 10 10"
-                  markerUnits="userSpaceOnUse"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M0 0 10 5 0 10Z" fill={color} />
-                </marker>
-              </defs>
-            )}
-            <path
-              className={edit ? "board-edge-line" : "export-edge"}
-              d={d}
-              fill="none"
-              style={{
-                stroke: color,
-                strokeWidth: edge.width,
-                strokeDasharray: edge.dashed ? "7 5" : "none",
-                strokeLinejoin: "round",
-              }}
-              markerStart={["reverse", "both"].includes(edge.direction) ? marker : undefined}
-              markerEnd={["forward", "both"].includes(edge.direction) ? marker : undefined}
-            />
-            {edit && (
-              <path className="board-edge-hit" d={d}>
-                <title>{t("Editar conexão")}</title>
-              </path>
-            )}
-            {edge.label && (
-              <foreignObject
-                x={beside ? x + 8 : x - 120}
-                y={horizontal ? y - 45 : y - 30}
-                width="240"
-                height="60"
-              >
-                <div
-                  xmlns="http://www.w3.org/1999/xhtml"
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: beside ? "start" : "center",
-                    height: "100%",
-                  }}
-                >
-                  <span
-                    className="board-edge-label"
-                    title={edge.label}
-                    style={{
-                      color: "var(--fg,#292b26)",
-                      background: "var(--card,white)",
-                      padding: "2px 4px",
-                      borderRadius: 4,
-                      font: "600 12px/15px system-ui",
-                      textAlign: "center",
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {edge.label}
-                  </span>
-                </div>
-              </foreignObject>
-            )}
-          </g>
-        );
+        return <Edge key={edge.id} a={a} b={b} edge={edge} grid={grid}
+          prefix={prefix} index={index} edit={edit} editLabel={editLabel} active={active === edge.id} />;
       })}
       {source && (
         <line
@@ -122,6 +130,7 @@ export function Connections({ boxes, edges, grid, prefix, edit, active, drag }) 
 }
 
 export function ConnectionLayer({ board, ...props }) {
+  useLanguage();
   const svg = useRef(null);
   const prefix = useId();
   const grid = board.layout === "grid";
@@ -150,14 +159,20 @@ export function ConnectionLayer({ board, ...props }) {
 }
 
 export function ConnectionPorts({ id, zoom, drag, setDrag, drop }) {
-  function position(e) {
-    const surface = e.currentTarget.closest(".board-bento, .board-canvas-inner");
+  const scheduled = useRef(null);
+  function cancelPreview() {
+    if (scheduled.current) cancelAnimationFrame(scheduled.current.frame);
+    scheduled.current = null;
+  }
+  useLayoutEffect(() => cancelPreview, []);
+  function position(e, port = e.currentTarget) {
+    const surface = port.closest(".board-bento, .board-canvas-inner");
     const rect = surface.getBoundingClientRect();
     const hit = document.elementFromPoint(e.clientX, e.clientY);
     const target = surface.contains(hit) ? hit.closest(".board-box")?.dataset.nodeId : null;
     return {
       id,
-      side: e.currentTarget.dataset.side,
+      side: port.dataset.side,
       target,
       targetSide: hit?.closest(".connection-port")?.dataset.side,
       inside: surface.closest(".board-viewport").contains(hit),
@@ -180,16 +195,28 @@ export function ConnectionPorts({ id, zoom, drag, setDrag, drop }) {
         setDrag({ ...position(e), start: [e.clientX, e.clientY] });
       }}
       onPointerMove={(e) => {
-        if (drag && e.currentTarget.hasPointerCapture(e.pointerId))
-          setDrag({ ...position(e), start: drag.start });
+        const port = e.currentTarget;
+        if (!drag || !port.hasPointerCapture(e.pointerId)) return;
+        if (scheduled.current) {
+          scheduled.current.event = e;
+          return;
+        }
+        const frame = requestAnimationFrame(() => {
+          const { event } = scheduled.current;
+          scheduled.current = null;
+          if (port.hasPointerCapture(event.pointerId))
+            setDrag({ ...position(event, port), start: drag.start });
+        });
+        scheduled.current = { frame, event: e };
       }}
       onPointerUp={(e) => {
         if (!drag || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+        cancelPreview();
         const [x, y] = drag.start;
         if (Math.hypot(x - e.clientX, y - e.clientY) > 4) drop(position(e), e);
         setDrag(null);
       }}
-      onLostPointerCapture={() => setDrag(null)}
+      onLostPointerCapture={() => { cancelPreview(); setDrag(null); }}
       onMouseDown={(e) => e.stopPropagation()}
     />
   ));

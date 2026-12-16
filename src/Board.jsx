@@ -99,6 +99,27 @@ import { getViewState, patchViewState } from "./viewState";
 
 const Drawing = lazy(() => import("./Drawing"));
 
+// Keep only the latest pointer sample between frames. Never leave the final
+// coordinates waiting on a frame after release or let them reach a new drag.
+function gestureFrame(apply) {
+  let frame = null, pending = null;
+  function cancel() {
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = pending = null;
+  }
+  function flush(event = pending) {
+    cancel();
+    if (event) apply(event);
+  }
+  return {
+    move(event) {
+      pending = event;
+      if (frame === null) frame = requestAnimationFrame(() => flush());
+    },
+    flush, cancel,
+  };
+}
+
 export function vaultFileUrl(vaultId, filePath) {
   return (
     "solaris://vault/" +
@@ -386,6 +407,14 @@ function FittedBoxText({ text, zoom, editing, children }) {
   );
 }
 
+function BoxMarkdown({ id, update, select, ...props }) {
+  const toggle = useCallback((line, source) => {
+    select(new Set([id]));
+    update(id, { text: toggleTask(source, line) }, true);
+  }, [id, update, select]);
+  return <Preview {...props} onTask={update ? toggle : undefined} compact />;
+}
+
 function StickyPaper({ node, scale, onSource, update }) {
   const paper = useRef(null);
   const field = useRef(null);
@@ -579,6 +608,14 @@ export default function Board({
   const [linkDrag, setLinkDrag] = useState(null);
   const [connectionPopup, setConnectionPopup] = useState(null);
   const closeConnection = useCallback(() => setConnectionPopup(null), []);
+  const editConnection = useCallback((id, e) => {
+    setSelectedIds(new Set());
+    const style = getComputedStyle(e.currentTarget);
+    setConnectionPopup({
+      id, x: e.clientX, y: e.clientY,
+      accent: style.getPropertyValue("--connector-color").trim() || style.getPropertyValue("--accent").trim(),
+    });
+  }, []);
   const [connectMode, setConnectMode] = useState(false);
   const [connectFrom, setConnectFrom] = useState(null);
   const [pointerTool, setPointerTool] = useState("select");
@@ -1008,7 +1045,7 @@ export default function Board({
 
   // Pan & Marquee selection drag handlers
   useEffect(() => {
-    const onMove = (e) => {
+    const frame = gestureFrame((e) => {
       const vp = viewportRef.current;
       if (!vp) return;
       const p = panRef.current;
@@ -1036,8 +1073,13 @@ export default function Board({
         const nextSel = m.additive ? new Set([...m.baseSelection, ...hits]) : new Set(hits);
         setSelectedIds(nextSel);
       }
+    });
+    const onMove = (e) => {
+      if (panRef.current || marqueeRef.current) frame.move(e);
     };
-    const onUp = () => {
+    const onUp = (e) => {
+      if (!panRef.current && !marqueeRef.current) return;
+      frame.flush(e.type === "mouseup" ? e : undefined);
       if (panRef.current) {
         panRef.current = null;
         setPanning(false);
@@ -1053,7 +1095,10 @@ export default function Board({
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
+    window.addEventListener("blur", onUp);
     return () => {
+      frame.cancel();
+      window.removeEventListener("blur", onUp);
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
     };
@@ -1079,7 +1124,9 @@ export default function Board({
     patchViewState(vaultName, viewKey, { zoom });
   }, [vaultName, file, zoom]);
   const newBoxRef = useRef(null);
-  const needsSeparation = useMemo(() => hasOverlap(board?.nodes || []), [board?.nodes]);
+  const interactionRef = useRef(null);
+  const restingNodes = interactionRef.current?.snapshot.nodes || board?.nodes;
+  const needsSeparation = useMemo(() => hasOverlap(restingNodes || []), [restingNodes]);
   const canvasWidth = () => (viewportRef.current?.clientWidth || 1100) / zoom;
   useLayoutEffect(() => {
     if (!newBoxRef.current) return;
@@ -1088,10 +1135,19 @@ export default function Board({
     });
     newBoxRef.current = null;
   }, [selectedIds]);
-  const interactionRef = useRef(null);
   const bgMenuRef = useRef(null);
   const boardRef = useRef(board);
-  boardRef.current = board;
+  // Pointer-up and a navigation command may arrive before React paints the
+  // last frame. Keep one authoritative immutable snapshot for both consumers.
+  const replaceBoard = useCallback((next) => {
+    boardRef.current = next;
+    setBoard(next);
+  }, []);
+  const changeRef = useRef(change);
+  changeRef.current = change;
+  const persist = useCallback((snapshot) => {
+    changeRef.current(() => JSON.stringify(snapshot, null, 2));
+  }, []);
   const undoRef = useRef(null);
   const redoRef = useRef(null);
   const duplicateSelectionRef = useRef(null);
@@ -1116,125 +1172,126 @@ export default function Board({
     };
   }, [bgMenuOpen]);
 
-  const commit = (updater, recordUndo = true) => {
-    setBoard((prev) => {
-      if (!prev) return prev;
-      if (recordUndo) {
-        setUndoStack((u) => [...u.slice(-39), prev]);
-        setRedoStack([]);
-      }
-      const next = typeof updater === "function" ? updater(prev) : updater;
-      change(JSON.stringify(next, null, 2));
-      return next;
-    });
-  };
+  const commit = useCallback((updater, recordUndo = true) => {
+    const prev = boardRef.current;
+    if (!prev) return;
+    const next = typeof updater === "function" ? updater(prev) : updater;
+    if (next === prev) return;
+    if (recordUndo) {
+      setUndoStack((u) => [...u.slice(-39), prev]);
+      setRedoStack([]);
+    }
+    replaceBoard(next);
+    persist(next);
+  }, [persist, replaceBoard]);
+
+  const updateNode = useCallback((id, patch, recordUndo = false) => {
+    commit((prev) => ({
+      ...prev,
+      nodes: prev.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)),
+    }), recordUndo);
+  }, [commit]);
 
   const handleUndo = () => {
     if (!undoStack.length) return;
     const prev = undoStack[undoStack.length - 1];
     setUndoStack((u) => u.slice(0, -1));
-    setRedoStack((r) => [...r, boardRef.current]);
-    setBoard(prev);
-    change(JSON.stringify(prev, null, 2));
+    const current = boardRef.current;
+    setRedoStack((r) => [...r, current]);
+    replaceBoard(prev);
+    persist(prev);
   };
 
   const handleRedo = () => {
     if (!redoStack.length) return;
     const next = redoStack[redoStack.length - 1];
     setRedoStack((r) => r.slice(0, -1));
-    setUndoStack((u) => [...u, boardRef.current]);
-    setBoard(next);
-    change(JSON.stringify(next, null, 2));
+    const current = boardRef.current;
+    setUndoStack((u) => [...u, current]);
+    replaceBoard(next);
+    persist(next);
   };
   undoRef.current = handleUndo;
   redoRef.current = handleRedo;
 
   useEffect(() => {
-    const onMove = (e) => {
+    const frame = gestureFrame((e) => {
       const act = interactionRef.current;
-      if (!act || !e.isPrimary) return;
+      const prev = boardRef.current;
+      if (!act || !prev || (act.x === e.clientX && act.y === e.clientY)) return;
       const dx = (e.clientX - act.startX) / act.zoom;
       const dy = (e.clientY - act.startY) / act.zoom;
-      if (act.title && !act.moved && Math.hypot(dx, dy) < 3) return;
-      act.moved = act.moved || Math.abs(dx) > 1 || Math.abs(dy) > 1;
+      if (!act.moved && Math.hypot(dx, dy) < (act.title ? 3 : 1)) return;
+      act.moved = true;
+      act.x = e.clientX;
+      act.y = e.clientY;
       const snap = snapRef.current ? 20 : 0;
-      const isPages = boardRef.current?.layout === "pages";
+      const isPages = prev.layout === "pages";
       const maxWidth = isPages ? PAGE_WIDTH - PAGE_PAD : Infinity;
-
-      const leftEdge = !companion && boardRef.current?.layout === "canvas" ? 0 : 12;
-      if (act.kind === "resize" && act.original.type === "freeText") {
-        const text = resizeBoardText(act.original, act.snapshot.nodes, act.direction, dx, dy,
-          maxWidth, isPages ? PAGE_PAD : leftEdge);
-        setBoard(prev => prev && ({ ...prev, nodes: prev.nodes.map(n => n.id === act.id ? text : n) }));
-        ensureInfiniteExtent();
-        return;
-      }
+      const leftEdge = !companion && prev.layout === "canvas" ? 0 : 12;
+      let nodes;
       if (act.kind === "group-drag") {
-        setBoard((prev) => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            nodes: moveGroup(act.origNodes, act.selectedSet, dx, dy, snap, maxWidth, leftEdge),
-          };
+        nodes = moveGroup(act.snapshot.nodes, act.selectedSet, dx, dy, snap, maxWidth, leftEdge);
+      } else {
+        nodes = prev.nodes.map((n) => {
+          if (n.id !== act.id) return n;
+          if (act.kind === "resize") {
+            if (n.type === "freeText")
+              return resizeBoardText(act.original, act.snapshot.nodes, act.direction, dx, dy,
+                maxWidth, isPages ? PAGE_PAD : leftEdge);
+            return { ...n, ...resizeBox(act.original, prev.nodes, act.direction, dx, dy, maxWidth, leftEdge) };
+          }
+          const minX = isPages ? PAGE_PAD : leftEdge;
+          let nextX = Math.max(minX, Math.round(act.origX + dx));
+          let nextY = Math.max(12, Math.round(act.origY + dy));
+          if (snap) {
+            nextX = Math.max(minX, Math.round(nextX / snap) * snap);
+            nextY = Math.max(12, Math.round(nextY / snap) * snap);
+          }
+          if (isPages) nextX = Math.min(Math.max(PAGE_PAD, maxWidth - n.width), nextX);
+          return limitMove(n, prev.nodes, { x: nextX, y: nextY });
         });
-        ensureInfiniteExtent();
-        return;
       }
-
-      setBoard((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          nodes: prev.nodes.map((n) => {
-            if (n.id !== act.id) return n;
-            if (act.kind === "resize") {
-              const bounds = resizeBox(act.original, prev.nodes, act.direction, dx, dy, maxWidth, leftEdge);
-              return { ...n, ...bounds };
-            }
-            const minX = isPages ? PAGE_PAD : leftEdge;
-            let nextX = Math.max(minX, Math.round(act.origX + dx));
-            if (isPages) {
-              nextX = Math.min(Math.max(PAGE_PAD, PAGE_WIDTH - PAGE_PAD - n.width), nextX);
-            }
-            let nextY = Math.max(12, Math.round(act.origY + dy));
-            if (snap) {
-              nextX = Math.max(minX, Math.round(nextX / snap) * snap);
-              if (isPages) {
-                nextX = Math.min(Math.max(PAGE_PAD, PAGE_WIDTH - PAGE_PAD - n.width), nextX);
-              }
-              nextY = Math.max(12, Math.round(nextY / snap) * snap);
-            }
-            return limitMove(n, prev.nodes, { x: nextX, y: nextY });
-          }),
-        };
-      });
+      replaceBoard({ ...prev, nodes });
       ensureInfiniteExtent();
+    });
+    const onMove = (e) => {
+      if (interactionRef.current && e.isPrimary) frame.move(e);
     };
     const onUp = (e) => {
       const act = interactionRef.current;
-      if (!act || !e.isPrimary) return;
+      if (!act || (e.type !== "blur" && !e.isPrimary)) return;
+      frame.flush(e.type === "pointerup" ? e : undefined);
       interactionRef.current = null;
-      if (act.title && !act.moved) {
+      if (!act.moved) {
         if (act.editOnClick && e.type === "pointerup") act.title.focus({ preventScroll: true });
         return;
       }
-      if (act.moved && act.snapshot) {
-        setUndoStack((u) => [...u.slice(-39), act.snapshot]);
-        setRedoStack([]);
-      }
-      if (boardRef.current) {
-        change(JSON.stringify(boardRef.current, null, 2));
-      }
+      setUndoStack((u) => [...u.slice(-39), act.snapshot]);
+      setRedoStack([]);
+      persist(boardRef.current);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
+    window.addEventListener("blur", onUp);
     return () => {
+      frame.cancel();
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("blur", onUp);
     };
-  }, [change, companion]);
+  }, [replaceBoard, persist, companion, ensureInfiniteExtent]);
+
+  const { imageEntries, latexEntries, pdfEntries, htmlEntries } = useMemo(() => ({
+    imageEntries: entries.filter(
+      (e) => e.kind === "attachment" && /\.(png|jpe?g|webp|gif|avif|svg)$/i.test(e.name),
+    ),
+    latexEntries: entries.filter(e => e.kind === "latex"),
+    pdfEntries: entries.filter(e => e.kind === "pdf"),
+    htmlEntries: entries.filter(e => e.kind === "html"),
+  }), [entries]);
 
   React.useImperativeHandle(insertRef, () => (spec) => addNode(spec.type, null, spec));
   if (!board) {
@@ -1244,13 +1301,6 @@ export default function Board({
       </div>
     );
   }
-
-  const imageEntries = entries.filter(
-    (e) => e.kind === "attachment" && /\.(png|jpe?g|webp|gif|avif|svg)$/i.test(e.name),
-  );
-  const latexEntries = entries.filter(e => e.kind === "latex");
-  const pdfEntries = entries.filter((e) => e.kind === "pdf");
-  const htmlEntries = entries.filter((e) => e.kind === "html");
 
   const addNode = (type, atPoint = null, spec = {}, origin = null) => {
     if (freeCanvas || type === "shape" || type === "freeText") chooseTool("select");
@@ -1380,13 +1430,6 @@ export default function Board({
         connectMode || pointerTool !== "select" || expandedExcalidrawId)) setFramingId(null);
   }, [framingId, selectedIds, connectMode, pointerTool, expandedExcalidrawId]);
 
-  const updateNode = (id, patch, recordUndo = false) => {
-    commit((prev) => ({
-      ...prev,
-      nodes: prev.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)),
-    }), recordUndo);
-  };
-
   const updateText = (node, patch, recordUndo = false) => {
     const limit = board.layout === "pages" ? PAGE_WIDTH - PAGE_PAD - node.x : 1200;
     const bounds = textBounds({ ...node, ...patch }, limit);
@@ -1470,7 +1513,7 @@ export default function Board({
     }));
   };
   pasteNodeRef.current = async (detected) => {
-    const pt = lastPointerRef.current;
+    const pt = lastPointerRef.current && clientToWorld(...lastPointerRef.current);
     let content = detected;
     if (detected.type === "clipboard-image") {
       try {
@@ -1675,7 +1718,6 @@ export default function Board({
         startX: e.clientX,
         startY: e.clientY,
         zoom: zoomRef.current,
-        origNodes: boardRef.current.nodes.map((n) => ({ ...n })),
         selectedSet: new Set(curSel),
         snapshot: boardRef.current,
         moved: false,
@@ -1776,7 +1818,7 @@ export default function Board({
       const vp = viewportRef.current;
       if (!vp) return;
       const targetTop = Math.max(0, Math.round((nextCount - 1) * PAGE_STRIDE * zoomRef.current));
-      vp.scrollTo({ top: targetTop, behavior: "smooth" });
+      vp.scrollTo({ top: targetTop, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
       setCurrentPage(nextCount);
     });
   };
@@ -1938,13 +1980,7 @@ export default function Board({
   const selectedEdge = board.edges.find(edge => edge.id === connectionPopup?.id);
   const edgeLayer = (board.edges.length > 0 || linkDrag) && (
     <ConnectionLayer board={board} drag={linkDrag} active={selectedEdge?.id}
-      edit={(id,e) => {
-        setSelectedIds(new Set());
-        setConnectionPopup({
-          id, x: e.clientX, y: e.clientY,
-          accent: getComputedStyle(e.currentTarget).getPropertyValue("--connector-color").trim() || getComputedStyle(e.currentTarget).getPropertyValue("--accent").trim(),
-        });
-      }} />
+      edit={editConnection} />
   );
   const annotationKey = isSpatial ? "annotations" : "gridAnnotations";
   const boardInk = board[annotationKey] || [];
@@ -2365,7 +2401,7 @@ export default function Board({
         }}
         onMouseMove={(e) => {
           if (!viewportRef.current) return;
-          lastPointerRef.current = clientToWorld(e.clientX, e.clientY);
+          lastPointerRef.current = [e.clientX, e.clientY];
         }}
         onDoubleClick={(e) => {
           if (!isSpatial) return;
@@ -2856,7 +2892,8 @@ export default function Board({
           : { minHeight: Math.max(220, Math.min(node.height, 360)) }
         : { position: "absolute", left: node.x, top: node.y, width: node.width, height: node.height }),
     };
-    if (virtual && !isSelected && !isEditing && !nearby?.has(node.id) &&
+    if (virtual && !isSelected && !isEditing && !isConnectSource && linkDrag?.id !== node.id &&
+        framingId !== node.id && !nearby?.has(node.id) &&
         !mediaSeen.current.has(node.id) && expandedExcalidrawId !== node.id) {
       return <section key={node.id} className="board-box" data-node-id={node.id}
         data-type={node.type} style={frameStyle} data-deferred="" />;
@@ -3086,7 +3123,10 @@ export default function Board({
                     style={{ "--note-zoom": node.markdownZoom }}
                     {...previewEvents}
                   >
-                    <Preview
+                    <BoxMarkdown
+                      id={node.id}
+                      select={setSelectedIds}
+                      update={freeCanvas ? updateNode : undefined}
                       text={node.text || t("*Clique aqui para editar.*")}
                       file={file}
                       vault={vault}
@@ -3095,11 +3135,6 @@ export default function Board({
                       navigate={navigate}
                       notify={notify}
                       onMissing={onMissing}
-                      onTask={freeCanvas ? (line, source) => {
-                        setSelectedIds(new Set([node.id]));
-                        updateNode(node.id, {text: toggleTask(source,line)}, true);
-                      } : undefined}
-                      compact
                     />
                   </div>
                 )}

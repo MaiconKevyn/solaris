@@ -326,3 +326,9 @@
   border-right: 1px solid var(--canvas-line);
 }
 .free-canvas .box-md-preview .prose > :last-child { margin-bottom: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .board-root .board-add-page-btn { transition: none; }
+  .board-root .connection-port:is(:hover, :active) { transform: none; }
+  .board-viewport, .pdf-canvas-viewer { scroll-behavior: auto; }
+}
