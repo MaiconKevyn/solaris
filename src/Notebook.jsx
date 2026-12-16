@@ -123,7 +123,7 @@ export default function Notebook(props) {
   const { all = reader, exceptions = [] } = prefs[foldKey] || {};
   function update(change) {
     const next = { ...prefs, ...change };
-    const authored = "routes" in change;
+    const authored = "routes" in change || "highlighter" in change;
     if (patchViewState(storageKey, file, { notebook: next }, authored) === false) {
       notify(t("Sem espaço para salvar as preferências do notebook."));
       return false;
@@ -500,6 +500,10 @@ export default function Notebook(props) {
           paused={locked || laser.active || !!stage || !!dialog}
           disabled={locked}
           active={highlighting}
+          theme={theme}
+          dark={isDark}
+          preference={prefs.highlighter}
+          remember={(highlighter) => update({ highlighter })}
           toggle={(next) => {
             if (next) {
               laser.stop();

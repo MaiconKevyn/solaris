@@ -1,10 +1,38 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Copy, Eraser, Highlighter } from "lucide-react";
+import { ChevronDown, Copy, Eraser, Highlighter } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
-import { locateHighlight, withHighlights } from "./notebookPassages.mjs";
+import NotebookHighlightPalette from "./NotebookHighlightPalette";
+import { checkColor } from "./drawingColors.mjs";
+import {
+  defaultHighlight,
+  highlightStyle,
+  highlightPaint,
+  locateHighlight,
+  withHighlights,
+} from "./notebookPassages.mjs";
 
-const key = "solaris-notebook";
+function inkButtonStyle({ color }) {
+  return { "--ink": color, "--ink-fg": checkColor(color) };
+}
+
+function ColorButton({ style, onClick, label, disabled }) {
+  return (
+    <button
+      className="nb-ink-button"
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-haspopup="dialog"
+      disabled={disabled}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClick}
+    >
+      <span aria-hidden="true" style={{ backgroundColor: style.color }} />
+      <ChevronDown size={12} />
+    </button>
+  );
+}
 
 // A passage may span several paragraphs, links and inline formatting nodes.
 // Paint native ranges without changing React's DOM or the Markdown source.
@@ -39,22 +67,37 @@ export default function NotebookHighlights({
   paused,
   disabled,
   active,
+  preference,
+  remember,
+  theme,
+  dark,
   toggle,
   patch,
   notify,
 }) {
   const [clip, setClip] = useState(null);
+  const [palette, setPalette] = useState(null);
+  const tool = useRef(null);
+  const ink = highlightStyle(preference);
+  const clipInk = clip?.remove ? highlightStyle(clip.mark) : ink;
+  const paper = () =>
+    getComputedStyle(tool.current.closest(".notebook")).getPropertyValue("--bg").trim();
   const painted = useRef(new Map());
   // Saving re-renders the cell between mouseup and click. Only a fresh click
   // should open the removal menu on the newly painted passage.
   const applied = useRef(false);
   const save = useRef(null);
-  save.current = ({ cell, marks }) => {
-    patch(cell.id, { metadata: withHighlights(cell.metadata, marks) });
+  save.current = ({ cell, marks, mark, remove }, next) => {
+    let updated = marks;
+    if (!remove) updated = [...marks, { ...mark, ...(next || ink) }];
+    else if (next) updated = marksOf(cell).map((m) => (m === mark ? { ...m, ...next } : m));
+    patch(cell.id, { metadata: withHighlights(cell.metadata, updated) });
     done();
   };
   useLayoutEffect(() => {
-    const layer = new Highlight();
+    const layers = new Map();
+    const rules = [];
+    let background;
     const blocks = new Map();
     for (const cell of cells) {
       const marks = marksOf(cell);
@@ -69,22 +112,54 @@ export default function NotebookHighlights({
           if (start < 0) continue;
           const end = start + mark.quote.length;
           const range = textRange(block, start, end);
-          layer.add(range);
+          const style = highlightStyle(mark);
+          const name =
+            style.color === defaultHighlight.color && style.opacity === defaultHighlight.opacity
+              ? "solaris-notebook"
+              : "solaris-notebook-" + style.color.slice(1) + "-" + Math.round(style.opacity * 100);
+          if (!layers.has(name)) {
+            background ??= paper();
+            const { color, backgroundColor } = highlightPaint(style, background);
+            layers.set(name, new Highlight());
+            rules.push(
+              `.nb-sheet ::highlight(${name}) { background-color:${backgroundColor};color:${color} }`,
+            );
+          }
+          layers.get(name).add(range);
           entries.push({ mark, start, end, range });
         }
         blocks.set(block, entries);
       }
     }
     painted.current = blocks;
-    CSS.highlights.set(key, layer);
-    return () => CSS.highlights.delete(key);
-  }, [cells, editing, paused]);
+    if (!layers.size) return;
+    const sheet = document.createElement("style");
+    sheet.textContent = rules.join("\n");
+    document.head.append(sheet);
+    for (const [name, layer] of layers) CSS.highlights.set(name, layer);
+    return () => {
+      sheet.remove();
+      for (const name of layers.keys()) CSS.highlights.delete(name);
+    };
+  }, [cells, editing, paused, theme, dark]);
+
+  useLayoutEffect(() => {
+    const pane = root.current;
+    if (!pane || !active) return;
+    const paint = highlightPaint(ink, paper());
+    pane.style.setProperty("--ink-selection", paint.backgroundColor);
+    pane.style.setProperty("--ink-text", paint.color);
+    return () => {
+      pane.style.removeProperty("--ink-selection");
+      pane.style.removeProperty("--ink-text");
+    };
+  }, [root, active, ink.color, ink.opacity, theme, dark]);
 
   useEffect(() => {
     const pane = root.current;
     const dismiss = () => setClip(null);
     dismiss();
-    if (paused) return;
+    if (paused || palette) return;
     // Wait for the end of a drag so the toolbar never covers the next line.
     let dragging = false;
     function startDrag(e) {
@@ -119,29 +194,29 @@ export default function NotebookHighlights({
       const end = start + quote.length;
       const entries = painted.current.get(block) || [];
       const matching = entries.filter((entry) => entry.start < end && start < entry.end);
-      const remove = matching.some((entry) => entry.start <= start && end <= entry.end);
+      const existing = matching.find((entry) => entry.start <= start && end <= entry.end);
       const from = Math.min(start, ...matching.map((m) => m.start));
       const to = Math.max(end, ...matching.map((m) => m.end));
       const id = block.closest(".nb-cell").dataset.cellId;
       const cell = cells.find((c) => c.id === id);
       const marks = marksOf(cell).filter((mark) => !matching.some((m) => m.mark === mark));
-      if (!remove)
-        marks.push({
-          start: from,
-          quote: block.textContent.slice(from, to),
-          output: outputIndex(block),
-        });
-      if (apply && !remove) {
+      const mark = existing?.mark || {
+        start: from,
+        quote: block.textContent.slice(from, to),
+        output: outputIndex(block),
+      };
+      if (apply && !existing) {
         applied.current = true;
-        save.current({ cell, marks });
+        save.current({ cell, marks, mark });
         return;
       }
       setClip({
         cell,
         marks,
-        remove,
+        mark,
+        remove: !!existing,
         text: selection.toString(),
-        x: Math.max(8, Math.min(innerWidth - 206, last.left)),
+        x: Math.max(8, Math.min(innerWidth - 254, last.left)),
         y: last.bottom + 56 < innerHeight ? last.bottom + 6 : Math.max(4, last.top - 52),
       });
     }
@@ -179,10 +254,10 @@ export default function NotebookHighlights({
       pane.removeEventListener("scroll", dismiss, true);
       window.removeEventListener("resize", dismiss);
     };
-  }, [root, cells, editing, paused, active]);
+  }, [root, cells, editing, paused, active, palette]);
 
   useEffect(() => {
-    if (paused || (!clip && !active)) return;
+    if (paused || palette || (!clip && !active)) return;
     function escape(e) {
       if (e.key !== "Escape") return;
       if (clip) done();
@@ -190,43 +265,79 @@ export default function NotebookHighlights({
     }
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
-  }, [clip, active, paused, toggle]);
+  }, [clip, active, paused, toggle, palette]);
 
+  function openPalette(e, passage) {
+    const anchor = e.currentTarget.getBoundingClientRect();
+    const initial = passage?.remove ? highlightStyle(passage.mark) : ink;
+    setPalette({ anchor, initial, passage, paper: paper() });
+    done();
+  }
   function done() {
     window.getSelection().removeAllRanges();
     setClip(null);
   }
   return (
     <>
-      <button
-        type="button"
-        className="nb-highlight-tool"
-        title={t("Arraste sobre o texto para grifar · Esc para sair")}
-        aria-label={t("Grifar")}
-        aria-pressed={active}
-        disabled={disabled}
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => {
-          if (clip && !clip.remove && !paused) save.current(clip);
-          else toggle(!active);
-        }}
-      >
-        <Highlighter size={16} />
-        <span>{t("Grifar")}</span>
-      </button>
+      <div className="nb-ink-group" ref={tool} style={inkButtonStyle(ink)}>
+        <button
+          type="button"
+          className="nb-highlight-tool"
+          title={t("Arraste sobre o texto para grifar · Esc para sair")}
+          aria-label={t("Grifar")}
+          aria-pressed={active}
+          disabled={disabled}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            if (clip && !clip.remove && !paused) save.current(clip);
+            else toggle(!active);
+          }}
+        >
+          <Highlighter size={16} />
+          <span>{t("Grifar")}</span>
+        </button>
+        <ColorButton
+          label={t("Cor e opacidade")}
+          style={ink}
+          disabled={disabled}
+          onClick={(e) => openPalette(e)}
+        />
+      </div>
+      {palette &&
+        createPortal(
+          <NotebookHighlightPalette
+            {...palette}
+            close={() => setPalette(null)}
+            apply={(style) => {
+              if (palette.passage) save.current(palette.passage, style);
+              else if (remember(style)) toggle(true);
+              setPalette(null);
+            }}
+          />,
+          tool.current.closest(".notebook"),
+        )}
       {clip &&
         !paused &&
         createPortal(
           <div
             className="clip-tools nb-clip"
             role="toolbar"
-            style={{ left: clip.x, top: clip.y }}
+            style={{
+              left: clip.x,
+              top: clip.y,
+              ...inkButtonStyle(clipInk),
+            }}
             onMouseDown={(e) => e.preventDefault()}
           >
             <button className="primary" onClick={() => save.current(clip)}>
               {clip.remove ? <Eraser size={16} /> : <Highlighter size={16} />}
               {clip.remove ? t("Remover grifo") : t("Grifar trecho")}
             </button>
+            <ColorButton
+              label={clip.remove ? t("Editar grifo") : t("Personalizar grifo")}
+              style={clipInk}
+              onClick={(e) => openPalette(e, clip)}
+            />
             <button
               className="icon"
               aria-label={t("Copiar trecho")}

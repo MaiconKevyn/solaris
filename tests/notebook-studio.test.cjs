@@ -70,3 +70,28 @@ test("Remover o último grifo preserva as outras chaves dos metadados da célula
   assert.ok(!Object.hasOwn(metadata, "solaris_highlights"));
   assert.deepEqual(withHighlights(marked, []), metadata);
 });
+
+const { highlightStyle, highlightPaint, defaultHighlight } = require("../src/notebookPassages.mjs");
+
+test("Grifos antigos permanecem amarelos e os metadados não injetam CSS", () => {
+  assert.deepEqual(highlightStyle({ start: 1, quote: "sol" }), defaultHighlight);
+  assert.deepEqual(
+    highlightStyle({ color: "#ffffff; } body { display:none", opacity: "10" }),
+    defaultHighlight,
+  );
+  assert.deepEqual(highlightStyle({ color: "#ABCDEF", opacity: 0 }), {
+    color: "#abcdef",
+    opacity: 0.05,
+  });
+  assert.deepEqual(highlightStyle({ color: ["#112233"], opacity: 8 }), {
+    color: "#ffe477",
+    opacity: 1,
+  });
+});
+
+test("O contraste do texto considera o fundo e a opacidade do grifo", () => {
+  const subtle = { color: "#222222", opacity: 0.2 };
+  assert.equal(highlightPaint(subtle, "#191921").color, "#ffffff");
+  assert.equal(highlightPaint(subtle, "#f6fafd").color, "#000000");
+  assert.equal(highlightPaint(defaultHighlight, "#191921").backgroundColor, "#ffe477d9");
+});

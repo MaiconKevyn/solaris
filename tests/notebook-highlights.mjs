@@ -142,3 +142,115 @@ await withApp(async (c) => {
     "OK · seleção, zoom, Markdown, texto, tabela, cópia em outro perfil, remoção e limpeza",
   );
 });
+
+await withApp(async (c) => {
+  const old = { start: 0, quote: "Grifo antigo" };
+  const file = "Cores.ipynb";
+  const sample = {
+    ...newCell("markdown"),
+    source: "Grifo antigo\n\nOutra ideia\n\nTerceiro trecho",
+    metadata: { solaris_highlights: [old] },
+  };
+  await c.write(file, JSON.stringify({ ...newNotebook(), cells: [sample] }));
+  let p = await c.launch();
+  await c.open(file);
+  await c.btn("Ler").click();
+  await check(p, [old.quote]);
+  const panel = () => p.locator("dialog.nb-ink-panel");
+  const palette = () => c.btn("Cor e opacidade").click();
+  const slider = () => panel().getByRole("slider", { name: "Opacidade" });
+  const hex = () => panel().getByLabel("Cor personalizada", { exact: true });
+  const passages = () => p.locator(".nb-markdown p");
+  const painted = () =>
+    p.evaluate(() =>
+      Object.fromEntries(
+        Array.from(CSS.highlights)
+          .filter(([key]) => key.startsWith("solaris-notebook"))
+          .map(([key, layer]) => [key, Array.from(layer, (r) => r.toString())]),
+      ),
+    );
+  await palette();
+  assert.equal(await c.btn("Amarelo").getAttribute("aria-pressed"), "true");
+  assert.equal(await slider().inputValue(), "85");
+  await c.btn("Azul").click();
+  await slider().press("Home");
+  for (let i = 0; i < 5; i++) await slider().press("PageUp");
+  const opacity = +(await slider().inputValue()) / 100;
+  assert.ok(opacity > 0.05 && opacity < 0.85);
+  await c.shot("paleta-grifo");
+  await c.btn("Aplicar").click();
+  assert.equal(await c.btn("Grifar").getAttribute("aria-pressed"), "true");
+  await drag(p, passages().nth(1));
+  await drag(p, passages().nth(2));
+  await p.keyboard.press("Escape");
+  await passages()
+    .first()
+    .click({ position: { x: 12, y: 11 } });
+  await c.btn("Editar grifo").click();
+  await hex().fill("#zz");
+  assert.equal(await c.btn("Aplicar").isDisabled(), true);
+  await hex().fill("#572D93");
+  await slider().press("End");
+  await c.shot("editar-grifo");
+  await c.btn("Aplicar").click();
+  const expected = {
+    "solaris-notebook-572d93-100": [old.quote],
+    ["solaris-notebook-80caff-" + Math.round(opacity * 100)]: ["Outra ideia", "Terceiro trecho"],
+  };
+  await eventually(async () => assert.deepEqual(await painted(), expected));
+  await palette();
+  assert.equal(await hex().inputValue(), "#80caff");
+  await c.btn("Restaurar padrão").click();
+  assert.equal(await slider().inputValue(), "85");
+  assert.equal(await hex().inputValue(), "#ffe477");
+  await p.keyboard.press("Escape");
+  await panel().waitFor({ state: "detached" });
+  await c.btn("Estilo do notebook").click();
+  await c.btn("Noturno").click();
+  await c.btn("Concluir").click();
+  await p.waitForTimeout(300);
+  await c.shot("cores-noturno");
+  await c.close();
+  const cell = JSON.parse(await c.read(file)).cells[0];
+  assert.equal(cell.source, sample.source);
+  assert.deepEqual(
+    cell.metadata.solaris_highlights.map(({ color, opacity }) => [color, opacity]),
+    [
+      ["#572d93", 1],
+      ["#80caff", opacity],
+      ["#80caff", opacity],
+    ],
+  );
+  p = await c.launch();
+  await c.open(file);
+  await eventually(async () => assert.deepEqual(await painted(), expected));
+  await c.size(780, 540);
+  await palette();
+  assert.equal(await hex().inputValue(), "#80caff");
+  assert.equal(+(await slider().inputValue()) / 100, opacity);
+  await c.shot("cores-compacto");
+  await c.btn("Restaurar padrão").click();
+  await c.btn("Aplicar").click();
+  await p.keyboard.press("Escape");
+  assert.deepEqual(await painted(), expected);
+  await passages()
+    .nth(2)
+    .click({ position: { x: 12, y: 10 } });
+  await c.btn("Remover grifo").click();
+  await drag(p, passages().nth(2));
+  await c.btn("Personalizar grifo").click();
+  await panel().locator("input[type=color]").fill("#32a852");
+  await slider().press("Home");
+  await c.btn("Aplicar").click();
+  await c.close();
+  const final = JSON.parse(await c.read(file)).cells[0].metadata.solaris_highlights;
+  assert.deepEqual(
+    final.map(({ color, opacity }) => [color, opacity]),
+    [
+      ["#572d93", 1],
+      ["#80caff", opacity],
+      ["#32a852", 0.05],
+    ],
+  );
+  console.log("OK · legado, paleta, opacidade, hexadecimal, edição individual, tema e reabertura");
+});
