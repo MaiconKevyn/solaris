@@ -151,6 +151,7 @@ await withApp(async (c) => {
   await c.size(1320, 840);
   await c.btn("Redefinir zoom").click();
   assert.equal(await c.read(name), original);
+  await p.locator(".nb-input").first().click();
   const editor = p.locator(".cm-content").first();
   await editor.focus();
   await editor.press("l");

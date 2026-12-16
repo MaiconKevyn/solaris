@@ -63,6 +63,8 @@ function marksOf(cell) {
 export default function NotebookHighlights({
   root,
   cells,
+  windowRange,
+  selected,
   editing,
   paused,
   disabled,
@@ -103,6 +105,7 @@ export default function NotebookHighlights({
       const marks = marksOf(cell);
       if (!marks.length) continue;
       const section = document.getElementById("cell-" + cell.id);
+      if (!section) continue;
       for (const block of section.querySelectorAll("[data-nb-text]")) {
         const text = block.textContent;
         const entries = [];
@@ -141,7 +144,7 @@ export default function NotebookHighlights({
       sheet.remove();
       for (const name of layers.keys()) CSS.highlights.delete(name);
     };
-  }, [cells, editing, paused, theme, dark]);
+  }, [cells, windowRange, selected, editing, paused, theme, dark]);
 
   useLayoutEffect(() => {
     const pane = root.current;

@@ -42,7 +42,14 @@ await withApp(async (c) => {
     await button("Apresentar").click();
     await visible(stage);
     if (!i) await shot("intro");
-    const count = await p.locator(".nb-sheet .nb-plot img").count();
+    // Distant outputs can be unmounted, but presentation must still include all plots.
+    const count = JSON.parse(books.get(name)).cells.reduce(
+      (n, c) =>
+        n + (c.outputs?.filter((o) => o.data?.["image/png"] || o.data?.["image/jpeg"]).length || 0),
+      0,
+    );
+    if (JSON.parse(books.get(name)).cells.length <= 16)
+      assert.equal(await p.locator(".nb-sheet .nb-plot img").count(), count);
     assert.ok(count > 0);
     let images = 0;
     const size = +(await stage.locator("output span").innerText()).split("/")[1];

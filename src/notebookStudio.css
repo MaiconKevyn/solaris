@@ -260,3 +260,22 @@
 .nb-ink-preview mark {padding:1px 3px}
 .nb-ink-actions button:first-child {color:var(--muted);font-size:12px;display:flex;align-items:center;gap:5px;padding:6px 3px}
 .nb-ink-actions .primary {padding:7px 14px}
+/* Same width, line metrics and padding as .cm-content + .cm-line. */
+.nb-cell .nb-code-preview {
+  margin:0; min-height:62px; padding:11px 34px 11px 16px;
+  font:var(--nb-code-size,14px)/1.58 var(--nb-code-font,var(--nb-mono));
+  white-space:pre-wrap; overflow-wrap:anywhere; tab-size:4; cursor:text;
+}
+.nb-code-preview .tok-keyword {color:#708}
+.nb-code-preview :is(.tok-bool,.tok-number,.tok-atom) {color:#164}
+.nb-code-preview .tok-string {color:#a11}
+.nb-code-preview .tok-definition {color:#00f}
+.nb-code-preview .tok-comment {color:#940}
+.nb-code-preview[data-dark=true] .tok-keyword {color:#c678dd}
+.nb-code-preview[data-dark=true] :is(.tok-bool,.tok-number,.tok-atom) {color:#d19a66}
+.nb-code-preview[data-dark=true] .tok-string {color:#98c379}
+.nb-code-preview[data-dark=true] .tok-definition {color:#61afef}
+.nb-code-preview[data-dark=true] .tok-comment {color:#929baa}
+
+.nb-spacer { margin-bottom:24px; pointer-events:none; }
+.notebook[data-reader=true] .nb-spacer { margin-bottom:19px; }

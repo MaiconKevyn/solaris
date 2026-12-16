@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Presentation,
   Palette,
@@ -39,13 +39,29 @@ import { useNotebookLaser } from "./NotebookLaser";
 import { describeCells, highlights, resolveSteps } from "./notebookStudio.mjs";
 import PythonEditor from "./PythonEditor";
 import { NotebookOutput } from "./NotebookOutput";
-import Preview from "./Preview";
+import Preview, { extractOutline } from "./Preview";
+import { createLru } from "./renderCache";
+import { useLanguage } from "./useLanguage";
+import useNotebookViewport from "./useNotebookViewport";
 import ZoomControls from "./ZoomControls";
 import { useDocumentWheelZoom } from "./documentWheelZoom";
 import "./notebook.css";
 import "./notebookStudio.css";
 
 const api = window.solaris;
+// Only original, immutable revisions enter this cache. Edits create a new
+// book and replace cells without mutating the parsed initial model.
+const books = createLru(3, 12 * 1024 * 1024, (_, entry) => entry.bytes);
+function readBook({ initial, vault, file, revision }) {
+  if (!revision) return parseNotebook(initial);
+  const key = JSON.stringify([vault, file, revision]);
+  const cached = books.get(key);
+  if (cached) return cached.book;
+  const book = parseNotebook(initial);
+  if (book) books.set(key, { book, bytes: initial.length * 2 });
+  return book;
+}
+
 function Tool({ icon: Icon, label, text, ...props }) {
   return (
     <button type="button" title={label} aria-label={label} {...props}>
@@ -75,7 +91,6 @@ function cleared(cell) {
 
 export default function Notebook(props) {
   const {
-    initial,
     file,
     vault,
     change,
@@ -89,21 +104,34 @@ export default function Notebook(props) {
     entries,
     navigate,
     onMissing,
+    onNotebookCells,
     example,
     layout,
     zoom,
     onStep,
     onReset,
   } = props;
-  const [book, setBook] = useState(() => parseNotebook(initial));
-  const [selected, select] = useState(book?.cells[0]?.id);
+  const { tools, storageKey } = props;
+  const [book, setBook] = useState(() => readBook(props));
+  useLayoutEffect(() => {
+    onNotebookCells?.(book?.cells ?? null);
+  }, [onNotebookCells, book]);
+  useLayoutEffect(() => () => onNotebookCells?.(null), [onNotebookCells]);
+  const [position] = useState(() => getViewState(storageKey, file)?.notebookPosition);
+  const [selected, select] = useState(
+    () => book?.cells.find((cell) => cell.id === position?.selected)?.id || book?.cells[0]?.id,
+  );
+  const [sessions] = useState(
+    () => new Map(position?.selection ? [[selected, { selection: position.selection }]] : []),
+  );
+  const actions = useRef(null);
+  const [outputScroll] = useState(() => new WeakMap());
   const [editing, edit] = useState(null);
   const [running, setRunning] = useState(null);
   const [phase, setPhase] = useState("");
   const [progress, setProgress] = useState("");
   const [dirty, setDirty] = useState(new Set());
   const [env, setEnv] = useState({});
-  const { tools, storageKey } = props;
   const [prefs, setPrefs] = useState(() => getViewState(storageKey, file)?.notebook || {});
   const [dialog, panel] = useState(null);
   const [stage, present] = useState(null);
@@ -183,6 +211,19 @@ export default function Notebook(props) {
     session = useRef(null),
     cancel = useRef(false);
   const model = useRef(book);
+  const viewport = useNotebookViewport({
+    cells: book?.cells,
+    scroll,
+    file,
+    storageKey,
+    initial: position,
+    selected,
+    editing,
+    sessions,
+    reader,
+    layout,
+    zoom,
+  });
   useDocumentWheelZoom(scroll, onStep);
   const [highlighting, setHighlighting] = useState(false);
   const laser = useNotebookLaser({
@@ -212,14 +253,42 @@ export default function Notebook(props) {
     };
   }, [vault, file]);
   useEffect(() => {
+    function jump(event) {
+      let index = event.detail;
+      for (const cell of model.current?.cells || []) {
+        if (cell.cell_type !== "markdown") continue;
+        const headings = extractOutline(sourceText(cell.source));
+        if (index >= headings.length) {
+          index -= headings.length;
+          continue;
+        }
+        select(cell.id);
+        edit(null);
+        requestAnimationFrame(() => {
+          const section = document.getElementById("cell-" + cell.id);
+          if (!section || !scroll.current?.contains(section)) return;
+          const heading = section.querySelectorAll("h1,h2,h3")[index];
+          (heading || section).scrollIntoView({ block: "start" });
+        });
+        break;
+      }
+    }
+    document.addEventListener("solaris:notebook-heading", jump);
+    return () => document.removeEventListener("solaris:notebook-heading", jump);
+  }, []);
+  useLayoutEffect(() => {
     if (!hit || !model.current) return;
     let line = hit.line;
     for (const cell of model.current.cells) {
       line -= sourceText(cell.source).split("\n").length;
       if (line <= 0) {
         select(cell.id);
-        document.getElementById("cell-" + cell.id)?.scrollIntoView({ block: "center" });
-        break;
+        const frame = requestAnimationFrame(() => {
+          const section = document.getElementById("cell-" + cell.id);
+          section?.scrollIntoView({ block: "center" });
+          section?.focus({ preventScroll: true });
+        });
+        return () => cancelAnimationFrame(frame);
       }
     }
   }, [hit]);
@@ -242,7 +311,7 @@ export default function Notebook(props) {
     const result = { ...model.current, cells: next };
     model.current = result;
     setBook(result);
-    change(JSON.stringify(result, null, 1) + "\n");
+    change(() => JSON.stringify(result, null, 1) + "\n");
   }
   function patch(id, fields) {
     save(model.current.cells.map((c) => (c.id === id ? { ...c, ...fields } : c)));
@@ -362,6 +431,49 @@ export default function Notebook(props) {
   const executable = cells.filter((c) => c.cell_type === "code" && sourceText(c.source).trim());
   const items = dialog === "routes" ? describeCells(cells) : [];
   const previewProps = { dark: isDark, file, vault, entries, navigate, notify, onMissing };
+  // Stable dispatch ref lets unchanged cells skip renders, while actions
+  // such as "move" and "duplicate" always operate on the latest book.
+  actions.current = {
+    select,
+    edit,
+    advance,
+    run,
+    move,
+    insert,
+    remove,
+    patch,
+    openStage,
+    pin,
+    notify,
+    navigate,
+    onMissing,
+    setDirty,
+    toggleFold(id) {
+      keepPosition({
+        [foldKey]: {
+          all,
+          exceptions: exceptions.includes(id)
+            ? exceptions.filter((item) => item !== id)
+            : [...exceptions, id],
+        },
+      });
+    },
+    convert(cell) {
+      const id = cell.id;
+      const code = cell.cell_type === "code";
+      sessions.delete(id);
+      const converted = {
+        ...newCell(code ? "markdown" : "code"),
+        id,
+        source: sourceText(cell.source),
+        metadata: withHighlights(cell.metadata, []),
+      };
+      save(cells.map((c) => (c === cell ? converted : c)));
+      select(id);
+      edit(code ? id : null);
+      focusCell(id);
+    },
+  };
   return (
     <div
       className="notebook"
@@ -496,6 +608,8 @@ export default function Notebook(props) {
         <NotebookHighlights
           root={scroll}
           cells={cells}
+          windowRange={viewport.range}
+          selected={selected}
           editing={editing}
           paused={locked || laser.active || !!stage || !!dialog}
           disabled={locked}
@@ -599,188 +713,46 @@ export default function Notebook(props) {
         {laser.layer}
         <div className="nb-sheet" data-layout={layout} style={{ zoom }}>
           {cells.map((cell, i) => {
-            const { id, cell_type: type } = cell;
-            const code = type === "code",
-              markdown = type === "markdown";
-            const active = !reader && id === selected;
-            const folded = code && all !== exceptions.includes(id);
-            const source = sourceText(cell.source);
-            const preview = markdown && editing !== id && source.length > 0;
-            const toggle = () => {
-              if (reader || locked) return;
-              edit(preview ? id : null);
-              select(id);
-              if (preview) focusCell(id);
-            };
+            const { id } = cell;
+            const folded = cell.cell_type === "code" && all !== exceptions.includes(id);
+            const height = viewport.placeholder(cell, i, folded);
+            if (height != null)
+              return (
+                <section
+                  key={id}
+                  className="nb-spacer"
+                  data-cell-id={id}
+                  aria-hidden="true"
+                  style={{ height }}
+                />
+              );
             return (
-              <section
+              <Cell
                 key={id}
-                id={"cell-" + id}
-                data-cell-id={id}
-                data-folded={folded}
-                tabIndex={-1}
-                className={"nb-cell nb-" + type + (active ? " active" : "")}
-                onMouseDown={() => select(id)}
-                onFocus={() => select(id)}
-                onKeyDown={(e) => {
-                  if (reader || locked || e.defaultPrevented || e.key !== "Enter") return;
-                  if (e.shiftKey || e.metaKey || e.ctrlKey) {
-                    e.preventDefault();
-                    if (code) run([cell], e.shiftKey);
-                    else {
-                      edit(null);
-                      if (e.shiftKey) advance(id);
-                    }
-                  } else if (e.target === e.currentTarget && preview) toggle();
+                cell={cell}
+                i={i}
+                last={i === cells.length - 1}
+                active={!reader && id === selected}
+                editing={editing === id}
+                running={running === id}
+                progress={running === id ? progress : ""}
+                dirty={dirty.has(id)}
+                folded={folded}
+                {...{
+                  reader,
+                  locked,
+                  python,
+                  isDark,
+                  highlighting,
+                  actions,
+                  sessions,
+                  outputScroll,
+                  file,
+                  vault,
+                  entries,
+                  boards,
                 }}
-              >
-                {!reader && (
-                  <div className="nb-gutter">
-                    {code ? (
-                      <>
-                        <Tool
-                          icon={running === id ? LoaderCircle : Play}
-                          className={running === id ? "nb-spin" : ""}
-                          label={t("Executar célula {0}", i + 1)}
-                          disabled={locked || !python}
-                          onClick={() => run([cell])}
-                        />
-                        <small>[{running === id ? "*" : (cell.execution_count ?? " ")}]</small>
-                      </>
-                    ) : markdown ? (
-                      <Tool
-                        icon={preview ? Pencil : Check}
-                        disabled={locked}
-                        label={preview ? t("Editar Markdown") : t("Visualizar Markdown")}
-                        onClick={toggle}
-                      />
-                    ) : (
-                      <FileText size={15} />
-                    )}
-                  </div>
-                )}
-                <div className="nb-main">
-                  {code ? (
-                    <>
-                      <Tool
-                        className="nb-fold"
-                        aria-expanded={!folded}
-                        icon={folded ? ChevronRight : ChevronDown}
-                        label={
-                          folded
-                            ? t("Expandir código da célula {0}", i + 1)
-                            : t("Recolher código da célula {0}", i + 1)
-                        }
-                        text={reader || folded ? t("Código") : null}
-                        onClick={() =>
-                          keepPosition({
-                            [foldKey]: {
-                              all,
-                              exceptions: exceptions.includes(id)
-                                ? exceptions.filter((item) => item !== id)
-                                : [...exceptions, id],
-                            },
-                          })
-                        }
-                      />
-                      <div hidden={folded}>
-                        <PythonEditor
-                          source={source}
-                          dark={isDark}
-                          disabled={locked || reader}
-                          onChange={(value) => {
-                            if (cell.outputs.length) setDirty((prev) => new Set(prev).add(id));
-                            patch(id, { source: value });
-                          }}
-                          onRun={(forward) => run([cell], forward)}
-                        />
-                      </div>
-                    </>
-                  ) : preview ? (
-                    <div data-nb-text="markdown" onDoubleClick={highlighting ? undefined : toggle}>
-                      <Preview text={source} {...previewProps} />
-                    </div>
-                  ) : (
-                    <textarea
-                      className="nb-text"
-                      aria-label={markdown ? "Markdown" : "Raw"}
-                      placeholder={markdown ? "Markdown" : "Raw"}
-                      readOnly={locked || reader}
-                      value={source}
-                      onChange={(e) => patch(id, { source: e.target.value })}
-                    />
-                  )}
-                  {!reader && (
-                    <div className="nb-tools">
-                      {!cell.attachments && (markdown || code) && (
-                        <Tool
-                          icon={code ? FileText : Code2}
-                          label={code ? t("Converter em Markdown") : t("Converter em código")}
-                          disabled={locked || !!cell.outputs?.length}
-                          onClick={() => {
-                            const converted = {
-                              ...newCell(code ? "markdown" : "code"),
-                              id,
-                              source,
-                              metadata: withHighlights(cell.metadata, []),
-                            };
-                            save(cells.map((c) => (c === cell ? converted : c)));
-                            edit(code ? id : null);
-                            focusCell(id);
-                          }}
-                        />
-                      )}
-                      <Tool
-                        icon={ArrowUp}
-                        label={t("Mover célula para cima")}
-                        disabled={locked || !i}
-                        onClick={() => move(i, -1)}
-                      />
-                      <Tool
-                        icon={ArrowDown}
-                        label={t("Mover célula para baixo")}
-                        disabled={locked || i === cells.length - 1}
-                        onClick={() => move(i, 1)}
-                      />
-                      <Tool
-                        icon={Copy}
-                        label={t("Duplicar célula")}
-                        disabled={locked}
-                        onClick={() => insert({ ...cleared(cell), id: crypto.randomUUID() }, i + 1)}
-                      />
-                      <Tool
-                        icon={Trash2}
-                        label={t("Remover célula")}
-                        disabled={locked}
-                        onClick={() => remove(i)}
-                      />
-                    </div>
-                  )}
-                  {running === id && progress && (
-                    <pre className="nb-progress" role="status">
-                      {progress}
-                    </pre>
-                  )}
-                  {code && running !== id && !!cell.outputs.length && (
-                    <div className="nb-output">
-                      {dirty.has(id) && (
-                        <small>{t("Código alterado desde a última execução.")}</small>
-                      )}
-                      {cell.outputs.map((output, j) => (
-                        <NotebookOutput
-                          key={j}
-                          index={j}
-                          {...{ output, boards, pin, notify }}
-                          vault={reader ? null : vault}
-                          onExpand={
-                            locked ? null : () => openStage(null, { cell: id, position: j })
-                          }
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </section>
+              />
             );
           })}
           {!reader && blank && (
@@ -805,3 +777,236 @@ export default function Notebook(props) {
     </div>
   );
 }
+
+const Cell = memo(function Cell({
+  cell,
+  i,
+  last,
+  active,
+  editing,
+  running,
+  progress,
+  dirty,
+  folded,
+  reader,
+  locked,
+  python,
+  isDark,
+  highlighting,
+  actions,
+  sessions,
+  outputScroll,
+  file,
+  vault,
+  entries,
+  boards,
+}) {
+  useLanguage();
+  const { id, cell_type: type } = cell;
+  const code = type === "code";
+  const markdown = type === "markdown";
+  const source = sourceText(cell.source);
+  const preview = markdown && !editing && source.length > 0;
+  const toggle = () => {
+    if (reader || locked) return;
+    actions.current.edit(preview ? id : null);
+    actions.current.select(id);
+    if (preview) focusCell(id);
+  };
+  return (
+    <section
+      id={"cell-" + id}
+      data-cell-id={id}
+      data-folded={folded}
+      tabIndex={-1}
+      className={"nb-cell nb-" + type + (active ? " active" : "")}
+      onMouseDown={() => actions.current.select(id)}
+      onFocus={() => actions.current.select(id)}
+      onKeyDown={(e) => {
+        if (reader || locked || e.defaultPrevented || e.key !== "Enter") return;
+        if (e.shiftKey || e.metaKey || e.ctrlKey) {
+          e.preventDefault();
+          if (code) actions.current.run([cell], e.shiftKey);
+          else {
+            actions.current.edit(null);
+            if (e.shiftKey) actions.current.advance(id);
+          }
+        } else if (e.target === e.currentTarget && preview) toggle();
+      }}
+    >
+      {!reader && (
+        <div className="nb-gutter">
+          {code ? (
+            <>
+              <Tool
+                icon={running ? LoaderCircle : Play}
+                className={running ? "nb-spin" : ""}
+                label={t("Executar célula {0}", i + 1)}
+                disabled={locked || !python}
+                onClick={() => actions.current.run([cell])}
+              />
+              <small>[{running ? "*" : (cell.execution_count ?? " ")}]</small>
+            </>
+          ) : markdown ? (
+            <Tool
+              icon={preview ? Pencil : Check}
+              disabled={locked}
+              label={preview ? t("Editar Markdown") : t("Visualizar Markdown")}
+              onClick={toggle}
+            />
+          ) : (
+            <FileText size={15} />
+          )}
+        </div>
+      )}
+      <div className="nb-main">
+        {code ? (
+          <>
+            <Tool
+              className="nb-fold"
+              aria-expanded={!folded}
+              icon={folded ? ChevronRight : ChevronDown}
+              label={
+                folded
+                  ? t("Expandir código da célula {0}", i + 1)
+                  : t("Recolher código da célula {0}", i + 1)
+              }
+              text={reader || folded ? t("Código") : null}
+              onClick={() => actions.current.toggleFold(id)}
+            />
+            {!folded && (
+              <div>
+                <PythonEditor
+                  id={id}
+                  active={active}
+                  activate={() => actions.current.select(id)}
+                  sessions={sessions}
+                  source={source}
+                  dark={isDark}
+                  disabled={locked || reader}
+                  onChange={(value) => {
+                    if (cell.outputs.length)
+                      actions.current.setDirty((prev) => new Set(prev).add(id));
+                    actions.current.patch(id, { source: value });
+                  }}
+                  onRun={(forward) => actions.current.run([cell], forward)}
+                />
+              </div>
+            )}
+          </>
+        ) : preview ? (
+          <div data-nb-text="markdown" onDoubleClick={highlighting ? undefined : toggle}>
+            <Preview
+              text={source}
+              dark={isDark}
+              file={file}
+              vault={vault}
+              entries={entries}
+              navigate={(...args) => actions.current.navigate(...args)}
+              notify={(...args) => actions.current.notify(...args)}
+              onMissing={(...args) => actions.current.onMissing(...args)}
+            />
+          </div>
+        ) : (
+          <textarea
+            className="nb-text"
+            aria-label={markdown ? "Markdown" : "Raw"}
+            placeholder={markdown ? "Markdown" : "Raw"}
+            readOnly={locked || reader}
+            value={source}
+            onChange={(e) => actions.current.patch(id, { source: e.target.value })}
+          />
+        )}
+        {!reader && (
+          <div className="nb-tools">
+            {!cell.attachments && (markdown || code) && (
+              <Tool
+                icon={code ? FileText : Code2}
+                label={code ? t("Converter em Markdown") : t("Converter em código")}
+                disabled={locked || !!cell.outputs?.length}
+                onClick={() => actions.current.convert(cell)}
+              />
+            )}
+            <Tool
+              icon={ArrowUp}
+              label={t("Mover célula para cima")}
+              disabled={locked || !i}
+              onClick={() => actions.current.move(i, -1)}
+            />
+            <Tool
+              icon={ArrowDown}
+              label={t("Mover célula para baixo")}
+              disabled={locked || last}
+              onClick={() => actions.current.move(i, 1)}
+            />
+            <Tool
+              icon={Copy}
+              label={t("Duplicar célula")}
+              disabled={locked}
+              onClick={() =>
+                actions.current.insert({ ...cleared(cell), id: crypto.randomUUID() }, i + 1)
+              }
+            />
+            <Tool
+              icon={Trash2}
+              label={t("Remover célula")}
+              disabled={locked}
+              onClick={() => actions.current.remove(i)}
+            />
+          </div>
+        )}
+        {running && progress && (
+          <pre className="nb-progress" role="status">
+            {progress}
+          </pre>
+        )}
+        {code && !running && !!cell.outputs.length && (
+          <CellOutputs
+            outputs={cell.outputs}
+            vault={reader ? null : vault}
+            {...{ actions, boards, locked, id, dirty, outputScroll }}
+          />
+        )}
+      </div>
+    </section>
+  );
+});
+
+const CellOutputs = memo(function CellOutputs({
+  outputs,
+  vault,
+  actions,
+  boards,
+  locked,
+  id,
+  dirty,
+  outputScroll,
+}) {
+  useLanguage();
+  const root = useRef(null);
+  useLayoutEffect(() => {
+    const el = root.current;
+    const offset = outputScroll.get(outputs);
+    if (offset) el.scrollTop = offset;
+    return () => outputScroll.set(outputs, el.scrollTop);
+  }, [outputs, outputScroll]);
+  return (
+    <div ref={root} className="nb-output">
+      {dirty && <small>{t("Código alterado desde a última execução.")}</small>}
+      {outputs.map((output, j) => (
+        <NotebookOutput
+          key={j}
+          index={j}
+          output={output}
+          boards={boards}
+          pin={(...args) => actions.current.pin(...args)}
+          notify={(...args) => actions.current.notify(...args)}
+          vault={vault}
+          onExpand={
+            locked ? null : () => actions.current.openStage(null, { cell: id, position: j })
+          }
+        />
+      ))}
+    </div>
+  );
+});

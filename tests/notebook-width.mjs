@@ -11,6 +11,8 @@ await withApp(async (c) => {
   await c.size(1500, 880);
   await c.open(name);
   const sizes = async () => {
+    if (!(await p.locator(".nb-input .cm-editor").count()))
+      await p.locator(".nb-input").first().click();
     await p.locator(".nb-input .cm-editor").first().waitFor();
     return p.evaluate(() => {
       const bounds = (selector) => document.querySelector(selector).getBoundingClientRect();

@@ -170,7 +170,8 @@ await withApp(async (c) => {
   await c.open("Sem título.ipynb");
   const input = (i) => cell.nth(i).locator(".cm-content");
   const enter = async (i, value, shortcut = "Meta+Enter") => {
-    await input(i).click();
+    await cell.nth(i).locator(".nb-input").click();
+    await input(i).waitFor();
     await p.keyboard.press("Meta+a");
     await p.keyboard.insertText(value);
     await p.keyboard.press(shortcut);
