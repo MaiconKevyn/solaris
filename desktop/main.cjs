@@ -167,7 +167,7 @@ function registerIPC() {
       )
         throw new Error(t("Janela inválida."));
       if (scoped && args.shift() !== vault.id)
-        throw new Error(t("Este cofre já foi fechado."));
+        throw new Error(t("Sessão encerrada."));
       return fn(...args);
     });
   }
@@ -201,21 +201,6 @@ function registerIPC() {
     setLanguage(language);
     updateMenu();
   }, false);
-  handle("choose", async () => {
-    const pick = await dialog.showOpenDialog(win, {
-      title: t("Abrir cofre"),
-      properties: ["openDirectory", "createDirectory"],
-    });
-    if (pick.canceled) return null;
-    const root = await fs.realpath(pick.filePaths[0]);
-    await fs.readdir(root);
-    await fs.writeFile(configPath() + ".tmp", JSON.stringify({ root }));
-    await fs.rename(configPath() + ".tmp", configPath());
-    closeKernels();
-    vault.index.stop();
-    vault = openNotebook(root);
-    return descriptor();
-  });
   handle("list", async (verify = false) => {
     const owner = vault;
     const entries = await owner.list();
@@ -250,7 +235,7 @@ function registerIPC() {
   handle("rename", (oldName, newName) => vault.rename(oldName, newName));
   handle("convertCanvas", (name, base) => vault.convertCanvas(name, base));
   handle("duplicate", (name) => vault.duplicate(name));
-  handle("searchContent", (query, limit) => vault.searchContent(query, limit));
+  handle("searchContent", (query, limit, scope) => vault.searchContent(query, limit, scope));
   handle("cancelSearch", () => { vault.index.version++; });
   handle("backlinks", (name) => vault.backlinks(name));
   handle("trash", async (name) => {
@@ -307,7 +292,7 @@ function registerIPC() {
     } finally {
       await fs.rm(staged, { force: true });
     }
-    return { name: path.basename(filePath) };
+    return { name: path.basename(filePath), newRoot: !targetStat && path.dirname(filePath) === vault.root };
   }
   handle("listSnippets", () => vault.listSnippets());
   handle("saveSnippet", (name, css) => vault.saveSnippet(name, css));
@@ -349,7 +334,12 @@ function registerIPC() {
   });
   const rememberNotebook = (target, source) =>
     require("./notebook-project.cjs").rememberImport(app.getPath("userData"), target, source);
-  handle("importDroppedFiles", (folder, sources) => vault.importFiles(folder, sources, rememberNotebook));
+  async function importItems(folder, sources) {
+    const copied = [];
+    const errors = await vault.importFiles(folder, sources, rememberNotebook, copied);
+    return { copied, errors };
+  }
+  handle("importDroppedFiles", importItems);
   handle("savePastedImage", async (folder, payload) => {
     const mimeToExt = {
       "image/png": ".png",
@@ -418,12 +408,11 @@ function registerIPC() {
     return null;
   });
   handle("importFiles", async (folder) => {
-    const destination = vault;
     const selected = await dialog.showOpenDialog(win, {
-      properties: ["openFile", "multiSelections"],
+      properties: ["openFile", "openDirectory", "multiSelections"],
       title: t("Importar arquivos"),
     });
-    return destination.importFiles(folder, selected.filePaths, rememberNotebook);
+    return importItems(folder, selected.filePaths);
   });
   handle("image", async (name) => {
     const mime = {
@@ -510,9 +499,9 @@ function updateMenu() {
           },
           { type: "separator" },
           {
-            label: t("Abrir cofre…"),
-            accelerator: "CmdOrCtrl+O",
-            click: () => send("choose"),
+            label: t("Novo Book"),
+            accelerator: "CmdOrCtrl+Alt+N",
+            click: () => send("newBook"),
           },
           {
             label: t("Salvar"),

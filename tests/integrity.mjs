@@ -13,14 +13,14 @@ await withApp(async (c) => {
     [C, "C"],
   ])
     await write("Indice.md", "# Projeto " + id, dir);
-  const p = await c.launch();
+  let p = await c.launch();
   await btn("Adicionar aos favoritos").click();
   await btn("Aumentar zoom").click();
-  await c.choose(B);
+  p = await c.launchLegacy(B);
   assert.equal(await p.locator(".prose h1").innerText(), "Projeto B");
   await btn("Editar").click();
   await p.locator("textarea.editor").fill("# Projeto B editado");
-  await c.choose(C);
+  p = await c.launchLegacy(C);
   assert.equal(await p.locator(".prose h1").innerText(), "Projeto C");
   assert.equal(await p.locator(".bookmarks-block").count(), 0);
   assert.equal(await btn("Redefinir zoom").innerText(), "100%");
@@ -30,10 +30,10 @@ await withApp(async (c) => {
     [C, "C"],
   ])
     assert.equal(await read("Indice.md", dir), "# Projeto " + id);
-  await c.choose(root);
+  p = await c.launchLegacy(root);
   assert.equal(await btn("Redefinir zoom").innerText(), "115%");
   assert.equal(await p.locator(".bookmarks-block").count(), 1);
-  console.log("03 · cofres A/B/C, favoritos, zoom e edição isolados");
+  console.log("03 · pastas legadas A/B/C, favoritos, zoom e edição isolados");
   const raw = JSON.stringify({
     nodes: [
       {
@@ -63,7 +63,7 @@ await withApp(async (c) => {
   await write("Teste/Filho.md", "# Filho");
   await write("Notas/Rascunho.md", "# Rascunho");
   await write("Pagina.html", "<h1>HTML</h1>");
-  await c.fileAction("Atualizar cofre");
+  await c.fileAction("Atualizar arquivos");
   await open("Legado.canvas");
   await btn("Criar cópia .sboard").click();
   await btn("Cancelar").click();
@@ -162,7 +162,7 @@ await withApp(async (c) => {
   );
   assert.equal(await nav("Notas/Rascunho.md").count(), 0);
   await btn("Configurações").click();
-  await q.getByLabel("Retomar sessão neste cofre").uncheck();
+  await q.getByLabel("Retomar abas dos Books ao abrir").uncheck();
   await btn("Fechar").click();
   await c.close();
   const r = await c.launch();

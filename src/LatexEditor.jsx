@@ -17,7 +17,7 @@ const colors = HighlightStyle.define([
   { tag: tags.bracket, color: "var(--tex-bracket)" },
 ]);
 
-export default function LatexEditor({ vault, name, source, change, busy, notify }) {
+export default function LatexEditor({ vault, name, source, change, busy, notify, onExport }) {
   const parent = useRef(null), editor = useRef(null);
   const settings = useRef(new Compartment());
   const edit = useRef(change);
@@ -58,7 +58,10 @@ export default function LatexEditor({ vault, name, source, change, busy, notify 
   async function save() {
     try {
       const saved = await window.solaris.saveLatexPdf(vault, name, result.bytes);
-      if (saved) notify(t("PDF exportado: {0}", saved.name), true);
+      if (saved) {
+        await onExport(saved.newRoot ? [saved.name] : []);
+        notify(t("PDF exportado: {0}", saved.name), true);
+      }
     } catch (error) { notify(error.message); }
   }
   return <div className="tex-workspace">

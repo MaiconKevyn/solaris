@@ -3,7 +3,7 @@ import { ChevronDown, Folder } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
 import { hexToRgba, isLightHexColor } from "./sidebarPreferences";
 
-const colors = [
+export const colors = [
   ["Vermelho", "#e05252"],
   ["Laranja", "#df8a27"],
   ["Amarelo", "#bf9a24"],

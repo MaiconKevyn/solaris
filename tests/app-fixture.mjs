@@ -81,26 +81,10 @@ export async function withApp(test) {
       await ctx.btn("Criar ou importar").click();
       await ctx.page.getByRole("menuitem", { name, exact: true }).click();
     },
-    async choose(dir) {
-      await ctx.app.evaluate(({ dialog }, folder) => {
-        dialog.showOpenDialog = async () => ({
-          canceled: false,
-          filePaths: [folder],
-        });
-      }, dir);
-      const old = await ctx.page.evaluate(
-        async () => (await window.solaris.current()).id,
-      );
-      await ctx.btn("Configurações").click();
-      await ctx.page.getByRole("tab", { name: "Importação" }).click();
-      await ctx.btn("Abrir outro caderno").click();
-      await ctx.page.waitForFunction(
-        (id) =>
-          document.querySelector(".vault-sidebar")?.dataset.vaultId &&
-          document.querySelector(".vault-sidebar").dataset.vaultId !== id &&
-          !document.querySelector(".create-menu-button").disabled,
-        old,
-      );
+    async launchLegacy(dir) {
+      await ctx.close();
+      await fs.writeFile(path.join(profile, "vault.json"), JSON.stringify({ root: dir }));
+      return ctx.launch();
     },
     async size(width, height) {
       await ctx.app.evaluate(

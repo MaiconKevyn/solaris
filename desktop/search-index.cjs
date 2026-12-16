@@ -252,18 +252,20 @@ class SearchIndex {
     });
     return update;
   }
-  async search(query, limit = 60) {
+  async search(query, limit = 60, scope) {
     const id = ++this.version,
       needle = String(query).trim().toLowerCase();
     if (!needle) return [];
     await this.sync();
     const hits = [];
+    const roots = scope && new Set(scope.names);
     let scanned = 0;
     for (const entry of this.entries) {
       if (++scanned % 512 === 0) await pause();
       if (id !== this.version || this.closed) return [];
       const doc = this.files.get(entry.name);
       if (!doc?.lower.includes(needle)) continue;
+      if (roots && roots.has(entry.name.split("/", 1)[0]) === scope.exclude) continue;
       const lines = doc.text.split(/\r?\n/);
       const i = lines.findIndex((line) => line.toLowerCase().includes(needle));
       if (i < 0) continue;

@@ -7,7 +7,7 @@ const hash = (value) => createHash("sha256").update(value).digest("hex");
 const under = (name, base) => name === base || name.startsWith(base + "/");
 const stale = () =>
   new Error(
-    t("Um arquivo mudou no disco. Atualize o cofre e refaça a operação."),
+    t("Um arquivo mudou no disco. Atualize os arquivos e tente novamente."),
   );
 
 function patched(doc, content, edits) {

@@ -71,7 +71,7 @@ await withApp(async (c) => {
   await eventually(async () =>
     assert.equal(await read("Z/Documento.md"), "# Teste"),
   );
-  await c.fileAction("Atualizar cofre");
+  await c.fileAction("Atualizar arquivos");
   await tree.evaluate((el) => (el.scrollTop = el.scrollHeight));
   await c.open("Quadro.sboard");
   const frame = p.locator(".youtube-player");

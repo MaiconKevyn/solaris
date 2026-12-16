@@ -174,8 +174,8 @@ try {
   await button("Canvas Livre").click();
   await button("Exportar").click();
   await page.getByRole("combobox", { name: "Formato de exportação" }).selectOption("html");
-  await page.getByPlaceholder("Raiz do cofre ou ex: Exportados").fill("Exportados");
-  await button("Salvar HTML no cofre").click();
+  await page.getByPlaceholder("Raiz do Book ou pasta de destino").fill("Exportados");
+  await button("Salvar HTML no Book").click();
   await eventually(async () => {
     const exported = await readFile(path.join(vault, "Exportados", "Quadro.html"), "utf8");
     assert.equal(exported.match(/data-solaris-annotations=""/g)?.length, 2);

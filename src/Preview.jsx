@@ -546,7 +546,7 @@ function NoteLink({ href, children, title, node }) {
     const dest = resolveHref(href, file, entries);
     if (dest.name) navigate(dest.name);
     else if (onMissing && (dest.choices || dest.missing)) onMissing(dest);
-    else notify(t("Destino ausente ou ambíguo no cofre."));
+    else notify(t("Destino ausente ou ambíguo neste Book."));
   }}>{children}</a>;
   if (!navigate || compact || !(site || video && (title === "embed" || standalone))) return anchor;
   const active = loaded === href;

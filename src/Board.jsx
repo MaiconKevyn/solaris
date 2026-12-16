@@ -1570,7 +1570,7 @@ export default function Board({
           width: size.width,
           height: size.height,
         };
-        onVaultChange?.();
+        onVaultChange?.([saved.name]);
       } catch (error) {
         if (viewportRef.current) notify?.(t("Não foi possível colar a imagem: {0}", error.message));
         return;
@@ -1961,7 +1961,7 @@ export default function Board({
       }
     }
     if (!savedNames.length || !viewportRef.current) return;
-    onVaultChange?.();
+    onVaultChange?.(savedNames);
     await addLinkedHtmlBoxes(savedNames, dropPoint);
   };
 
@@ -3147,11 +3147,11 @@ export default function Board({
             <div className="box-media-wrap">
               <div className="box-mini-bar">
                 <select
-                  aria-label={t("Selecionar imagem do cofre")}
+                  aria-label={t("Selecionar imagem do Book")}
                   value={node.file}
                   onChange={e => linkFile(e.target.value, t("Imagem"))}
                 >
-                  <option value="">{t("Selecione uma imagem do cofre…")}</option>
+                  <option value="">{t("Selecione uma imagem do Book…")}</option>
                   {imageEntries.map((img) => (
                     <option key={img.name} value={img.name}>
                       {img.name}
@@ -3164,7 +3164,7 @@ export default function Board({
                   <LocalImage vault={vault} name={node.file} alt={node.title} />
                 ) : (
                   <div className="box-placeholder">
-                    <span>{t("Importe uma imagem no cofre e selecione acima")}</span>
+                    <span>{t("Importe uma imagem no Book e selecione acima")}</span>
                   </div>
                 )}
               </div>
@@ -3180,11 +3180,11 @@ export default function Board({
             <div className="box-media-wrap">
               <div className="box-mini-bar">
                 <select
-                  aria-label={t("Selecionar PDF do cofre")}
+                  aria-label={t("Selecionar PDF do Book")}
                   value={node.file}
                   onChange={e => linkFile(e.target.value, t("Documento PDF"))}
                 >
-                  <option value="">{t("Selecione um PDF do cofre…")}</option>
+                  <option value="">{t("Selecione um PDF do Book…")}</option>
                   {pdfEntries.map((p) => (
                     <option key={p.name} value={p.name}>
                       {p.name}
@@ -3200,7 +3200,7 @@ export default function Board({
                 />
               ) : (
                 <div className="box-placeholder">
-                  <span>{t("Importe ou exporte um .pdf no cofre para exibir aqui")}</span>
+                  <span>{t("Importe ou exporte um .pdf no Book para exibir aqui")}</span>
                 </div>
               )}
             </div>

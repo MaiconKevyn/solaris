@@ -8,7 +8,7 @@ Clique em **Nova nota** ou pressione `⌘ N`. Use **Editar** para escrever e **L
 
 ## Conecte suas ideias
 
-Use dois colchetes para criar um link, como [[Primeiros passos]]. Você também pode criar pastas, importar anexos ou abrir um cofre existente pelo seletor de cofre na barra lateral.
+Use dois colchetes para criar um link, como [[Primeiros passos]]. Na barra lateral, clique em **Novo Book** para separar projetos por cor. Selecione pastas e arquivos ou arraste-os para outro Book. Clique em um Book para ver suas abas e pesquisar nele.
 
 ## Desenhe um fluxo
 

@@ -45,7 +45,7 @@ await withApp(async (c) => {
   await input.fill("resultado-azul");
   await p.getByText("Buscando…").waitFor();
   assert.equal(
-    await p.getByText("Nenhum trecho encontrado no cofre.").count(),
+    await p.getByText("Nenhum trecho encontrado neste Book.").count(),
     0,
   );
   const row = p.locator(".search-hit").filter({ hasText: "L183" });

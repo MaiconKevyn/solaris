@@ -72,6 +72,8 @@ import { useDocumentWheelZoom } from "./documentWheelZoom";
 import { closeLatexPdfs } from "./latexTasks";
 import { flushPdfAutosaves } from "./pdfAutosave";
 import AppearanceStudio, { defaultAppearance } from "./AppearanceStudio";
+import { BookDialog, BookShelf } from "./BookShelf";
+import { assignRoots, bookEntries, initialLibrary, ownerOf, partitionEntries, readLibrary, relocateRoot, removeBook, searchScope } from "./books.mjs";
 import ContextMenu from "./ContextMenu";
 import CommandPalette from "./CommandPalette";
 import SolarisLogo from "./SolarisLogo";
@@ -275,10 +277,10 @@ function App() {
   const language = useLanguage();
   const sidebarSize = useSidebarWidth();
   const [vault, setVault] = useState(null),
-    [entries, setEntries] = useState([]),
+    [allEntries, setEntries] = useState([]),
     [snippets, setSnippets] = useState([]);
   const [file, setFile] = useState(null),
-    [openTabs, setOpenTabs] = useState([]),
+    [allTabs, setOpenTabs] = useState([]),
     [body, setBody] = useState(""),
     [mode, setMode] = useState("read"),
     [pdfEditMode, setPdfEditMode] = useState(false),
@@ -287,6 +289,16 @@ function App() {
     [mdFont, setMdFont] = useState(""),
     [mdZoom, setMdZoom] = useState(1),
     [formatMenuOpen, setFormatMenuOpen] = useState(false);
+  const [library, setLibrary] = useState(initialLibrary);
+  const libraryRef = useRef(library);
+  const lastByBook = useRef({});
+  const [editingBook, setEditingBook] = useState(null);
+  const activeBook = library.books.find(book => book.id === library.active);
+  const groups = useMemo(() => partitionEntries(library.books, library.roots, allEntries),
+    [library.books, library.roots, allEntries]);
+  const entries = groups.get(library.active);
+  const bookHistories = useRef(new Map());
+  const openTabs = useMemo(() => allTabs.filter(name => ownerOf(library, name) === library.active), [library, allTabs]);
   const kinds = useMemo(() => new Map(entries.map(e => [e.name, e.kind])), [entries]);
   const [{ paths: history, index: historyIndex }, setHistory] = useState({ paths: [], index: -1 });
   const [resume, setResume] = useState(true);
@@ -402,6 +414,7 @@ function App() {
       (...args) => api.save(scope.current.id, ...args),
       setStatus,
       (newName) => {
+        registerCreated([newName], libraryRef.current.active);
         setFile((old) => {
           const oldName = old?.name;
           if (oldName) {
@@ -437,7 +450,8 @@ function App() {
 
   async function createDocument(folder, kind, layout) {
     const doc = await api.createDocument(vault.id, folder, kind, layout);
-    const next = insertFile(entries, doc, language);
+    registerCreated([doc.name]);
+    const next = insertFile(allEntries, doc, language);
     setEntries(next ?? await api.list(vault.id));
     return doc;
   }
@@ -466,6 +480,7 @@ function App() {
         },
         setStatus,
         name => {
+          registerCreated([name]);
           setCompanion(old => old && {...old, name});
           notify(t("O arquivo mudou no disco. Suas alterações foram salvas em ") + name);
           api.list(vault.id).then(setEntries).catch(e=>notify(e.message));
@@ -479,6 +494,7 @@ function App() {
   }
 
   function revealSource(node) {
+    if (!inBook(node.file)) return;
     if (file?.name === node.file) setSourceTarget({...node});
     else run(async () => {
       await openFile(node.file);
@@ -588,7 +604,7 @@ function App() {
     }
   }
 
-  async function openFile(fileName, editMode = false, recordHistory = true, request = null, rememberPrevious = true) {
+  async function readDocument(fileName, request) {
     const owner = scope.current;
     const key = owner.id + "::" + fileName;
     const cached = docReadCache.get(key);
@@ -603,6 +619,12 @@ function App() {
     if (stale()) return false;
     const next = read.unchanged ? cached : read;
     if (next.content !== null) docReadCache.set(key, next);
+    return next;
+  }
+
+  async function openFile(fileName, editMode = false, recordHistory = true, request = null, rememberPrevious = true) {
+    const next = await readDocument(fileName, request);
+    if (!next) return false;
     load(next, editMode, recordHistory, rememberPrevious);
     revealParents(fileName);
     return true;
@@ -661,8 +683,13 @@ function App() {
     setResultIndex(0);
     collapse(new Set());
     const restored = readSession(next.storageKey);
+    const books = readLibrary(next.storageKey, t("Geral"));
+    libraryRef.current = books;
+    setLibrary(books);
+    lastByBook.current = { ...restored.lastByBook };
     const tabs = [...new Set((restored.tabs || []).filter(name => typeof name === "string"))];
-    const active = tabs.includes(restored.active) ? restored.active : tabs.at(-1);
+    const localTabs = tabs.filter(name => ownerOf(books, name) === books.active);
+    const active = localTabs.includes(restored.active) ? restored.active : localTabs.at(-1);
     setResume(restored.enabled !== false);
     const listing = api.list(next.id);
     // Attach an error handler while the independent active read is in flight.
@@ -686,10 +713,11 @@ function App() {
     const existing = tabs.filter(name => paths.has(name));
     setOpenTabs(existing);
     if (!early || !paths.has(early.name)) {
-      const recent = existing.filter(name => name !== active);
-      const first = recent.at(-1) || files.find(e => e.name === "Primeiros passos.md" && e.name !== active)?.name ||
-        files.find(e => e.kind === "note" && e.name !== active)?.name ||
-        files.find(e => e.kind !== "folder" && e.name !== active)?.name;
+      const localFiles = bookEntries(books, files);
+      const recent = localTabs.filter(name => paths.has(name) && name !== active);
+      const first = recent.at(-1) || localFiles.find(e => e.name === "Primeiros passos.md" && e.name !== active)?.name ||
+        localFiles.find(e => e.kind === "note" && e.name !== active)?.name ||
+        localFiles.find(e => e.kind !== "folder" && e.name !== active)?.name;
       setHistory({ paths: [], index: -1 });
       if (first) await openFile(first);
       else if (early) load(null, false, false);
@@ -702,8 +730,9 @@ function App() {
 
   useEffect(() => {
     if (!vault || readyVault !== vault.id || scope.current?.id !== vault.id) return;
-    writeSession(vault.storageKey, resume, openTabs, file?.name, collapsed);
-  }, [vault, readyVault, resume, openTabs, file?.name, collapsed]);
+    lastByBook.current[library.active] = file?.name;
+    writeSession(vault.storageKey, resume, allTabs, file?.name, collapsed, lastByBook.current);
+  }, [vault, readyVault, resume, allTabs, file?.name, collapsed, library.active]);
 
   useEffect(() => {
     if (vault && file?.kind !== "folder" && file?.name && /\.(md|markdown)$/i.test(file.name))
@@ -713,14 +742,14 @@ function App() {
   const previousTabs = useRef([]);
   useEffect(() => {
     for (const name of previousTabs.current) {
-      if (/\.ipynb$/i.test(name) && !openTabs.includes(name) && vault)
+      if (/\.ipynb$/i.test(name) && !allTabs.includes(name) && vault)
         api.stopPython(vault.id, name).catch(() => {});
     }
-    previousTabs.current = openTabs;
-  }, [openTabs, vault]);
+    previousTabs.current = allTabs;
+  }, [allTabs, vault]);
 
   function claimLegacy() {
-    const paths = new Set(entries.map(entry => entry.name));
+    const paths = new Set(allEntries.map(entry => entry.name));
     importLegacyState(vault.name, vault.storageKey, paths);
     const old = loadBookmarks(vault.name).filter(name => paths.has(name));
     const favorites = [...new Set([...bookmarks, ...old])];
@@ -819,7 +848,7 @@ function App() {
     api
       .backlinks(vault.id, file.name)
       .then((list) => {
-        if (active) setBacklinks(list);
+        if (active) setBacklinks(list.filter(item => kinds.has(item.name)));
       })
       .catch(() => {
         if (active) setBacklinks([]);
@@ -837,7 +866,7 @@ function App() {
     let active = true;
     const timer = setTimeout(async () => {
       try {
-        const results = await api.searchContent(vault.id, query.trim(), limit+1);
+        const results = await api.searchContent(vault.id, query.trim(), limit+1, searchScope(library));
         if (!active) return;
         setContentMatches(results.slice(0,limit));
         setSearchState({query,limit,more:results.length>limit});
@@ -850,7 +879,7 @@ function App() {
       clearTimeout(timer);
       api.cancelSearch(vault.id).catch(()=>{});
     };
-  }, [vault, searchMode, query, limit, indexVersion]);
+  }, [vault, searchMode, query, limit, indexVersion, library]);
 
   function chooseHit(match) {
     if (!match || pending) return;
@@ -874,16 +903,131 @@ function App() {
     }
   }
 
-  const choose = useAction(() => {
+  function persistLibrary(next, afterDiskChange = false) {
+    if (next === libraryRef.current) return;
+    try {
+      localStorage.setItem("solaris:books:" + scope.current.storageKey, JSON.stringify(next));
+    } catch {
+      const message = t("Não foi possível salvar os Books neste Mac.");
+      if (!afterDiskChange) throw new Error(message);
+      // The file is already on disk. Keep it visible even if preferences are full.
+      notify(message);
+    }
+    libraryRef.current = next;
+    setLibrary(next);
+  }
+
+  function registerCreated(names, id = library.active) {
+    persistLibrary(assignRoots(libraryRef.current, names, id), true);
+  }
+
+  async function refreshCreated(names) {
+    registerCreated(names);
+    setEntries(await api.list(vault.id));
+  }
+
+  function inBook(path) {
+    const current = libraryRef.current;
+    if (!path) return false;
+    if (ownerOf(current, path) === current.active) return true;
+    notify(t("Este arquivo pertence a outro Book."));
+    return false;
+  }
+
+  function editBook(id = null) {
+    setEditingBook(id);
+    setFormError("");
+    setModal("book");
+  }
+
+  // Flush the outgoing editor before committing the switch. Reuse the index
+  // and document cache, reading at most the incoming active tab.
+  const changeBooks = useAction((update, message) => {
     if (navigation.current) {
-      afterNavigation.current = choose;
+      afterNavigation.current = () => changeBooks(update, message);
       return;
     }
     run(async () => {
-      const next = await api.choose(vault.id);
-      if (next) await openVault(next);
+      const before = libraryRef.current;
+      const next = update(before);
+      const belongs = path => path && ownerOf(next, path) === next.active;
+      const current = draft.current()?.name;
+      const switching = before.active !== next.active;
+      const leave = !belongs(current) && (switching || Boolean(current));
+      let doc = null;
+      if (leave) {
+        const last = lastByBook.current[next.active];
+        const target = belongs(last) && allTabs.includes(last) ? last : allTabs.findLast(belongs);
+        if (target) {
+          try { doc = await readDocument(target); }
+          catch (error) { notify(error.message); }
+        }
+      }
+      persistLibrary(next);
+      if (leave) load(doc, false, false);
+      if (switching) bookHistories.current.set(before.active, { paths: history, index: historyIndex });
+      if (switching || leave || next.roots !== before.roots) {
+        const name = leave ? doc?.name : current;
+        const previous = switching ? bookHistories.current.get(next.active) : { paths: history, index: historyIndex };
+        const paths = previous?.paths.filter(belongs) || [];
+        if (name && !paths.includes(name)) paths.push(name);
+        const index = previous && paths[previous.index] === name ? previous.index : paths.lastIndexOf(name);
+        setHistory(name ? { paths, index } : { paths: [], index: -1 });
+      }
+      if (switching || leave) {
+        setSelectedFolder(null);
+        setRetryTrash(null);
+        setAlert(prev => prev?.success ? null : prev);
+        setBacklinks([]);
+        setLinkPrompt(null);
+        setPaletteOpen(false);
+        search("");
+        setLimit(60);
+        setResultIndex(0);
+      }
+      if (selectedFolder && !belongs(selectedFolder)) setSelectedFolder(null);
+      if (companion && !belongs(companion.name)) closeCompanion();
+      setModal("");
+      setCtxMenu(null);
+      if (message) notify(message, true);
     });
   });
+
+  function saveBook(book, picked) {
+    changeBooks(current => {
+      const books = editingBook ? current.books.map(b => b.id === book.id ? book : b) : [...current.books, book];
+      return assignRoots({ ...current, books, active: book.id }, picked);
+    });
+  }
+
+  const selectBook = useAction(id => {
+    if (id !== library.active && library.books.some(book => book.id === id))
+      changeBooks(current => ({ ...current, active: id }));
+  });
+
+  function moveToBook(path, id) {
+    setDraggedEntry(null);
+    setDragOverTarget(null);
+    if (parent(path)) {
+      notify(t("Arraste a pasta principal ou mova o item para a raiz antes de trocar de Book."));
+      return;
+    }
+    const destination = library.books.find(book => book.id === id);
+    changeBooks(current => assignRoots(current, [path], id), t("“{0}” movido para “{1}”.", path, destination.name));
+  }
+
+  useEffect(() => {
+    function shortcut(event) {
+      if (modal || paletteOpen || document.querySelector("dialog[open]") || !readyVault || !event.metaKey || event.altKey || event.ctrlKey || event.shiftKey ||
+          !/^[1-9]$/.test(event.key)) return;
+      const book = library.books[Number(event.key) - 1];
+      if (!book) return;
+      event.preventDefault();
+      selectBook(book.id);
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [modal, paletteOpen, readyVault, library.books, selectBook]);
 
   function defaultTargetFolder() {
     if (selectedFolder !== null) return selectedFolder;
@@ -939,10 +1083,11 @@ function App() {
       if (!base || /[/\\]/.test(base) || base.startsWith("."))
         throw new Error(t("Informe um nome de pasta válido."));
       const path = folder ? folder + "/" + base : base;
-      if (entries.some((entry) => entry.name === path))
+      checkDestination(path);
+      if (allEntries.some((entry) => entry.name === path))
         throw new Error(t("Esse nome já existe nesta pasta."));
       await api.create(vault.id, path, "folder");
-      setEntries(await api.list(vault.id));
+      await refreshCreated([path]);
       search("");
       collapse((old) => new Set([...old].filter((dir) => !path.startsWith(dir + "/"))));
       setModal("");
@@ -1006,6 +1151,8 @@ function App() {
           : p;
     if (companion && (remap(companion.name)!==companion.name || modified.includes(companion.name)))
       closeCompanion();
+    persistLibrary(relocateRoot(libraryRef.current, oldPath, targetPath), true);
+    collapse(old => new Set([...old].map(remap)));
     setOpenTabs((tabs) => tabs.map(remap));
     setHistory(prev => ({ ...prev, paths: prev.paths.map(remap) }));
     setSelectedFolder((dir) => dir && remap(dir));
@@ -1083,7 +1230,8 @@ function App() {
       const remainingTabs = openTabs.filter(
         (t) => t !== targetName && !t.startsWith(prefix),
       );
-      setOpenTabs(remainingTabs);
+      persistLibrary(relocateRoot(libraryRef.current, targetName), true);
+      setOpenTabs(tabs => tabs.filter(name => name !== targetName && !name.startsWith(prefix)));
       setBookmarks((prev) => {
         const next = prev.filter((b) => b !== targetName && !b.startsWith(prefix));
         if (vault) saveBookmarks(vault.storageKey, next);
@@ -1120,7 +1268,7 @@ function App() {
   function duplicateItem(targetName) {
     run(async () => {
       const res = await api.duplicate(vault.id, targetName);
-      setEntries(await api.list(vault.id));
+      await refreshCreated([res.name]);
       await openFile(res.name);
       notify(t("Duplicado como ") + res.name + ".", true);
     });
@@ -1150,13 +1298,31 @@ function App() {
       .catch(() => notify(t("Não foi possível copiar para a área de transferência.")));
   }
 
+  function collapseFolders(hide) {
+    collapse(old => {
+      const next = new Set(old);
+      for (const entry of entries) {
+        if (entry.kind !== "folder") continue;
+        if (hide) next.add(entry.name);
+        else next.delete(entry.name);
+      }
+      return next;
+    });
+  }
+
+  function checkDestination(path) {
+    const root = path.split("/")[0];
+    if (allEntries.some(e => e.name === root) && ownerOf(library, root) !== library.active)
+      throw new Error(t("Esse destino pertence a outro Book. Escolha outro nome ou pasta."));
+  }
+
   function toggleAllFolders() {
     const allFolders = entries
       .filter((e) => e.kind === "folder")
       .map((e) => e.name);
     if (!allFolders.length) return;
     const allCollapsed = allFolders.every((f) => collapsed.has(f));
-    collapse(allCollapsed ? new Set() : new Set(allFolders));
+    collapseFolders(!allCollapsed);
   }
 
   function openExportModal(targetFile = file) {
@@ -1168,7 +1334,7 @@ function App() {
         const bytes = await buildPdf();
         const saved = await api.saveAnnotatedPdf(vault.id, targetFile.name, bytes);
         if (!saved) return;
-        setEntries(await api.list(vault.id));
+        await refreshCreated(saved.newRoot ? [saved.name] : []);
         notify(t("Cópia anotada salva em ") + saved.name, true);
       });
     }
@@ -1191,6 +1357,7 @@ function App() {
       if (!base.toLowerCase().endsWith(ext)) base += ext;
       const cleanFolder = folder.trim().replace(/^\/+|\/+$/g, "");
       const targetPath = cleanFolder ? cleanFolder + "/" + base : base;
+      checkDestination(targetPath);
       const currentKind = inferKind(kinds, file.name);
       const grid = document.querySelector(".board-bento");
 
@@ -1215,7 +1382,7 @@ function App() {
         exportFormat === "pdf"
           ? await api.exportPdf(vault.id, targetPath, htmlDoc)
           : await api.exportHtml(vault.id, targetPath, htmlDoc);
-      setEntries(await api.list(vault.id));
+      await refreshCreated([result.name.split("/")[0]]);
       setModal("");
       await openFile(result.name);
       notify(t("Exportado com sucesso em ") + result.name, true);
@@ -1234,7 +1401,7 @@ function App() {
           mime: response.headers.get("content-type"), name: nodeSpec.title,
         });
         nodeSpec = { ...nodeSpec, file: saved.name };
-        setEntries(await api.list(vault.id));
+        await refreshCreated([saved.name]);
       }
       const size = { width: nodeSpec.plot ? 560 : 380, height: 320 };
       parsed.nodes.push({
@@ -1257,7 +1424,7 @@ function App() {
       );
       docReadCache.delete(vault.id + "::" + boardPath);
       if (pinned.conflict) {
-        setEntries(await api.list(vault.id));
+        await refreshCreated([pinned.name]);
         await openFile(pinned.name);
         notify(t("O arquivo mudou no disco. Suas alterações foram salvas em ") + pinned.name);
         return;
@@ -1281,7 +1448,7 @@ function App() {
           load(null, false, false);
         }
       }
-      setOpenTabs(nextTabs);
+      setOpenTabs(tabs => tabs.filter(name => name !== tabName));
     });
   });
 
@@ -1290,6 +1457,7 @@ function App() {
       if (executing.current) notify(t("Aguarde a execução ou interrompa o kernel para sair do notebook."));
       return;
     }
+    if (!inBook(targetName)) return;
     const inFlight = navigation.current;
     navigation.current = { targetName, historyTarget };
     if (inFlight) return;
@@ -1354,15 +1522,15 @@ function App() {
     run(async () => {
       const dest =
         targetFolder !== undefined ? targetFolder : defaultTargetFolder();
-      const errors = droppedFiles
+      const { errors, copied } = droppedFiles
         ? await api.importDroppedFiles(vault.id, dest, droppedFiles)
         : await api.importFiles(vault.id, dest);
-      setEntries(await api.list(vault.id));
+      await refreshCreated(copied);
       if (droppedFiles && droppedFiles.length > errors.length) {
         collapse(old => new Set([...old].filter(dir => dir !== dest && !dest.startsWith(dir + "/"))));
         const count = droppedFiles.length - errors.length;
-        const copied = count === 1 ? t("1 item copiado") : count + t(" itens copiados");
-        notify([copied + t(" para ") + (dest || t("a raiz do cofre")) + ".", ...errors].join(" · "), !errors.length);
+        const summary = count === 1 ? t("1 item copiado") : count + t(" itens copiados");
+        notify([summary + t(" para ") + (dest || t("a raiz do Book")) + ".", ...errors].join(" · "), !errors.length);
       } else if (errors.length) {
         notify(errors.join(" · "));
       }
@@ -1453,7 +1621,7 @@ function App() {
 
   function creationItems(folder) {
     return [
-      { type: "header", label: folder ? t("Criar em ") + folder : t("Criar na raiz do cofre") },
+      { type: "header", label: folder ? t("Criar em ") + folder : t("Criar na raiz do Book") },
       { label: t("Nova nota Markdown (.md)"), icon: FileText, onClick: () => newItem("note", folder) },
       ...boardChoices(folder),
       notebookChoice(folder),
@@ -1478,7 +1646,7 @@ function App() {
         ...creationItems(defaultTargetFolder()),
         { type: "separator" },
         { label: t("Expandir ou recolher pastas"), icon: ChevronsDownUp, onClick: toggleAllFolders },
-        { label: t("Atualizar cofre"), icon: RotateCw, onClick: refresh },
+        { label: t("Atualizar arquivos"), icon: RotateCw, onClick: refresh },
       ],
     });
   }
@@ -1499,21 +1667,22 @@ function App() {
           {
             label: t("Expandir todas as pastas"),
             icon: ChevronsUpDown,
-            onClick: () => collapse(new Set()),
+            onClick: () => collapseFolders(false),
           },
           {
             label: t("Recolher todas as pastas"),
             icon: ChevronsDownUp,
-            onClick: () =>
-              collapse(
-                new Set(entries.filter((i) => i.kind === "folder").map((i) => i.name)),
-              ),
+            onClick: () => collapseFolders(true),
           },
         ],
       });
       return;
     }
 
+    const bookItems = parent(entry.name) ? [] : library.books
+      .filter(book => book.id !== library.active)
+      .map(book => ({ label: t("Mover para {0}", book.name), icon: BookOpen,
+        onClick: () => moveToBook(entry.name, book.id) }));
     const copyPathItem = {
       label: t("Copiar caminho completo"),
       icon: Copy,
@@ -1529,6 +1698,7 @@ function App() {
         x,
         y,
         items: [
+          ...bookItems,
           { type: "header", label: t("Criar em ") + leaf(entry.name) },
           {
             label: t("Nova nota (.md)"),
@@ -1620,6 +1790,7 @@ function App() {
           onClick: () => toggleBookmark(entry.name),
         },
         { type: "separator" },
+        ...bookItems,
         { type: "header", label: dir ? t("Criar em ") + leaf(dir) : t("Criar nesta pasta") },
         {
           label: t("Nova nota (.md)"),
@@ -1792,11 +1963,10 @@ function App() {
       if (!modal && vault) setPaletteOpen((v) => !v);
       return;
     }
-    if (!modal && navigation.current && cmd === "choose") return choose();
     if (modal || lock.current || !vault) return;
     if (cmd === "refresh" && !executing.current) refresh();
     if (cmd === "focusRefresh" && !executing.current) refresh(false);
-    if (cmd === "choose") choose();
+    if (cmd === "newBook") editBook();
     if (cmd === "note") newItem("note");
     if (cmd === "board") newItem("board");
     if (cmd === "notebook") newItem("notebook");
@@ -1851,8 +2021,8 @@ function App() {
     });
   }, [tree, query, searchMode, collapsed]);
   const validBookmarks = useMemo(
-    () => bookmarks.filter((b) => entries.some((e) => e.name === b)),
-    [bookmarks, entries],
+    () => bookmarks.filter(b => kinds.has(b)),
+    [bookmarks, kinds],
   );
   const boardsList = useMemo(
     () => entries.filter((e) => e.kind === "board" && /\.sboard$/i.test(e.name)),
@@ -2139,14 +2309,19 @@ function App() {
         run: toggleAllFolders,
       },
       {
-        id: "switch-vault",
-        label: t("Trocar / Abrir outro cofre…"),
-        hint: "⌘O",
+        id: "new-book",
+        label: t("Novo Book"),
+        hint: "⌥⌘N",
         icon: BookOpen,
-        run: choose,
+        run: () => editBook(),
       },
+      ...library.books.map((book, index) => ({
+        id: "book:" + book.id, label: "Book · " + book.name, icon: BookOpen,
+        hint: index < 9 ? "⌘" + (index + 1) : "",
+        run: () => selectBook(book.id),
+      })),
     ],
-    [canExport, kind, file, dark, entries, collapsed, language, toggleFiles],
+    [canExport, kind, file, dark, entries, collapsed, language, toggleFiles, library, selectBook],
   );
 
   const paletteFiles = useMemo(
@@ -2262,7 +2437,7 @@ function App() {
           </div>
 
           {canvasActive && !filesVisible && <div className="canvas-path">
-            <span>{leaf(parent(file.name)) || vault.name}</span>
+            <span>{leaf(parent(file.name)) || activeBook.name}</span>
             <span>/</span>{titleField}
             <IconButton label={t("Visualização e abas")} popovertarget="canvas-views">
               <ChevronDown size={15}/>
@@ -2322,6 +2497,8 @@ function App() {
       {filesVisible && (
         <aside id="vault-sidebar" className="vault-sidebar" data-vault-id={readyVault}>
           <SidebarResizeHandle {...sidebarSize} />
+          <BookShelf library={library} disabled={!readyVault || (busy && !navigation.current)}
+            dragged={draggedEntry} select={selectBook} create={() => editBook()} edit={editBook} move={moveToBook} />
           <div className="search-wrap">
             <div className="search">
               <Search size={15} />
@@ -2398,7 +2575,7 @@ function App() {
           </div>
 
           <nav
-            aria-label={t("Arquivos do cofre")}
+            aria-label={t("Arquivos do Book")}
             className={dragOverTarget?.name === "" ? "drag-over-root" : ""}
             onContextMenu={(e) => {
               if (e.target === e.currentTarget) openEntryContextMenu(e, null);
@@ -2435,12 +2612,12 @@ function App() {
                   {t("Exibindo {0} arquivos · Carregar mais",limit)}</button>}
                 {!pending && searchState?.error && <p role="alert">{searchState.error}</p>}
                 {!pending && !searchState?.error && !contentMatches.length && (
-                  <p className="hint">{t("Nenhum trecho encontrado no cofre.")}</p>
+                  <p className="hint">{t("Nenhum trecho encontrado neste Book.")}</p>
                 )}
               </div>
             ) : (
               <>
-                <FileTree visible={visible} active={file?.name} query={query} selectedFolder={selectedFolder}
+                <FileTree key={library.active} visible={visible} active={file?.name} query={query} selectedFolder={selectedFolder}
                   folderColors={folderColors} folderHighlights={folderHighlights} accent={prefs.accent} dark={dark}
                   draggedPath={draggedEntry?.name} dragOverTarget={dragOverTarget} busy={busy && !navigation.current} collapsed={collapsed}
                   navigate={navigate} openEntryContextMenu={openEntryContextMenu} language={language}
@@ -2448,7 +2625,7 @@ function App() {
                   collapse={collapse} setSelectedFolder={setSelectedFolder} />
                 {!visible.length && (
                   <p className="hint">
-                    {query ? t("Nenhum arquivo encontrado.") : t("Cofre vazio.")}
+                    {query ? t("Nenhum arquivo encontrado.") : t("Book vazio.")}
                   </p>
                 )}
               </>
@@ -2460,7 +2637,7 @@ function App() {
               {t("Configurações")}
             </button>
             <IconButton
-              label={t("Abrir cofre no Finder")}
+              label={t("Abrir pasta do Solaris no Finder")}
               onClick={() => run(() => api.reveal(vault.id))}
             >
               <FolderOpen />
@@ -2481,8 +2658,9 @@ function App() {
           {linkPrompt.missing ? <>
             <span>{t("Nota ausente · {0}",linkPrompt.missing)}</span>
             <button className="primary" disabled={busy} onClick={() => run(async () => {
+              checkDestination(linkPrompt.missing);
               const doc = await api.createLinkedNote(vault.id,linkPrompt.missing);
-              setEntries(await api.list(vault.id));
+              await refreshCreated([doc.name.split("/")[0]]);
               search("");
               load(doc,true);
               requestAnimationFrame(()=>editorRef.current?.focus());
@@ -2777,6 +2955,7 @@ function App() {
                         editorRef={editorRef} busy={busy} notify={notify}
                         onImages={names => {
                           if (scope.current?.id !== vault.id) return;
+                          registerCreated(names);
                           setEntries(prev => [...prev, ...names.filter(name => !prev.some(e => e.name === name))
                             .map(name => ({name, kind:"attachment"}))]);
                         }}
@@ -2963,7 +3142,7 @@ function App() {
                 {legacyCanvas && <CanvasReader content={file.content} busy={busy}
                   convert={(warnings) => { setConversion(warnings); setModal("convert"); }} />}
                 {kind === "board" && !legacyCanvas && (
-                  <Suspense fallback={<p className="hint">{t("Abrindo caderno…")}</p>}>
+                  <Suspense fallback={<p className="hint">{t("Abrindo…")}</p>}>
                     <Board
                       canvasHeader={canvasHeader} canvasOptions={canvasOptions} setFreeCanvas={setFreeCanvas}
                       setWorkspace={setWorkspace}
@@ -2981,13 +3160,7 @@ function App() {
                       change={edit}
                       navigate={navigate}
                       notify={notify}
-                      onVaultChange={async () => {
-                        if (!vault) return;
-                        try {
-                          const list = await api.list(vault.id);
-                          if (vault.id === scope.current?.id) setEntries(list);
-                        } catch {}
-                      }}
+                      onVaultChange={refreshCreated}
                     />
                   </Suspense>
                 )}
@@ -3029,7 +3202,7 @@ function App() {
                         vaultName={vault.storageKey} entries={entries} dark={dark}
                         boardBg={prefs.boardBg || "dots"} navigate={navigate} notify={notify}
                         onMissing={setLinkPrompt} onSource={revealSource} insertRef={insertSideNode}
-                        onVaultChange={async ()=>setEntries(await api.list(vault.id))}
+                        onVaultChange={refreshCreated}
                         change={text=>{
                           const side = sideSession.current;
                           if (side?.current()?.name !== companion.name) return;
@@ -3043,11 +3216,11 @@ function App() {
                 {kind === "latex" && (
                   <Suspense fallback={<p className="hint">LaTeX…</p>}>
                     <LatexEditor key={file.viewId} vault={vault.id} name={file.name}
-                      source={body} change={edit} busy={busy} notify={notify} />
+                      source={body} change={edit} busy={busy} notify={notify} onExport={refreshCreated} />
                   </Suspense>
                 )}
                 {kind === "html" && (
-                  <Suspense fallback={<p className="hint">{t("Abrindo caderno…")}</p>}>
+                  <Suspense fallback={<p className="hint">{t("Abrindo…")}</p>}>
                     <HtmlViewer
                       key={file.viewId}
                       revision={draft.current()?.revision}
@@ -3064,7 +3237,7 @@ function App() {
                 )}
 
                 {kind === "word" && (
-                  <Suspense fallback={<p className="hint">{t("Abrindo caderno…")}</p>}>
+                  <Suspense fallback={<p className="hint">{t("Abrindo…")}</p>}>
                     <WordViewer key={file.viewId} vault={vault.id} vaultName={vault.storageKey} file={file.name} />
                   </Suspense>
                 )}
@@ -3187,14 +3360,16 @@ function App() {
         ) : (
           <div className="empty">
             <SolarisLogo size={54} className="empty-logo" />
-            <h1>{busy ? t("Abrindo caderno…") : t("Seu caderno")}</h1>
+            <h1>{busy ? t("Abrindo…") : activeBook.name}</h1>
             <div className="empty-actions">
-              <button
-                className="primary"
-                disabled={busy || !vault}
-                onClick={() => newItem("note")}
-              >
-                {t("Criar primeira nota")}
+              <button className="primary" disabled={busy || !vault} onClick={() => newItem("note")}>
+                {t("Nova nota")}
+              </button>
+              <button className="secondary-btn" disabled={busy || !vault} onClick={() => newItem("folder")}>
+                <FolderPlus size={15} /> {t("Nova pasta")}
+              </button>
+              <button className="secondary-btn" disabled={busy || !vault} onClick={() => importFiles()}>
+                <Upload size={15} /> {t("Importar arquivos")}
               </button>
               <button
                 className="secondary-btn"
@@ -3227,12 +3402,15 @@ function App() {
         />
       )}
 
+      {modal === "book" && <BookDialog Modal={Modal} editing={editingBook} library={library} entries={allEntries}
+        busy={busy} error={formError} close={() => setModal("")} save={saveBook}
+        remove={id => changeBooks(current => removeBook(current, id))} />}
+
       {modal === "settings" && (
         <AppearanceStudio
-          notebook={vault?.name}
+          bookName={activeBook.name}
           destination={defaultTargetFolder()}
           busy={busy || !readyVault}
-          chooseNotebook={choose}
           importFiles={() => {
             setModal("");
             importFiles();
@@ -3264,7 +3442,7 @@ function App() {
         restore={async id=>{
           const copy=await api.historyRestore(vault.id,file.name,id);
           await run(async()=>{
-            setEntries(await api.list(vault.id));
+            await refreshCreated([copy.name]);
             await openFile(copy.name);
             setModal("");
           });
@@ -3293,7 +3471,7 @@ function App() {
             {conversion.length > 0 && <ul>{conversion.map(item => <li key={item}>{item}</li>)}</ul>}
             <button className="primary" disabled={busy} onClick={() => run(async () => {
               const copy = await api.convertCanvas(vault.id, file.name, file.revision);
-              setEntries(await api.list(vault.id));
+              await refreshCreated([copy.name]);
               await openFile(copy.name);
               setModal("");
               notify([t("Cópia criada: {0}", copy.name), ...copy.warnings].join(" · "),true);
@@ -3322,7 +3500,7 @@ function App() {
                 value={folder}
                 onChange={(e) => setFolder(e.target.value)}
               >
-                <option value="">{vault.name}</option>
+                <option value="">{activeBook.name}</option>
                 {entries
                   .filter((e) => e.kind === "folder")
                   .map((e) => (
@@ -3339,7 +3517,7 @@ function App() {
       )}
 
       {modal === "export" && file && (
-        <Modal heading={t("Exportar para o cofre")} close={() => setModal("")}>
+        <Modal heading={t("Exportar para o Book")} close={() => setModal("")}>
           <form onSubmit={submitExport} className="fields">
             <label>
               {t("Formato")}
@@ -3364,10 +3542,10 @@ function App() {
               />
             </label>
             <label className="stack">
-              {t("Pasta de destino no cofre")}
+              {t("Pasta de destino no Book")}
               <input
                 list="vault-folders"
-                placeholder={t("Raiz do cofre ou ex: Exportados")}
+                placeholder={t("Raiz do Book ou pasta de destino")}
                 value={folder}
                 onChange={(e) => setFolder(e.target.value)}
               />
@@ -3385,7 +3563,7 @@ function App() {
             <button disabled={busy} className="primary">
               {busy
                 ? t("Exportando…")
-                : t("Salvar {0} no cofre", exportFormat.toUpperCase())}
+                : t("Salvar {0} no Book", exportFormat.toUpperCase())}
             </button>
           </form>
         </Modal>
@@ -3476,7 +3654,7 @@ function App() {
                 value={folder}
                 onChange={(e) => setFolder(e.target.value)}
               >
-                <option value="">{vault.name}</option>
+                <option value="">{activeBook.name}</option>
                 {entries
                   .filter(
                     (e) =>

@@ -100,26 +100,31 @@ await withApp(async c => {
   console.log("OK · worker, navegação concorrente, histórico, revisão externa, seleção, erro e fechamento");
 });
 
-// A queued close or vault switch must use the latest committed tab list.
+// A queued close or Book switch must use the latest committed tab list.
 await withApp(async c => {
   await c.write("A.md", "# Primeiro");
   await c.write("B.md", "# Segundo");
-  const dir = path.join(c.profile, "Outro");
-  await c.write("B.md", "# Outro cofre", dir);
+  await c.write("Outro/B.md", "# Outro Book");
   const p = await c.launch();
-  await c.app.evaluate(({ app, dialog }, dir) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
+  await c.btn("Novo Book").click();
+  await p.getByLabel("Nome do Book").fill("Work");
+  await p.getByRole("checkbox", { name: "Outro", exact: true }).check();
+  await c.btn("Criar Book").click();
+  await c.open("Outro/B.md");
+  await c.btn("Geral").click();
+  await c.open("A.md");
+  await c.app.evaluate(({ app }) => {
     const req = process.getBuiltinModule("module").createRequire(app.getAppPath() + "/desktop/main.cjs");
     const { Vault } = req("./vault.cjs");
     const read = Vault.prototype.openDocument;
     Vault.prototype.openDocument = async function (file, ...args) {
-      if (file === "B.md" && this.root !== dir) {
+      if (file === "B.md") {
         globalThis.started = true;
         await new Promise(resolve => setTimeout(resolve, 400));
       }
       return read.call(this, file, ...args);
     };
-  }, dir);
+  });
   const start = async () => {
     await c.app.evaluate(() => { globalThis.started = false; });
     await c.nav("B.md").click();
@@ -133,13 +138,12 @@ await withApp(async c => {
   });
   await c.open("A.md");
   await start();
-  await c.app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0].webContents.send("solaris:command", "choose"));
-  await eventually(async () => assert.equal(await p.locator(".paper h1").innerText(), "Outro cofre"));
+  await c.btn("Work").click();
+  await eventually(async () => assert.equal(await p.locator(".paper h1").innerText(), "Outro Book"));
   assert.equal(await p.locator(".tab-item").count(), 1);
   assert.equal(await c.read("B.md"), "# Segundo");
-  assert.equal(await c.read("B.md", dir), "# Outro cofre");
-  console.log("OK · fechar aba e trocar de cofre com leitura pendente");
+  assert.equal(await c.read("Outro/B.md"), "# Outro Book");
+  console.log("OK · fechar aba e trocar de Book com leitura pendente");
 });
 
 await withApp(async c => {
@@ -170,7 +174,7 @@ await withApp(async c => {
   await p.getByText(/EACCES/).first().waitFor();
   assert.equal(await p.locator(".tab-item.active .tab-trigger").getAttribute("title"), third);
   assert.equal(await p.locator("textarea.editor").inputValue(), "continua");
-  await c.fileAction("Atualizar cofre");
+  await c.fileAction("Atualizar arquivos");
   await c.nav("Pasta/Sem título.md").waitFor();
   for (const name of [created, third, "Pasta/Sem título.md", "Outra/Sem título.md"])
     assert.equal(await c.nav(name).count(), 1);

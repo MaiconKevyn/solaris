@@ -7,7 +7,7 @@ await withApp(async (c) => {
   await write("Agenda.md", "# Agenda\n\nTexto anterior");
   await write("Agenda.md", "# Vazia", B);
   await write("Quadro.sboard", '{"nodes":[],"edges":[]}');
-  const p = await c.launch();
+  let p = await c.launch();
   await p.context().setOffline(true);
   await btn("Editar").click();
   await p.locator(".editor").fill("# Agenda\n\nCorreção de hoje");
@@ -59,9 +59,9 @@ await withApp(async (c) => {
     assert.equal(s.options.days, 7);
   });
   await btn("Fechar").click();
-  await c.choose(B);
+  p = await c.launchLegacy(B);
   assert.equal((await stats()).versions.length, 0);
-  await c.choose(c.root);
+  p = await c.launchLegacy(c.root);
   assert.equal((await stats()).versions.length, 1);
   console.log(
     "19 · sem rede, nota e quadro, cópias, retenção, cota e isolamento",

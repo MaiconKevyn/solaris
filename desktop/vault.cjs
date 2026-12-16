@@ -83,7 +83,7 @@ const emptyHtml = (title = t("Documento")) => `<!doctype html>
 </head>
 <body>
   <h1>${title.replace(/[<>&"]/g, "")}</h1>
-  <p>${t("Documento HTML local salvo no seu cofre Solaris.")}</p>
+  <p>${t("Documento HTML local salvo no Solaris.")}</p>
 </body>
 </html>
 `;
@@ -107,7 +107,7 @@ function components(relative) {
     relative.includes("\\") ||
     relative.split("/").some((part) => !part || part.startsWith("."))
   ) {
-    throw new Error(t("Use um caminho relativo ao cofre, com nomes visíveis."));
+    throw new Error(t("Use um caminho relativo à pasta do Solaris, com nomes visíveis."));
   }
   return relative.split("/");
 }
@@ -241,7 +241,7 @@ class Vault {
     return { name, content: decode(raw), revision: revision(raw) };
   }
 
-  async importFiles(folder, sources, onNotebook) {
+  async importFiles(folder, sources, onNotebook, copied) {
     const errors = [];
     for (const source of sources) {
       const base = path.basename(source);
@@ -259,6 +259,7 @@ class Vault {
         } else {
           throw new Error(t("Selecione um arquivo ou uma pasta."));
         }
+        copied?.push(name);
       } catch (error) {
         errors.push(error.code === "EEXIST" ? name + t(" já existe") : (base || t("Arquivo")) + " — " + error.message);
       }
@@ -476,7 +477,7 @@ class Vault {
   async convertCanvas(name, base) {
     if (!/\.canvas$/i.test(name)) throw new Error(t("Arquivo Canvas inválido."));
     const doc = await this.read(name);
-    if (doc.revision !== base) throw new Error(t("Arquivo alterado. Atualize o cofre."));
+    if (doc.revision !== base) throw new Error(t("Arquivo alterado. Atualize os arquivos."));
     const { board, warnings } = canvasPreview(doc.content);
     const copied = await this.createCopy(name.replace(/\.canvas$/i, ".sboard"), JSON.stringify(board, null, 2));
     return { ...copied, warnings };
@@ -510,8 +511,8 @@ class Vault {
     return { name: copyName };
   }
 
-  searchContent(query, limit) {
-    return this.index.search(query, limit);
+  searchContent(query, limit, scope) {
+    return this.index.search(query, limit, scope);
   }
 
   backlinks(targetName) {
@@ -744,7 +745,7 @@ class Vault {
         return null;
       }) : null;
       if (!current || revision(current) !== base) {
-        if (strict) throw new Error(t("Arquivo alterado. Atualize o cofre."));
+        if (strict) throw new Error(t("Arquivo alterado. Atualize os arquivos."));
         const { dir, name: stem, ext } = path.parse(name);
         const copy = path.join(
           dir,
@@ -756,7 +757,7 @@ class Vault {
       const archived = await this.history?.save(name,current);
       if (this.history && (isNote(name) || isLatex(name) || isNotebook(name) || isBoard(name))) {
         const latest = await fs.readFile(await this.resolve(name));
-        if (revision(latest) !== base) throw new Error(t("Arquivo alterado. Atualize o cofre."));
+        if (revision(latest) !== base) throw new Error(t("Arquivo alterado. Atualize os arquivos."));
       }
       await fs.rename(staged, target);
       this.index.changed(name);

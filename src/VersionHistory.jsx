@@ -119,7 +119,7 @@ export default function VersionHistory({
         <details>
           <summary>
             {t(
-              "Retenção neste cofre · {0} dias · {1} de {2} MB",
+              "Histórico local · {0} dias · {1} de {2} MB",
               data.options.days,
               (data.used / 1048576).toFixed(2),
               data.options.mb,

@@ -145,7 +145,7 @@ export default function LatexBox({ vault, board, files, file, link, navigate, re
       const folder = board.split("/").slice(0, -1).join("/");
       const name = await window.solaris.createUntitled(vault, folder, "latex");
       link(name);
-      await refresh();
+      await refresh([name]);
       navigate(name);
     } catch (error) {
       notify(error.message);

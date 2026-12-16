@@ -549,7 +549,7 @@ try {
     assert.equal(w, 2);
   });
   assert.equal(
-    await pastedImgBox.getByRole("combobox", { name: "Selecionar imagem do cofre" }).inputValue(),
+    await pastedImgBox.getByRole("combobox", { name: "Selecionar imagem do Book" }).inputValue(),
     "Imagem colada.png",
   );
 
@@ -646,8 +646,8 @@ try {
   await page.getByRole("button", { name: "Primeiros passos", exact: true }).click();
   await page.getByRole("button", { name: "Dividido", exact: true }).click();
   await page.getByRole("button", { name: "Exportar", exact: true }).click();
-  await page.getByPlaceholder("Raiz do cofre ou ex: Exportados").fill("Exportados");
-  await page.getByRole("button", { name: "Salvar PDF no cofre" }).click();
+  await page.getByPlaceholder("Raiz do Book ou pasta de destino").fill("Exportados");
+  await page.getByRole("button", { name: "Salvar PDF no Book" }).click();
   await eventually(async () => {
     const st = await stat(path.join(vault, "Exportados/Primeiros passos.pdf"));
     assert.ok(st.size > 500);
@@ -848,7 +848,7 @@ try {
   }));
   const legacyPath = path.join(vault, "Antigo.sboard");
   await writeFile(legacyPath, JSON.stringify({ nodes: legacyNodes, edges: [] }));
-  await fileAction("Atualizar cofre");
+  await fileAction("Atualizar arquivos");
   await page.getByRole("button", { name: "Antigo", exact: true }).click();
   await page.getByRole("button", { name: "Separar blocos", exact: true }).click();
   await eventually(async () => {
@@ -871,7 +871,7 @@ try {
     type, id: type, title: type, file: type === "excalidraw" ? "Mapa.excalidraw" : "",
     text: type === "mermaid" ? "graph LR\nA --> B" : "",
   })) }));
-  await fileAction("Atualizar cofre");
+  await fileAction("Atualizar arquivos");
   await page.getByRole("button", { name: "Títulos", exact: true }).click();
   for (const [index, type] of types.entries()) {
     const box = boxes.nth(index);
@@ -925,7 +925,7 @@ try {
 
   await page.getByRole("button", { name: "Exportar", exact: true }).click();
   await page.getByLabel("Formato de exportação").selectOption("html");
-  await page.getByRole("button", { name: "Salvar HTML no cofre" }).click();
+  await page.getByRole("button", { name: "Salvar HTML no Book" }).click();
   await eventually(async () => {
     const html = await readFile(path.join(vault, "Títulos.html"), "utf8");
     assert.match(html, /font-family:Georgia, serif;font-size:24px;text-align:center">Título image</);
@@ -1109,7 +1109,7 @@ try {
   // Native file drags carry paths from the OS even when the folder is collapsed.
   const importFolder = path.join(vault, "benchmarks");
   await mkdir(importFolder);
-  await fileAction("Atualizar cofre");
+  await fileAction("Atualizar arquivos");
   const folderRow = page.getByRole("button", { name: "benchmarks", exact: true });
   await folderRow.click();
   await folderRow.scrollIntoViewIfNeeded();
@@ -1182,7 +1182,7 @@ try {
     const wordPath = path.join(vault, wordName);
     execFileSync("/usr/bin/textutil", ["-convert", extension, "-output", wordPath, wordSource]);
     const originalWord = await readFile(wordPath);
-    await fileAction("Atualizar cofre");
+    await fileAction("Atualizar arquivos");
     await page.locator("nav").getByTitle(wordName, { exact: true }).click();
     const wordSelector = `iframe.word-iframe[title="${wordName}"]`;
     const wordFrame = page.locator(wordSelector);
@@ -1353,26 +1353,16 @@ try {
       "base64",
     ),
   );
-  // Only replace the OS picker. The actual buttons, IPC and disk operations run normally.
-  await app.evaluate(
-    ({ dialog }, [directory, source]) => {
-      dialog.showOpenDialog = async (_window, options) => ({
-        canceled: false,
-        filePaths: [
-          options.properties.includes("openDirectory") ? directory : source,
-        ],
-      });
-    },
-    [existing, image],
-  );
-  const openImportSettings = async () => {
-    await page.getByRole("button", { name: "Configurações", exact: true }).click();
-    await page.getByRole("tab", { name: "Importação" }).click();
-  };
-  await openImportSettings();
-  await page.getByRole("button", { name: "Abrir outro caderno" }).click();
+  // A pre-Books installation must still open the user's existing directory.
+  await app.close();
+  await writeFile(path.join(profile, "vault.json"), JSON.stringify({ root: existing }));
+  page = await launch();
   await page.getByRole("heading", { name: "Meu índice" }).waitFor();
-  await openImportSettings();
+  await app.evaluate(({ dialog }, source) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [source] });
+  }, image);
+  await page.getByRole("button", { name: "Configurações", exact: true }).click();
+  await page.getByRole("tab", { name: "Importação" }).click();
   await page.getByRole("button", { name: "Importar arquivos" }).click();
   await page.getByRole("button", { name: "Foto.png", exact: true }).click();
   await page.getByRole("img", { name: "Foto.png" }).waitFor();
@@ -1410,7 +1400,7 @@ try {
   assert.equal(await sidebarWidth(), savedWidth);
 
   await mkdir(path.join(existing, "Outros"));
-  await fileAction("Atualizar cofre");
+  await fileAction("Atualizar arquivos");
   const sidebarEntry = name => page.locator("nav").getByTitle(name, { exact: true });
   const iconColor = name => sidebarEntry(name).locator(".sidebar-file-icon").evaluate(el => getComputedStyle(el).color);
   const colorMenu = () => page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "Cor do ícone da pasta" }) });
@@ -1448,7 +1438,7 @@ try {
 
   // Folder row highlight: Estilo C (Tint suave + guia) with same folder color, then Estilo B (Faixa sólida) with custom color.
   await writeFile(path.join(existing, "Planejamento", "Escopo.md"), "# Escopo\n");
-  await fileAction("Atualizar cofre");
+  await fileAction("Atualizar arquivos");
   await sidebarEntry("Planejamento/Escopo.md").waitFor();
 
   const folderRowEl = name => page.locator(`.entry-row[data-folder="${name}"]`);

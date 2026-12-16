@@ -1,6 +1,6 @@
 import { t } from "../desktop/i18n.mjs";
 import React, { useState } from "react";
-import { BookOpen, Plus, Trash2, Upload, X } from "lucide-react";
+import { Plus, Trash2, Upload, X } from "lucide-react";
 
 export const PRESETS = [
   { id: "paper", label: "Solaris Papel", accent: "#b25b32", swatch: "#fdfcf9" },
@@ -25,7 +25,7 @@ export const defaultAppearance = {
 };
 
 export default function AppearanceStudio({
-  notebook, destination, busy, chooseNotebook, importFiles,
+  bookName, destination, busy, importFiles,
   language,
   changeLanguage,
   resume, setResume, claimLegacy,
@@ -135,15 +135,8 @@ export default function AppearanceStudio({
       {tab === "import" && (
         <div className="fields notebook-settings">
           <section>
-            <strong>{t("Caderno atual")}</strong>
-            <p>{notebook || t("Abrindo cofre")}</p>
-            <button type="button" disabled={busy} aria-keyshortcuts="Meta+O" onClick={chooseNotebook}>
-              <BookOpen size={16} /> {t("Abrir outro caderno")} <kbd aria-hidden="true">⌘O</kbd>
-            </button>
-          </section>
-          <section>
             <strong>{t("Pasta de destino")}</strong>
-            <p>{[notebook, destination].filter(Boolean).join(" / ")}</p>
+            <p>{[bookName, destination].filter(Boolean).join(" / ")}</p>
             <button type="button" disabled={busy} onClick={importFiles}>
               <Upload size={16} /> {t("Importar arquivos")}
             </button>
@@ -166,7 +159,7 @@ export default function AppearanceStudio({
       {tab === "visual" && (
         <div className="fields">
           <label>
-            {t("Retomar sessão neste cofre")}
+            {t("Retomar abas dos Books ao abrir")}
             <input type="checkbox" checked={resume} onChange={e => setResume(e.target.checked)} />
           </label>
           {claimLegacy && <button type="button" onClick={claimLegacy}>
@@ -307,7 +300,7 @@ export default function AppearanceStudio({
       {tab === "snippets" && (
         <div className="fields">
           <p className="hint" style={{ padding: 0, margin: 0 }}>
-            {t("Snippets salvos em")}{" "}<code>.solaris/snippets/</code>{" "}{t("dentro do cofre atual. Ative ou desative estilos modulares como no Obsidian.")}
+            {t("Snippets salvos em")}{" "}<code>.solaris/snippets/</code>{" "}{t("na pasta do Solaris. Os estilos valem para todos os Books.")}
           </p>
           <form onSubmit={handleCreateSnippet} className="snippet-create-row">
             <input
@@ -357,7 +350,7 @@ export default function AppearanceStudio({
               </div>
             ))}
             {snippets.length === 0 && (
-              <p className="hint">{t("Nenhum snippet neste cofre ainda.")}</p>
+              <p className="hint">{t("Nenhum snippet salvo.")}</p>
             )}
           </div>
 
