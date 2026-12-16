@@ -68,14 +68,29 @@ await withApp(async (c) => {
   await search.waitFor();
   await p.getByText("Página sem texto pesquisável").waitFor();
   await search.fill("Estudo");
-  await p.locator('[data-page="2"] .pdf-search-match').waitFor();
+  const matchOn = async (page) => {
+    await p.waitForFunction((n) => {
+      const reader = document.querySelector(".pdf-canvas-viewer");
+      const hit = reader.querySelector('[data-page="' + n + '"] .pdf-search-match');
+      if (!hit || reader.closest(".pdf-annotator").querySelector(".page-jump").value !== String(n))
+        return false;
+      const match = hit.getBoundingClientRect(), view = reader.getBoundingClientRect();
+      return match.top >= view.top && match.bottom <= view.bottom &&
+        match.left >= view.left && match.right <= view.right;
+    }, page);
+    // A delayed scroll callback must not revert the page indicator.
+    await p.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    assert.equal(await jump.inputValue(), String(page));
+  };
   await p.getByText("1 / 2", { exact: true }).waitFor();
-  await btn("Próxima ocorrência").click();
-  await p.locator('[data-page="87"] .pdf-search-match').waitFor();
-  await eventually(async () => assert.equal(await jump.inputValue(), "87"));
-  await c.shot("pagina-87");
-  await btn("Ocorrência anterior").click();
-  await p.locator('[data-page="2"] .pdf-search-match').waitFor();
+  await matchOn(2);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await btn("Próxima ocorrência").click();
+    await matchOn(87);
+    if (!attempt) await c.shot("pagina-87");
+    await btn("Ocorrência anterior").click();
+    await matchOn(2);
+  }
   await search.fill("Folha");
   await search.press("Escape");
   await search.waitFor({ state: "detached" });
@@ -144,5 +159,19 @@ await withApp(async (c) => {
     JSON.parse(await c.read("Mapa.sboard")).nodes.map((n) => n.text),
     nodes.map((n) => n.text),
   );
+  await p.locator('[data-page="87"] .pdf-annot-svg path').waitFor({state:"attached"});
+  await eventually(async () => assert.equal(await jump.inputValue(), "87"));
   console.log("11 · 100 blocos, suspensão, seleção, zoom, colar e desfazer");
+
+  // Replace an inactive PDF under the same path before the cached tab expires.
+  await open("Mapa.sboard");
+  const replacement = await PDFDocument.create();
+  replacement.addPage([530, 650]).drawText("Outra revisao");
+  await write("Longo.pdf", await replacement.save());
+  await open("Longo.pdf");
+  await p.locator(".page-text").getByText("Outra revisao").waitFor();
+  assert.equal(await p.locator(".pdf-page-shell").count(), 1);
+  assert.equal(await jump.inputValue(), "1");
+  assert.equal(await p.locator(".pdf-annot-svg path").count(), 0);
+  console.log("OK · cache de PDF validado após substituição externa");
 });

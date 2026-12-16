@@ -13,7 +13,8 @@ import AnnotationLayer from "./AnnotationLayer";
 import {
   getCachedPageBitmap,
   getCachedPdf,
-  invalidatePdfCache,
+  cachedPdfRevision,
+  releaseInactivePdf,
   setCachedPageBitmap,
   setCachedPdf,
   updateCachedPdfAnnotations,
@@ -31,6 +32,35 @@ const MIN_STUDY_ZOOM = 0.2;
 const MAX_PAGE_PIXELS = 20 * 1024 * 1024;
 const MAX_PAGE_SIDE = 8192;
 
+const NO_MARKS = [];
+
+// Observe a whole document with one observer, including pages reached by a jump.
+function usePageObserver(scrollRef, zoom) {
+  const targets = useRef(new Map());
+  const observer = useRef(null);
+  const observe = useCallback((element, setNear) => {
+    targets.current.set(element, setNear);
+    observer.current?.observe(element);
+    return () => {
+      targets.current.delete(element);
+      observer.current?.unobserve(element);
+    };
+  }, []);
+  const margin = zoom > 2 ? 80 : 500;
+  useEffect(() => {
+    const io = new IntersectionObserver((entries) => {
+      for (const entry of entries) targets.current.get(entry.target)?.(entry.isIntersecting);
+    }, { root: scrollRef.current, rootMargin: margin + "px 0px" });
+    observer.current = io;
+    for (const el of targets.current.keys()) io.observe(el);
+    return () => {
+      observer.current = null;
+      io.disconnect();
+    };
+  }, [scrollRef, margin]);
+  return observe;
+}
+
 const PdfPage = memo(function PdfPage({
   vault,
   file,
@@ -40,7 +70,8 @@ const PdfPage = memo(function PdfPage({
   zoom,
   initialNear,
   match,
-  scrollContainerRef,
+  observe,
+  density,
   editMode,
   settings,
   items,
@@ -53,79 +84,64 @@ const PdfPage = memo(function PdfPage({
   const height = Math.max(1, Math.round(metric.height * 1.25 * zoom));
   const [shouldRender, setShouldRender] = useState(initialNear);
 
-  // Virtualize PDF page rendering with IntersectionObserver (pre-render 700px ahead)
+  useEffect(() => observe(shellRef.current, setShouldRender), [observe]);
   useEffect(() => {
-    const el = shellRef.current;
-    const root = scrollContainerRef?.current || null;
-    if (!el || typeof IntersectionObserver === "undefined") {
-      setShouldRender(true);
-      return;
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        setShouldRender(entries.at(-1).isIntersecting);
-      },
-      { root, rootMargin: "700px 0px" },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [scrollContainerRef]);
-
-  useEffect(() => {
-    if (!shouldRender) {
-      const canvas=canvasRef.current;
-      if(canvas && (canvas.width!==300 || canvas.height!==150)){
-        canvas.width=300;
-        canvas.height=150;
-      }
-      return;
-    }
+    const canvas = canvasRef.current;
+    if (!shouldRender || !canvas) return;
     let active = true;
     let renderTask = null;
     const dpr = Math.min(
-      window.devicePixelRatio || 1, 2,
+      density, 2,
       Math.sqrt(MAX_PAGE_PIXELS / (width * height)),
       MAX_PAGE_SIDE / Math.max(width, height),
     );
 
-    // Fast path: blit cached high-DPI bitmap synchronously (< 0.5ms)
-    const cachedBmp = getCachedPageBitmap(vault, file, pageNumber, zoom, dpr);
-    const canvas = canvasRef.current;
-    if (cachedBmp && canvas) {
+    // Reuse a completed raster independently of annotations and selectable text.
+    const cachedBmp = getCachedPageBitmap(vault, file, pdfDoc, pageNumber, zoom, dpr);
+    if (cachedBmp) {
       canvas.width = cachedBmp.width;
       canvas.height = cachedBmp.height;
       const ctx = canvas.getContext("2d");
       if (ctx) {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(cachedBmp, 0, 0);
       }
-      return () => {
-        active = false;
-      };
+      return;
     }
 
-    (async () => {
+    let idle;
+    const render = async () => {
       const page = await pdfDoc.getPage(pageNumber);
       if (!active) return;
       const viewport = page.getViewport({ scale: width / metric.width * dpr });
 
-      const targetCanvas = canvasRef.current;
-      if (!targetCanvas) return;
-      targetCanvas.width = Math.max(1, Math.floor(width * dpr));
-      targetCanvas.height = Math.max(1, Math.floor(height * dpr));
-      const ctx = targetCanvas.getContext("2d");
-      renderTask = page.render({ canvasContext: ctx, viewport });
+      canvas.width = Math.max(1, Math.floor(width * dpr));
+      canvas.height = Math.max(1, Math.floor(height * dpr));
+      renderTask = page.render({ canvasContext: canvas.getContext("2d"), viewport });
       await renderTask.promise;
       if (active) {
-        setCachedPageBitmap(vault, file, pageNumber, zoom, dpr, targetCanvas);
+        idle = requestIdleCallback(() =>
+          setCachedPageBitmap(vault, file, pdfDoc, pageNumber, zoom, dpr, canvas),
+        );
       }
-    })().catch(() => {});
-
+    };
+    // Don't start superseded zoom/resize work. Delay prefetch behind visible pages.
+    let frame = requestAnimationFrame(() => {
+      const begin = () => render().catch(() => {});
+      const { top, bottom } = canvas.getBoundingClientRect();
+      if (bottom < 0 || top > innerHeight) frame = requestAnimationFrame(begin);
+      else begin();
+    });
     return () => {
       active = false;
+      cancelAnimationFrame(frame);
+      if (idle !== undefined) cancelIdleCallback(idle);
       renderTask?.cancel?.();
     };
-  }, [vault, file, pdfDoc, pageNumber, zoom, shouldRender, width, height, metric]);
+  }, [vault, file, pdfDoc, pageNumber, zoom, shouldRender, width, height, metric, density]);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (canvas) return () => { canvas.width = canvas.height = 0; };
+  }, [shouldRender]);
 
   const vbHeight = metric.annotationHeight;
 
@@ -136,12 +152,12 @@ const PdfPage = memo(function PdfPage({
       data-page={pageNumber}
       style={{ width, height }}
     >
-      <canvas ref={canvasRef} className="pdf-page-canvas" />
+      {shouldRender && <canvas ref={canvasRef} className="pdf-page-canvas" />}
       {shouldRender && !editMode && <PageText doc={pdfDoc} number={pageNumber} width={width}/>}
       {match?.rects.map((rect,i)=><span key={i} className="pdf-search-match" style={rect}/>)}
-      <AnnotationLayer className="pdf-annot-svg" viewBox={`0 0 1000 ${vbHeight}`} settings={settings}
+      {(shouldRender || items.length > 0) && <AnnotationLayer className="pdf-annot-svg" viewBox={`0 0 1000 ${vbHeight}`} settings={settings}
         editing={editMode} items={items} onChange={(next, history) => onChange(pageNumber, next, history)}
-        noteLabel="Anotação de texto no PDF" />
+        noteLabel="Anotação de texto no PDF" />}
       <span className="pdf-page-badge">{pageNumber}</span>
     </div>
   );
@@ -160,30 +176,23 @@ export default function PdfAnnotator({
 }) {
   const savedViewRef = useRef(getViewState(vaultName, file));
   const initialView = savedViewRef.current;
-  const cachedPdfInitial = getCachedPdf(vault, file);
-
-  const [pdfDoc, setPdfDoc] = useState(cachedPdfInitial?.doc || null);
-  const [numPages, setNumPages] = useState(cachedPdfInitial?.doc?.numPages || 0);
-  const [pageMetrics, setPageMetrics] = useState(cachedPdfInitial?.metrics || []);
-  const initialPage = Math.max(
-    1,
-    cachedPdfInitial?.doc?.numPages
-      ? Math.min(cachedPdfInitial.doc.numPages, Number(initialView?.page) || 1)
-      : Number(initialView?.page) || 1,
-  );
+  const [pdfDoc, setPdfDoc] = useState(null);
+  const [numPages, setNumPages] = useState(0);
+  const [pageMetrics, setPageMetrics] = useState([]);
+  const initialPage = Math.max(1, Number(initialView?.page) || 1);
   const [pageInput,setPageInput]=useState(null);
   const [match,setMatch]=useState(null);
   const [currentPage, setCurrentPage] = useState(initialPage);
   const [zoom, setZoom] = useState(() =>
     clampDocumentZoom(initialView?.zoom, MIN_PDF_ZOOM, MAX_PDF_ZOOM));
-  const [loading, setLoading] = useState(!cachedPdfInitial);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const controls = useAnnotationTools(initialView);
   const { tool, penColor, highlightColor, penSize, highlightSize, highlightOpacity, straightHighlight } = controls.settings;
 
-  const [pagesData, setPagesData] = useState(cachedPdfInitial?.annotations || {});
-  const [writable, setWritable] = useState(Boolean(cachedPdfInitial?.autosave));
+  const [pagesData, setPagesData] = useState({});
+  const [writable, setWritable] = useState(false);
   const editMode = editRequested && writable;
   const [undoStack, setUndoStack] = useState([]);
   const [redoStack, setRedoStack] = useState([]);
@@ -205,6 +214,13 @@ export default function PdfAnnotator({
   const fit = readerWidth && pageMetrics.length
     ? Math.max(MIN_STUDY_ZOOM,Math.min(1,(readerWidth-30)/(pageMetrics[0].width*1.25))) : zoom;
   const displayZoom = split ? studyZoom ?? fit : zoom;
+  const observe = usePageObserver(scrollRef, displayZoom);
+  const [density, setDensity] = useState(window.devicePixelRatio || 1);
+  useEffect(() => {
+    const update = () => setDensity(window.devicePixelRatio || 1);
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
   const lastZoom = useRef(displayZoom);
   const splitRef = useRef(split);
   splitRef.current = split;
@@ -301,113 +317,91 @@ export default function PdfAnnotator({
     [vault, file],
   );
 
-  // Load PDF bytes + saved annotations + exact page metrics (instant on LRU cache hit)
+  // Verify the disk revision before displaying even a warm cache entry.
   useEffect(() => {
     let active = true;
-    let autosave = null;
+    let autosave;
     let unsubscribe;
-    function watchSave(job) {
+    let pendingTask;
+    function destroyPending() {
+      if (!pendingTask) return;
+      pendingTask.destroy().catch(() => {});
+      pendingTask = null;
+    }
+    function display({ doc, annotations, metrics, autosave: job }) {
       autosave = job;
       autosaveRef.current = job;
       setWritable(Boolean(job));
       if (job) unsubscribe = job.subscribe(setSaveState);
       else setSaveState("Este PDF não permite salvar anotações no original.");
-    }
-    restoredRef.current = false;
-    savedViewRef.current = getViewState(vaultName, file);
-
-    const cached = getCachedPdf(vault, file);
-    if (cached) {
-      watchSave(cached.autosave);
-      const savedPage = Math.max(
-        1,
-        Math.min(cached.doc.numPages, Number(savedViewRef.current?.page) || 1),
-      );
-      setPagesData(cached.annotations || {});
-      setPageMetrics(cached.metrics);
-      setPdfDoc(cached.doc);
-      setNumPages(cached.doc.numPages);
-      setCurrentPage(savedPage);
+      setPagesData(annotations);
+      setPageMetrics(metrics);
+      setPdfDoc(doc);
+      setNumPages(doc.numPages);
+      setCurrentPage(Math.min(doc.numPages, initialPage));
       setLoading(false);
-    } else {
-      setLoading(true);
-      setError("");
-      setPdfDoc(null);
-      setPageMetrics([]);
-      setUndoStack([]);
-      setRedoStack([]);
-
-      (async () => {
-        const [{ bytes, revision }, markup] = await Promise.all([
-          window.solaris.readPdfForMarkup(vault, file),
-          import("./pdfAnnotationFile"),
-        ]);
-        if (!active) return;
-        const data = await markup.readPdfAnnotationFile(bytes).catch(() => ({
-          baseBytes: bytes, pages: null, writable: false,
-        }));
-        if (!active) return;
-        const legacy = data.pages === null ? await window.solaris.readAnnotations(vault, file) : null;
-        if (!active) return;
-        const annPages = data.pages ?? legacy?.pages ?? {};
-        setPagesData(annPages);
-        const loadingTask = pdfjsLib.getDocument({ data: data.baseBytes.slice() });
-        const loadedDoc = await loadingTask.promise;
-        if (!active) {
-          await Promise.resolve(loadingTask?.destroy?.()).catch(() => {});
-          return;
-        }
-        const metrics = await Promise.all(
-          Array.from({ length: loadedDoc.numPages }, (_, idx) =>
-            loadedDoc.getPage(idx + 1).then((p) => {
-              return markup.pdfAnnotationMetrics(p.getViewport({ scale: 1 }));
-            }),
-          ),
-        );
-        if (!active) return;
-        const job = data.writable ? createPdfAutosave(file, revision, async (target, base, pages) => {
-          const annotated = await markup.writePdfAnnotationFile(data.baseBytes, metrics, pages);
-          return window.solaris.savePdfOriginal(vault, target, annotated, base);
-        }) : null;
-        watchSave(job);
-        setCachedPdf(vault, file, {
-          doc: loadedDoc,
-          loadingTask,
-          metrics,
-          annotations: annPages,
-          autosave: job,
-        });
-        if (job && data.pages === null && Object.values(annPages).some((items) => items?.length)) {
-          job.schedule(annPages);
-        }
-        const savedPage = Math.max(
-          1,
-          Math.min(loadedDoc.numPages, Number(savedViewRef.current?.page) || 1),
-        );
-        setPageMetrics(metrics);
-        setPdfDoc(loadedDoc);
-        setNumPages(loadedDoc.numPages);
-        setCurrentPage(savedPage);
-        setLoading(false);
-      })().catch((err) => {
-        if (active) {
-          setError(err?.message || t("Não foi possível abrir o PDF."));
-          setLoading(false);
-        }
-      });
     }
+
+    (async () => {
+      const known = cachedPdfRevision(vault, file);
+      let { bytes, revision } = await window.solaris.readPdfForMarkup(vault, file, known);
+      if (!active) return;
+      const cached = getCachedPdf(vault, file, revision);
+      if (cached) return display(cached);
+      // The warm entry might have been evicted while disk verification ran.
+      if (!bytes) ({ bytes, revision } = await window.solaris.readPdfForMarkup(vault, file));
+      if (!active) return;
+      const markup = await import("./pdfAnnotationFile");
+      if (!active) return;
+      const data = await markup.readPdfAnnotationFile(bytes).catch(() => ({
+        baseBytes: bytes, pages: null, writable: false,
+      }));
+      if (!active) return;
+      const legacy = data.pages === null ? await window.solaris.readAnnotations(vault, file) : null;
+      if (!active) return;
+      const annotations = data.pages ?? legacy?.pages ?? {};
+      const loadingTask = pdfjsLib.getDocument({ data: data.baseBytes.slice() });
+      pendingTask = loadingTask;
+      const doc = await loadingTask.promise;
+      if (!active) return;
+      const metrics = await Promise.all(
+        Array.from({ length: doc.numPages }, (_, idx) =>
+          doc.getPage(idx + 1).then(p => markup.pdfAnnotationMetrics(p.getViewport({ scale: 1 }))),
+        ),
+      );
+      if (!active) return;
+      const job = data.writable ? createPdfAutosave(file, revision, async (target, base, pages) => {
+        const annotated = await markup.writePdfAnnotationFile(data.baseBytes, metrics, pages);
+        return window.solaris.savePdfOriginal(vault, target, annotated, base);
+      }) : null;
+      const entry = {
+        doc, loadingTask, metrics, annotations, autosave: job, revision,
+        sourceBytes: data.baseBytes.byteLength * (job ? 2 : 1),
+      };
+      setCachedPdf(vault, file, entry);
+      pendingTask = null;
+      display(entry);
+      if (job && data.pages === null && Object.values(annotations).some((items) => items?.length))
+        job.schedule(annotations);
+    })().catch((err) => {
+      destroyPending();
+      if (active) {
+        setError(err?.message || t("Não foi possível abrir o PDF."));
+        setLoading(false);
+      }
+    });
 
     return () => {
       active = false;
+      destroyPending();
       if (scrollRafRef.current) cancelAnimationFrame(scrollRafRef.current);
       saveCurrentView();
       flushViewState();
       unsubscribe?.();
-      if (autosave?.conflict) invalidatePdfCache(vault, file);
+      releaseInactivePdf(vault, file);
       autosave?.flush().catch(() => {});
-      // NOTE: Do NOT destroy pdfDoc here — it stays hot in pdfCache (LRU) for instant tab switches!
     };
-  }, [vault, vaultName, file]);
+  }, [vault, file, saveCurrentView, initialPage]);
 
   // Restore saved scroll position immediately once page shells have exact dimensions
   useLayoutEffect(() => {
@@ -514,20 +508,30 @@ export default function PdfAnnotator({
     return () => window.removeEventListener("keydown", onKey);
   }, [editMode, showNotes, handleUndo, handleRedo]);
 
-  useLayoutEffect(()=>{
+  // A match near a page edge can center the viewport over a gap. Keep the
+  // explicit destination until the user actually scrolls to another location.
+  const destinationRef = useRef(null);
+  const selectPage = useCallback((page) => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    destinationRef.current = { page, top: scroller.scrollTop };
+    setCurrentPage(page);
+    saveCurrentView({ page });
+  }, [saveCurrentView]);
+  useLayoutEffect(() => {
     if (!match) return;
-    const el=scrollRef.current?.querySelector(".pdf-search-match");
-    el?.scrollIntoView({block:"center",inline:"nearest"});
-  },[match]);
+    const el = scrollRef.current?.querySelector(".pdf-search-match");
+    el?.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+    selectPage(match.page);
+  }, [match, selectPage]);
   const jumpToPage = (p) => {
     const clamped = Math.max(1, Math.min(numPages, p));
     setMatch(null);
-    setCurrentPage(clamped);
     const scroller = scrollRef.current;
     const el = scroller?.querySelector(`[data-page="${clamped}"]`);
     if (scroller && el) {
       scroller.scrollTop = Math.max(0, el.offsetTop - 16);
-      saveCurrentView({ page: clamped });
+      selectPage(clamped);
     }
   };
 
@@ -573,16 +577,21 @@ export default function PdfAnnotator({
       scrollRafRef.current = null;
       const s = scrollRef.current;
       if (!s) return;
-      const shells = s.querySelectorAll(".pdf-page-shell");
+      const target = destinationRef.current;
+      if (target && Math.abs(target.top - s.scrollTop) < 1) return;
+      destinationRef.current = null;
+      const shells = s.children;
       const mid = s.scrollTop + s.clientHeight * 0.35;
-      let detected = viewSnapshotRef.current.page;
-      for (const sh of shells) {
-        if (sh.offsetTop <= mid && sh.offsetTop + sh.offsetHeight >= mid) {
-          detected = Number(sh.dataset.page);
-          if (detected !== viewSnapshotRef.current.page) setCurrentPage(detected);
-          break;
-        }
+      // Search by page origin, counting the gap after each page as its tail.
+      let lo = 0, hi = shells.length;
+      while (lo + 1 < hi) {
+        const index = (lo + hi) >>> 1;
+        if (shells[index].offsetTop <= mid) lo = index;
+        else hi = index;
       }
+      const detected = Number(shells[lo]?.dataset.page);
+      if (!detected) return;
+      setCurrentPage(detected);
       saveCurrentView({ page: detected });
     });
   };
@@ -718,11 +727,12 @@ export default function PdfAnnotator({
               metric={pageMetrics[p - 1]}
               zoom={displayZoom}
               match={match?.page===p ? match : null}
-              initialNear={Math.abs(p - initialPage) <= (displayZoom > 2 ? 0 : 2)}
-              scrollContainerRef={scrollRef}
+              initialNear={p === Math.min(initialPage, numPages)}
+              observe={observe}
+              density={density}
               editMode={editMode}
               settings={controls.settings}
-              items={pagesData[p] || []}
+              items={pagesData[p] || NO_MARKS}
               onChange={changePage}
             />
           ))}

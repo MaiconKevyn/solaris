@@ -53,6 +53,9 @@ export function createPdfAutosave(name, revision, write) {
       listener(state);
       return () => listeners.delete(listener);
     },
+    get revision() {
+      return revision;
+    },
     get conflict() {
       return name !== original;
     },

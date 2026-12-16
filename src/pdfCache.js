@@ -1,84 +1,75 @@
-// In-memory LRU cache for parsed PDF.js documents, page metrics,
-// rendered page bitmaps, and annotations so switching tabs is instantaneous.
-
+// Keep the active document usable even when it alone exceeds the warm-cache budget.
+// Source bytes estimate both PDF.js' worker buffer and the editable original.
 const MAX_CACHED_PDFS = 6;
+const SOURCE_BUDGET = 96 * 1024 * 1024;
 const BITMAP_BUDGET = 48 * 1024 * 1024;
 const bytes = (canvas) => canvas.width * canvas.height * 4;
+const pdfStore = new Map();
+const makeKey = (vaultId, filePath) => vaultId + "::" + filePath;
+const bitmapKey = (page, zoom, dpr) => [page, zoom, dpr].join("@");
+let sourceBytes = 0, bitmapBytes = 0;
+const counts = { hits: 0, misses: 0, evictions: 0, bitmapHits: 0, bitmapMisses: 0 };
+
+export function pdfCacheStats() {
+  return { ...counts, documents: pdfStore.size, sourceBytes, bitmapBytes };
+}
+
 function release(map, key) {
   const canvas = map.get(key);
   if (!canvas) return;
+  bitmapBytes -= bytes(canvas);
   canvas.width = canvas.height = 0;
   map.delete(key);
-}
-function trim() {
-  let total = 0;
-  for (const entry of pdfStore.values())
-    for (const bmp of entry.bitmaps.values()) total += bytes(bmp);
-  for (const entry of pdfStore.values())
-    for (const [key, bmp] of entry.bitmaps) {
-      if (total <= BITMAP_BUDGET) return;
-      total -= bytes(bmp);
-      release(entry.bitmaps, key);
-    }
-}
-
-// Map<key, { doc, loadingTask, metrics, annotations, bitmaps: Map<string, HTMLCanvasElement> }>
-const pdfStore = new Map();
-
-function makeKey(vaultId, filePath) {
-  return `${vaultId}::${filePath}`;
-}
-
-function touch(key, entry) {
-  pdfStore.delete(key);
-  pdfStore.set(key, entry);
-  while (pdfStore.size > MAX_CACHED_PDFS) {
-    const oldestKey = pdfStore.keys().next().value;
-    evictPdfByKey(oldestKey);
-  }
 }
 
 function evictPdfByKey(key) {
   const entry = pdfStore.get(key);
   if (!entry) return;
   pdfStore.delete(key);
+  sourceBytes -= entry.sourceBytes;
+  counts.evictions++;
   for (const key of entry.bitmaps.keys()) release(entry.bitmaps, key);
-  try {
-    Promise.resolve(entry.doc?.destroy?.()).catch(() => {});
-  } catch {
-    // ignore
-  }
-  try {
-    Promise.resolve(entry.loadingTask?.destroy?.()).catch(() => {});
-  } catch {
-    // ignore
-  }
+  // PDFDocumentProxy.destroy() delegates to the loading task. Do not destroy both.
+  const owner = entry.loadingTask || entry.doc;
+  Promise.resolve().then(() => owner.destroy()).catch(() => {});
 }
 
-export function getCachedPdf(vaultId, filePath) {
+export function cachedPdfRevision(vaultId, filePath) {
+  const entry = pdfStore.get(makeKey(vaultId, filePath));
+  if (!entry || entry.autosave?.conflict) return undefined;
+  return entry.autosave?.revision ?? entry.revision;
+}
+
+export function getCachedPdf(vaultId, filePath, revision) {
   const key = makeKey(vaultId, filePath);
+  if (!revision || revision !== cachedPdfRevision(vaultId, filePath)) {
+    counts.misses++;
+    evictPdfByKey(key);
+    return null;
+  }
+  counts.hits++;
   const entry = pdfStore.get(key);
-  if (!entry) return null;
-  touch(key, entry);
+  pdfStore.delete(key);
+  pdfStore.set(key, entry);
   return entry;
 }
 
 export function setCachedPdf(vaultId, filePath, data) {
   const key = makeKey(vaultId, filePath);
   const existing = pdfStore.get(key);
-  if (existing && existing.doc !== data.doc) {
+  if (existing?.doc === data.doc) return;
+  evictPdfByKey(key);
+  pdfStore.set(key, { ...data, bitmaps: new Map() });
+  sourceBytes += data.sourceBytes;
+  while (pdfStore.size > 1 && (pdfStore.size > MAX_CACHED_PDFS || sourceBytes > SOURCE_BUDGET))
+    evictPdfByKey(pdfStore.keys().next().value);
+}
+
+export function releaseInactivePdf(vaultId, filePath) {
+  const key = makeKey(vaultId, filePath);
+  const entry = pdfStore.get(key);
+  if (entry && (entry.sourceBytes > SOURCE_BUDGET || entry.autosave?.conflict))
     evictPdfByKey(key);
-  }
-  const entry = {
-    doc: data.doc,
-    loadingTask: data.loadingTask,
-    metrics: data.metrics,
-    annotations: data.annotations || {},
-    autosave: data.autosave,
-    bitmaps: existing?.doc === data.doc ? existing.bitmaps : new Map(),
-  };
-  touch(key, entry);
-  return entry;
 }
 
 export function updateCachedPdfAnnotations(vaultId, filePath, pages) {
@@ -86,48 +77,51 @@ export function updateCachedPdfAnnotations(vaultId, filePath, pages) {
   if (entry) entry.annotations = pages;
 }
 
-export function getCachedPageBitmap(vaultId, filePath, pageNumber, zoom, dpr) {
+// Bitmap identity includes the exact raster scale, density and PDF.js document.
+// An obsolete render can never populate a replacement file's cache.
+export function getCachedPageBitmap(vaultId, filePath, doc, pageNumber, zoom, dpr) {
   const entry = pdfStore.get(makeKey(vaultId, filePath));
-  if (!entry) return null;
-  const bKey = `${pageNumber}@${zoom.toFixed(2)}@${dpr.toFixed(2)}`;
-  const bmp = entry.bitmaps.get(bKey);
-  if (!bmp) return null;
-  // Refresh LRU within bitmaps
-  entry.bitmaps.delete(bKey);
-  entry.bitmaps.set(bKey, bmp);
+  if (entry?.doc !== doc) return null;
+  const key = bitmapKey(pageNumber, zoom, dpr);
+  const bmp = entry.bitmaps.get(key);
+  if (!bmp) {
+    counts.bitmapMisses++;
+    return null;
+  }
+  counts.bitmapHits++;
+  entry.bitmaps.delete(key);
+  entry.bitmaps.set(key, bmp);
   return bmp;
 }
 
-export function setCachedPageBitmap(
-  vaultId,
-  filePath,
-  pageNumber,
-  zoom,
-  dpr,
-  sourceCanvas,
-) {
+export function setCachedPageBitmap(vaultId, filePath, doc, pageNumber, zoom, dpr, sourceCanvas) {
   const entry = pdfStore.get(makeKey(vaultId, filePath));
-  if (!entry || !sourceCanvas || !sourceCanvas.width || !sourceCanvas.height)
-    return;
-  const bKey = `${pageNumber}@${zoom.toFixed(2)}@${dpr.toFixed(2)}`;
-  if (bytes(sourceCanvas) > BITMAP_BUDGET) return;
+  if (entry?.doc !== doc || !sourceCanvas?.width || !sourceCanvas.height) return;
+  const key = bitmapKey(pageNumber, zoom, dpr);
+  const size = bytes(sourceCanvas);
+  if (size > BITMAP_BUDGET) return;
+  release(entry.bitmaps, key);
+  for (const pdf of pdfStore.values()) {
+    if (bitmapBytes + size <= BITMAP_BUDGET) break;
+    for (const old of pdf.bitmaps.keys()) {
+      release(pdf.bitmaps, old);
+      if (bitmapBytes + size <= BITMAP_BUDGET) break;
+    }
+  }
   const copy = document.createElement("canvas");
   copy.width = sourceCanvas.width;
   copy.height = sourceCanvas.height;
   const ctx = copy.getContext("2d");
   if (!ctx) return;
   ctx.drawImage(sourceCanvas, 0, 0);
-  release(entry.bitmaps, bKey);
-  entry.bitmaps.set(bKey, copy);
-  trim();
+  entry.bitmaps.set(key, copy);
+  bitmapBytes += size;
 }
 
 export function invalidatePdfCache(vaultId, filePath = null) {
-  if (!filePath) {
-    for (const key of [...pdfStore.keys()]) {
-      if (!vaultId || key.startsWith(`${vaultId}::`)) evictPdfByKey(key);
-    }
-    return;
+  for (const key of pdfStore.keys()) {
+    if (vaultId && !key.startsWith(vaultId + "::")) continue;
+    if (filePath && key !== makeKey(vaultId, filePath) && !key.startsWith(makeKey(vaultId, filePath) + "/")) continue;
+    evictPdfByKey(key);
   }
-  evictPdfByKey(makeKey(vaultId, filePath));
 }
