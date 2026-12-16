@@ -3,7 +3,7 @@
 .free-canvas {
   --canvas-line: color-mix(in srgb, var(--fg) 14%, transparent);
   --canvas-shadow: 0 3px 12px #00000012, 0 1px 3px #0000000a;
-  grid-template-rows: 50px minmax(0, 1fr);
+  grid-template-rows: 46px minmax(0, 1fr);
 }
 .free-canvas .titlebar { background: var(--card); color: var(--fg); }
 .app.free-canvas .chrome-left {
@@ -66,7 +66,7 @@
 
 .free-canvas .board-viewport { scrollbar-width: none; }
 .free-canvas .board-body { container: canvas-body / inline-size; }
-.free-canvas :is(.board-dock,.board-zoom-hud,.canvas-format,.canvas-add-menu) {
+.free-canvas :is(.board-dock,.canvas-format,.canvas-add-menu) {
   border: 1px solid var(--canvas-line);
   border-radius: 14px;
   color: var(--fg);
@@ -119,40 +119,25 @@
 .canvas-add-more { border-left: 1px solid var(--line); border-radius: 0 8px 8px 0; }
 .canvas-add-menu { inset: auto; position-area: top span-left; margin-bottom: 12px; padding: 5px; }
 .canvas-add-menu button { display: flex; align-items: center; width: 100%; gap: 8px; padding: 8px 12px; font-size: 13px; }
-.free-canvas .board-footer .board-zoom-hud {
-  display: flex;
-  position: absolute;
-  bottom: 0;
-  right: 14px;
-  gap: 4px;
-  padding: 7px 8px;
-}
-.free-canvas .board-zoom-hud button { min-height: 30px; color: var(--fg); justify-content: center; }
-.free-canvas .board-zoom-hud svg { width: 17px; height: 17px; }
-.free-canvas .board-zoom-hud .zoom-readout-btn { font-size: 14px; }
 .free-canvas .canvas-map { bottom: 78px; }
 @container canvas-body (width < 1320px) {
   .free-canvas .board-dock .dock-btn { font-size: 0; padding: 8px; gap: 0; }
 }
 @container canvas-body (width < 900px) {
   .free-canvas .board-footer { justify-content: start; padding-left: 10px; }
-  .free-canvas .board-dock { max-width: calc(100% - 172px); gap: 1px; padding: 4px; }
+  .free-canvas .board-dock { max-width: calc(100% - 12px); gap: 1px; padding: 4px; }
   .canvas-rail { gap: 1px; padding-right: 4px; }
   .canvas-rail button, .canvas-add-more { width: 34px; height: 34px; }
-  .free-canvas .board-footer .board-zoom-hud { right: 8px; padding: 5px 3px; gap: 0; }
-  .free-canvas .board-zoom-hud .zoom-readout-btn { font-size: 12px; }
 }
 @container canvas-body (width < 650px) {
   .free-canvas .board-empty-floating { width: min(500px, 100cqi - 24px); left: 6px; padding: 12px; }
   .free-canvas .board-empty-floating p { display: none; }
-  .free-canvas .board-footer .board-zoom-hud { bottom: 52px; }
   .free-canvas .board-dock { max-width: calc(100% - 12px); }
   .free-canvas .canvas-map { bottom: 118px; }
 }
 @container canvas-body (width < 465px) {
   .free-canvas .board-dock { flex-wrap: wrap; width: 255px; justify-content: center; }
   .canvas-rail { width: 100%; justify-content: center; border: 0; margin: 0; padding: 0; }
-  .free-canvas .board-footer .board-zoom-hud { bottom: 88px; }
   .free-canvas .canvas-map { bottom: 154px; }
 }
 

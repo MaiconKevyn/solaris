@@ -1,3 +1,4 @@
+import { ColorField } from "./StyleControls";
 import React, { useId, useLayoutEffect, useRef, useState } from "react";
 import { useLanguage } from "./useLanguage";
 import { Trash2, X } from "lucide-react";
@@ -306,9 +307,7 @@ export function ConnectionPopup({ popup, edge, close, update, remove, types, add
             </select>
           </div>
           <div>
-            <input
-              type="color"
-              aria-label={t("Cor da conexão")}
+            <ColorField aria-label={t("Cor da conexão")}
               value={edge.color || popup.accent}
               onChange={(e) => change("color", e.target.value)}
             />

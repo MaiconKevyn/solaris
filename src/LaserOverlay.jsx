@@ -57,22 +57,16 @@ function paintTip(ctx, { x, y }) {
 
 export default function LaserOverlay({
   active,
-  passThrough = false,
-  hideTipOnRelease = false,
-  viewportRef,
-  onZoomWheel,
-  onScrollExtent,
   label = t("Camada de laser pointer do quadro"),
 }) {
   const canvasRef = useRef(null);
-  const callbacks = useRef(null);
-  callbacks.current = { onZoomWheel, onScrollExtent };
-  const enabled = active && !passThrough;
+  const enabled = active;
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!enabled) return;
     const ctx = canvas.getContext("2d");
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let frame = null,
       tip = null,
       drawing = null;
@@ -96,11 +90,11 @@ export default function LaserOverlay({
       ctx.scale(scale, scale);
       strokes = strokes.filter((stroke) => {
         trimTrail(stroke.points, now);
-        if (stroke.points.length) paintTrail(ctx, stroke.points, now);
+        if (!reduced && stroke.points.length) paintTrail(ctx, stroke.points, now);
         return stroke === drawing || stroke.points.length;
       });
       if (tip) paintTip(ctx, tip);
-      if (strokes.some((stroke) => stroke.points.length)) schedule();
+      if (!reduced && strokes.some((stroke) => stroke.points.length)) schedule();
     }
 
     function sample(event, rect) {
@@ -140,8 +134,7 @@ export default function LaserOverlay({
     function end(event) {
       if (drawing?.id !== event.pointerId) return;
       if (event.type === "pointerup") move(event);
-      if (hideTipOnRelease || event.type !== "pointerup" || event.pointerType === "touch")
-        tip = null;
+      tip = null;
       drawing = null;
       schedule();
     }
@@ -155,29 +148,25 @@ export default function LaserOverlay({
       strokes = [];
       leave();
     }
-    function wheel(e) {
-      // Boards scroll in a sibling viewport. Notebook scrolling and zoom are native.
-      e.preventDefault();
-      if (e.ctrlKey || e.metaKey) return callbacks.current.onZoomWheel?.(e);
-      const vp = viewportRef.current;
-      if (!vp) return;
-      const horizontal = e.shiftKey && Math.abs(e.deltaX) < 0.5 && e.deltaY !== 0;
-      const left = Math.max(0, vp.scrollLeft + (horizontal ? e.deltaY : e.deltaX));
-      const top = Math.max(0, vp.scrollTop + (horizontal ? 0 : e.deltaY));
-      callbacks.current.onScrollExtent?.(left, top);
-      vp.scrollLeft = left;
-      vp.scrollTop = top;
-    }
-
     const controller = new AbortController();
     const { signal } = controller;
+    canvas.addEventListener("keydown", event => {
+      const step = event.shiftKey ? 40 : 12;
+      const direction = { ArrowLeft: [-step,0], ArrowRight: [step,0], ArrowUp: [0,-step], ArrowDown: [0,step] }[event.key];
+      if (!direction) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const rect = canvas.getBoundingClientRect();
+      const x = Math.min(rect.width, Math.max(0,(tip?.x ?? rect.width/2)+direction[0]));
+      const y = Math.min(rect.height, Math.max(0,(tip?.y ?? rect.height/2)+direction[1]));
+      canvas.dispatchEvent(new PointerEvent("pointermove", { bubbles:true, isPrimary:true, clientX:rect.left+x, clientY:rect.top+y }));
+    }, { signal });
     canvas.addEventListener("pointerdown", down, { signal });
     canvas.addEventListener("pointerenter", move, { signal });
     canvas.addEventListener("pointermove", move, { signal });
     canvas.addEventListener("pointerleave", leave, { signal });
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
       canvas.addEventListener(type, end, { signal });
-    if (viewportRef) canvas.addEventListener("wheel", wheel, { signal, passive: false });
     window.addEventListener("blur", reset, { signal });
     const resize = new ResizeObserver(schedule);
     resize.observe(canvas);
@@ -188,11 +177,12 @@ export default function LaserOverlay({
       cancelAnimationFrame(frame);
       canvas.width = canvas.height = 1;
     };
-  }, [enabled, viewportRef, hideTipOnRelease]);
+  }, [enabled]);
 
   return (
     <canvas
       ref={canvasRef}
+      tabIndex={enabled ? 0 : -1}
       className={"board-laser-overlay" + (enabled ? " active" : "")}
       data-laser-active={active ? "true" : "false"}
       aria-label={label}

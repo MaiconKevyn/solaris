@@ -1,9 +1,10 @@
+import { AttachmentSurface, Notebook, Board, HtmlViewer, WordViewer, Drawing, LatexEditor, PdfAnnotator } from "./viewers";
+import { CompactGroup, NoteStyle } from "./StyleControls";
 import { sourceText } from "../desktop/notebook.mjs";
 import NoteEditor from "./NoteEditor";
 import { setLanguage, t } from "../desktop/i18n.mjs";
 import { useLanguage } from "./useLanguage";
 import React, {
-  lazy,
   Suspense,
   useDeferredValue,
   useEffect,
@@ -14,9 +15,6 @@ import React, {
 } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  AlignCenter,
-  AlignJustify,
-  AlignLeft,
   ArrowLeft,
   ArrowRight,
   BookOpen,
@@ -44,7 +42,6 @@ import {
   ListTree,
   Lock,
   Maximize2,
-  Minimize2,
   NotebookPen,
   MoreHorizontal,
   PanelLeft,
@@ -57,14 +54,13 @@ import {
   Search,
   ScrollText,
   Settings2,
-  SlidersHorizontal,
   Star,
   Sun,
   Trash2,
   Upload,
   X,
 } from "lucide-react";
-import Preview, { CodeLanguageOptions, LocalImage, extractOutline, extractTags } from "./Preview";
+import Preview, { CodeLanguageOptions, extractOutline, extractTags } from "./Preview";
 import { freePosition } from "./boardLayout.mjs";
 import CanvasReader from "./CanvasReader";
 import { measureGridBoxes } from "./connections.mjs";
@@ -77,7 +73,7 @@ import { assignRoots, bookEntries, initialLibrary, ownerOf, partitionEntries, re
 import ContextMenu from "./ContextMenu";
 import CommandPalette from "./CommandPalette";
 import SolarisLogo from "./SolarisLogo";
-import ZoomControls, { clampDocumentZoom } from "./ZoomControls";
+import { clampDocumentZoom } from "./ZoomControls";
 import { documentSession } from "./document";
 import {
   deleteViewState, readSession, writeSession, hasLegacyState, importLegacyState,
@@ -107,15 +103,10 @@ import { revealLine, toggleTask } from "./noteNavigation";
 import "./style.css";
 import "./study.css";
 import "./freeCanvas.css";
+import { describe, inferKind, layouts, tools, resolveLayout } from "./documentTools.mjs";
+import { DocumentShell, DocumentSurface, DocumentZoom, UniversalToolbar, runTool } from "./DocumentShell";
 
 window.EXCALIDRAW_ASSET_PATH = "solaris://app/";
-const Notebook = lazy(() => import("./Notebook"));
-const Board = lazy(() => import("./Board"));
-const HtmlViewer = lazy(() => import("./DocumentViewers").then(m => ({ default: m.HtmlViewer })));
-const WordViewer = lazy(() => import("./DocumentViewers").then(m => ({ default: m.WordViewer })));
-const Drawing = lazy(() => import("./Drawing"));
-const LatexEditor = lazy(() => import("./LatexEditor"));
-const PdfAnnotator = lazy(() => import("./PdfAnnotator"));
 const api = window.solaris;
 
 const fileStem = (path) => leaf(path).replace(/\.[^.]+$/, "");
@@ -161,21 +152,6 @@ const types = {
   word: "Documento do Word",
   attachment: "Anexo",
 };
-
-function inferKind(kinds, name) {
-  const found = kinds.get(name);
-  if (found) return found;
-  if (!name) return "note";
-  if (/\.ipynb$/i.test(name)) return "notebook";
-  if (/\.excalidraw$/i.test(name)) return "drawing";
-  if (/\.(sboard|canvas)$/i.test(name)) return "board";
-  if (/\.tex$/i.test(name)) return "latex";
-  if (/\.html?$/i.test(name)) return "html";
-  if (/\.pdf$/i.test(name)) return "pdf";
-  if (/\.docx?$/i.test(name)) return "word";
-  if (/\.(md|markdown)$/i.test(name)) return "note";
-  return "attachment";
-}
 
 function FileTitle({ path, disabled, rename, inputRef }) {
   const stem = fileStem(path);
@@ -288,7 +264,7 @@ function App() {
     [mdAlign, setMdAlign] = useState("left"),
     [mdFont, setMdFont] = useState(""),
     [mdZoom, setMdZoom] = useState(1),
-    [formatMenuOpen, setFormatMenuOpen] = useState(false);
+    [mdSpacing, setMdSpacing] = useState("normal");
   const [library, setLibrary] = useState(initialLibrary);
   const libraryRef = useRef(library);
   const lastByBook = useRef({});
@@ -406,7 +382,6 @@ function App() {
     noteZoomRef = useRef(null),
     proseWrapRef = useRef(null),
     annotatedPdfExportRef = useRef(null),
-    formatMenuRef = useRef(null),
     session = useRef(null);
 
   if (!session.current)
@@ -582,11 +557,11 @@ function App() {
       setMode("read");
     }
     setPdfEditMode(Boolean(savedView?.pdfEditMode));
-    setMdLayout(savedView?.mdLayout || "centered");
+    setMdLayout(resolveLayout(savedView?.mdLayout, describe(next?.kind || inferKind(kinds, next?.name), next?.name)));
     setMdAlign(savedView?.mdAlign || "left");
     setMdFont(savedView?.mdFont || "");
     setMdZoom(clampDocumentZoom(savedView?.mdZoom));
-    setFormatMenuOpen(false);
+    setMdSpacing(savedView?.mdSpacing || "normal");
     setStatus("Salvo no Mac");
     if (next?.name) {
       setSelectedFolder(null);
@@ -785,27 +760,10 @@ function App() {
     document.documentElement.dataset.preset = prefs.preset || "paper";
   }, [prefs, dark]);
 
-  useEffect(() => {
-    if (!formatMenuOpen) return;
-    const onDown = (e) => {
-      if (formatMenuRef.current && !formatMenuRef.current.contains(e.target)) {
-        setFormatMenuOpen(false);
-      }
-    };
-    const onKey = (e) => {
-      if (e.key === "Escape") setFormatMenuOpen(false);
-    };
-    window.addEventListener("mousedown", onDown, true);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onDown, true);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [formatMenuOpen]);
-
   function updateMdFormat(patch) {
     if (patch.mdLayout !== undefined) setMdLayout(patch.mdLayout);
     if (patch.mdAlign !== undefined) setMdAlign(patch.mdAlign);
+    if (patch.mdSpacing !== undefined) setMdSpacing(patch.mdSpacing);
     if (patch.mdFont !== undefined) setMdFont(patch.mdFont);
     if (patch.mdZoom !== undefined) setMdZoom(patch.mdZoom);
     if (vault?.storageKey && file?.name) {
@@ -1326,7 +1284,7 @@ function App() {
   }
 
   function openExportModal(targetFile = file) {
-    if (!targetFile || /\.canvas$/i.test(targetFile.name)) return;
+    if (!targetFile || !describe(inferKind(kinds, targetFile.name), targetFile.name).export) return;
     if (inferKind(kinds, targetFile.name) === "pdf") {
       return run(async () => {
         const buildPdf = annotatedPdfExportRef.current;
@@ -1772,7 +1730,8 @@ function App() {
 
     const dir = parent(entry.name);
     const isFav = bookmarks.includes(entry.name);
-    const exportable = !/\.canvas$/i.test(entry.name) && ["note", "notebook", "board", "drawing", "html"].includes(entry.kind);
+    const descriptor = describe(entry.kind, entry.name);
+    const exportable = descriptor.export && !descriptor.activeExportOnly;
     const wikiName = entry.kind === "note" ? title(entry.name) : leaf(entry.name);
 
     setCtxMenu({
@@ -1982,13 +1941,21 @@ function App() {
   };
   useEffect(() => api.onCommand((cmd) => commands.current(cmd)), []);
   const kind = inferKind(kinds, file?.name);
-  const adjustMdZoom = (delta) => {
+  useEffect(() => {
+    const failure = () => notify(t("Não foi possível salvar as preferências de visualização."));
+    window.addEventListener("solaris:view-write-error", failure);
+    return () => window.removeEventListener("solaris:view-write-error", failure);
+  }, [notify]);
+  const changeLayout = useAction(mdLayout => updateMdFormat({mdLayout}));
+  const resetZoom = useAction(() => updateMdFormat({mdZoom:1}));
+  const changeStyle = useAction(updateMdFormat);
+  const adjustMdZoom = useAction((delta) => {
     setMdZoom((previous) => {
       const next = clampDocumentZoom(previous + delta);
       patchViewState(vault?.storageKey, file?.name, { mdZoom: next });
       return next;
     });
-  };
+  });
   useDocumentWheelZoom(noteZoomRef, adjustMdZoom, kind === "note" && Boolean(file));
   // Deferred text is valid only for an edit in the same document. Feeding a
   // previous notebook (including Base64 plots) to Markdown can block for minutes.
@@ -2156,9 +2123,9 @@ function App() {
     () => (kind === "note" && deferredBody.trim() ? deferredBody.trim().split(/\s+/).length : 0),
     [deferredBody, kind],
   );
-  const legacyCanvas = /\.canvas$/i.test(file?.name || "");
-  const canExport =
-    file && !legacyCanvas && ["note", "notebook", "board", "drawing", "html", "pdf"].includes(kind);
+  const descriptor = describe(kind, file?.name);
+  const legacyCanvas = descriptor.legacy;
+  const canExport = file && descriptor.export;
 
   const paletteCommands = useMemo(
     () => [
@@ -2259,22 +2226,17 @@ function App() {
               icon: Pencil,
               run: () => setMode("edit"),
             },
-            {
-              id: "layout-full",
-              label: t("Formato da página: Largura total (100%)"),
-              keywords: "full width expandir espaco",
-              icon: Maximize2,
-              run: () => updateMdFormat({ mdLayout: "full" }),
-            },
-            {
-              id: "layout-centered",
-              label: t("Formato da página: Centralizado"),
-              keywords: "centralizado coluna leitura",
-              icon: Minimize2,
-              run: () => updateMdFormat({ mdLayout: "centered" }),
-            },
           ]
         : []),
+      ...(file ? [
+        ...layouts.map(([id,label]) => ({
+          id: "layout-"+id, label: t("Largura da página")+" · "+t(label),
+          icon: Columns2, run: () => updateMdFormat({ mdLayout:id }),
+        })),
+        ...tools.map(({id,label,hint}) => ({
+          id: "view-"+id, label:t(label), hint, icon:Maximize2, run: () => runTool(id),
+        })),
+      ] : []),
       {
         id: "toggle-inspector",
         label: t("Alternar painel Índice & Backlinks"),
@@ -2681,8 +2643,12 @@ function App() {
           </div>
         )}
         {file ? (
-          <>
-            {!canvasActive && <div className="toolbar">
+          <DocumentShell vault={vault.id} identity={file.viewId} notify={notify}>
+            <div className="toolbar document-toolbar" data-annotating={kind==="pdf" && pdfEditMode}>
+              <UniversalToolbar layout={mdLayout} change={changeLayout}
+                board={kind === "board" && !legacyCanvas}/>
+              {descriptor.simpleZoom && <DocumentZoom zoom={mdZoom} onStep={adjustMdZoom} onReset={resetZoom}/>}
+              {!canvasActive && <>
               <div className="type">
                 {React.createElement(fileIcons[kind] || Paperclip, { size: 15 })}
                 <span>{t(types[kind] || "Anexo")}</span>
@@ -2690,30 +2656,6 @@ function App() {
               </div>
               <div className="actions">
                 {kind === "notebook" && <div ref={setNotebookTools} className="nb-slot" />}
-                {kind === "notebook" && (
-                  <div className="segment notebook-width" role="group" aria-label={t("Largura do notebook")}>
-                    {[
-                      ["centered", t("Centralizado"), 6],
-                      ["wide", t("Amplo"), 10],
-                      ["full", t("Largura total"), 14],
-                    ].map(([id, label, width]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        title={label}
-                        aria-label={label}
-                        aria-pressed={mdLayout === id}
-                        onClick={() => updateMdFormat({ mdLayout: id })}
-                      >
-                        <svg width="18" height="14" viewBox="0 0 18 14" fill="currentColor" aria-hidden="true">
-                          <rect x=".5" y=".5" width="17" height="13" rx="2" fill="none" stroke="currentColor" />
-                          <rect x={(18 - width) / 2} y="3" width={width} height="8" rx="1" />
-                        </svg>
-                        <span>{label}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
                 {kind === "pdf" && (
                   <div
                     className="pdf-mode-pill"
@@ -2758,117 +2700,7 @@ function App() {
                 )}
                 {kind === "note" && (
                   <>
-                    <div className="format-picker-wrap" ref={formatMenuRef}>
-                      <button
-                        type="button"
-                        className={
-                          "chip-btn" + (formatMenuOpen ? " active" : "")
-                        }
-                        aria-label={t("Formato da página")}
-                        aria-expanded={formatMenuOpen}
-                        title={t("Opções de largura, alinhamento e fonte desta nota")}
-                        onClick={() => setFormatMenuOpen((v) => !v)}
-                      >
-                        <SlidersHorizontal size={14} />
-                        <span>{t("Formato")}</span>
-                      </button>
-
-                      {formatMenuOpen && (
-                        <div
-                          className="format-popover"
-                          role="dialog"
-                          aria-label={t("Opções de formatação da página")}
-                        >
-                          <div className="bg-popover-section">
-                            <div className="bg-popover-title">
-                              {t("Largura da página")}
-                            </div>
-                            <div className="format-option-row">
-                              {[
-                                ["centered", Minimize2, t("Centralizado")],
-                                ["wide", Columns2, t("Largo")],
-                                ["full", Maximize2, t("Tela cheia")],
-                              ].map(([id, Icon, label]) => (
-                                <button
-                                  key={id}
-                                  type="button"
-                                  className={
-                                    "format-option-btn" +
-                                    (mdLayout === id ? " active" : "")
-                                  }
-                                  aria-pressed={mdLayout === id}
-                                  onClick={() =>
-                                    updateMdFormat({ mdLayout: id })
-                                  }
-                                >
-                                  <Icon size={13} />
-                                  <span>{label}</span>
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-
-                          <div className="bg-popover-section">
-                            <div className="bg-popover-title">
-                              {t("Alinhamento do texto")}
-                            </div>
-                            <div className="format-option-row">
-                              {[
-                                ["left", AlignLeft, t("Esquerda")],
-                                ["center", AlignCenter, t("Centro")],
-                                ["justify", AlignJustify, t("Justificado")],
-                              ].map(([id, Icon, label]) => (
-                                <button
-                                  key={id}
-                                  type="button"
-                                  className={
-                                    "format-option-btn" +
-                                    (mdAlign === id ? " active" : "")
-                                  }
-                                  aria-pressed={mdAlign === id}
-                                  onClick={() =>
-                                    updateMdFormat({ mdAlign: id })
-                                  }
-                                >
-                                  <Icon size={13} />
-                                  <span>{label}</span>
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-
-                          <div className="bg-popover-section">
-                            <div className="bg-popover-title">
-                              {t("Tipografia desta nota")}
-                            </div>
-                            <div className="format-option-row four">
-                              {[
-                                ["", t("Padrão")],
-                                ["serif", "Serif"],
-                                ["sans-serif", "Sans"],
-                                ["monospace", "Mono"],
-                              ].map(([id, label]) => (
-                                <button
-                                  key={id || "default"}
-                                  type="button"
-                                  className={
-                                    "format-option-btn" +
-                                    (mdFont === id ? " active" : "")
-                                  }
-                                  aria-pressed={mdFont === id}
-                                  onClick={() =>
-                                    updateMdFormat({ mdFont: id })
-                                  }
-                                >
-                                  <span>{label}</span>
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
+                    <NoteStyle key={file.viewId} {...{mdAlign,mdFont,mdSpacing}} change={changeStyle}/>
                     <div className="segment">
                       {[
                         ["read", BookOpen, t("Ler")],
@@ -2894,60 +2726,62 @@ function App() {
                         </button>
                       ))}
                     </div>
-                    <ZoomControls
-                      zoom={mdZoom}
-                      onStep={adjustMdZoom}
-                      onReset={() => updateMdFormat({ mdZoom: 1 })}
-                    />
                   </>
                 )}
-                <IconButton
-                  label={
-                    isBookmarked
-                      ? t("Remover dos favoritos")
-                      : t("Adicionar aos favoritos")
-                  }
-                  aria-pressed={isBookmarked}
-                  onClick={() => toggleBookmark(file.name)}
-                >
-                  <Star className={isBookmarked ? "star-filled" : ""} />
-                </IconButton>
-                <IconButton
-                  label={t("Alternar índice e backlinks")}
-                  aria-pressed={showInspector}
-                  onClick={() => setShowInspector((v) => !v)}
-                >
-                  <ListTree />
-                </IconButton>
-                {canExport && (
-                  <button
-                    type="button"
-                    className="toolbar-export-btn"
-                    title={t(kind === "pdf" ? "Exportar PDF anotado…" : "Exportar")}
-                    disabled={kind === "pdf" && busy}
-                    onClick={() => openExportModal(file)}
-                  >
-                    <Download size={14} />
-                    {t(kind === "pdf" ? "Exportar PDF anotado…" : "Exportar")}
-                  </button>
-                )}
-                <IconButton
-                  label={t("Mostrar arquivo no Finder")}
-                  onClick={() => run(() => api.reveal(vault.id, file.name))}
-                >
-                  <FolderOpen />
-                </IconButton>
+                <CompactGroup label={t("Mais opções")} icon={<MoreHorizontal size={16}/>}
+                  enabled={kind === "pdf" && pdfEditMode}>
+                  <div className="file-actions">
+                    <IconButton
+                      label={
+                        isBookmarked
+                          ? t("Remover dos favoritos")
+                          : t("Adicionar aos favoritos")
+                      }
+                      aria-pressed={isBookmarked}
+                      onClick={() => toggleBookmark(file.name)}
+                    >
+                      <Star className={isBookmarked ? "star-filled" : ""} />
+                    </IconButton>
+                    <IconButton
+                      label={t("Alternar índice e backlinks")}
+                      aria-pressed={showInspector}
+                      onClick={() => setShowInspector((v) => !v)}
+                    >
+                      <ListTree />
+                    </IconButton>
+                    {canExport && (
+                      <button
+                        type="button"
+                        className="toolbar-export-btn"
+                        title={t(kind === "pdf" ? "Exportar PDF anotado…" : "Exportar")}
+                        disabled={kind === "pdf" && busy}
+                        onClick={() => openExportModal(file)}
+                      >
+                        <Download size={14} />
+                        {t(kind === "pdf" ? "Exportar PDF anotado…" : "Exportar")}
+                      </button>
+                    )}
+                    <IconButton
+                      label={t("Mostrar arquivo no Finder")}
+                      onClick={() => run(() => api.reveal(vault.id, file.name))}
+                    >
+                      <FolderOpen />
+                    </IconButton>
+                  </div>
+                </CompactGroup>
               </div>
-            </div>}
+              </>}
+            </div>
 
             <div className={"workspace-row" + (kind === "note" && mode === "split" ? " is-split" : "")}>
-              <div className="workspace-main">
+              <DocumentSurface descriptor={descriptor} kind={kind} layout={mdLayout}
+                identity={file.viewId} step={adjustMdZoom}>
                 {taskUndo && body === taskUndo.next && <button className="undo-task"
                   onClick={() => edit(taskUndo.source)}>{t("Desfazer tarefa")}</button>}
                 {kind === "note" && (
                   <div
                     className={"note-split mode-" + mode}
-                    ref={noteZoomRef}
+                    ref={noteZoomRef} data-spacing={mdSpacing}
                     style={{ "--note-zoom": mdZoom }}
                   >
                     {(mode === "edit" || mode === "split") && (
@@ -3134,13 +2968,13 @@ function App() {
                       vault={vault.id} entries={entries} dark={dark} notify={notify}
                       change={edit} navigate={navigate} onMissing={setLinkPrompt}
                       executing={executing} busy={busy} hit={hit}
-                      zoom={mdZoom} onStep={adjustMdZoom} onReset={() => updateMdFormat({ mdZoom: 1 })}
+                      zoom={mdZoom} onStep={adjustMdZoom} onReset={resetZoom}
                       boards={boardsList} pin={pinToBoard}
                       example={() => newItem("notebook", parent(file.name), "example")} />
                   </Suspense>
                 )}
-                {legacyCanvas && <CanvasReader content={file.content} busy={busy}
-                  convert={(warnings) => { setConversion(warnings); setModal("convert"); }} />}
+                {legacyCanvas && <div className="legacy-surface" style={{ zoom:mdZoom }}><CanvasReader content={file.content} busy={busy}
+                  convert={(warnings) => { setConversion(warnings); setModal("convert"); }} /></div>}
                 {kind === "board" && !legacyCanvas && (
                   <Suspense fallback={<p className="hint">{t("Abrindo…")}</p>}>
                     <Board
@@ -3169,7 +3003,7 @@ function App() {
                   <div className="canvas">
                     <Suspense fallback={<p className="hint">{t("Abrindo desenho…")}</p>}>
                       <Drawing
-                        key={file.viewId}
+                        documentKey={vault.storageKey} name={file.name} key={file.viewId}
                         initial={file.content}
                         dark={dark}
                         change={edit}
@@ -3215,7 +3049,7 @@ function App() {
 
                 {kind === "latex" && (
                   <Suspense fallback={<p className="hint">LaTeX…</p>}>
-                    <LatexEditor key={file.viewId} vault={vault.id} name={file.name}
+                    <LatexEditor storageKey={vault.storageKey} key={file.viewId} vault={vault.id} name={file.name}
                       source={body} change={edit} busy={busy} notify={notify} onExport={refreshCreated} />
                   </Suspense>
                 )}
@@ -3242,21 +3076,9 @@ function App() {
                   </Suspense>
                 )}
 
-                {kind === "attachment" && (
-                  <div className="empty">
-                    <Paperclip />
-                    <h2>{leaf(file.name)}</h2>
-                    {/\.(png|jpe?g|webp|gif|avif|svg)$/i.test(file.name) && (
-                      <LocalImage vault={vault.id} name={file.name} />
-                    )}
-                    <button
-                      onClick={() => run(() => api.reveal(vault.id, file.name))}
-                    >
-                      {t("Mostrar no Finder")}
-                    </button>
-                  </div>
-                )}
-              </div>
+                {kind === "attachment" && <AttachmentSurface key={file.viewId}
+                  vault={vault.id} name={file.name} zoom={mdZoom} descriptor={descriptor}/>}
+              </DocumentSurface>
 
               {showInspector && (
                 <aside className="inspector" aria-label={t("Índice e Backlinks")}>
@@ -3348,7 +3170,7 @@ function App() {
                 <Check size={14} />
                 {t(status)}
               </span>
-              {(kind==="note" || kind==="notebook" || kind==="latex" || (kind==="board" && !legacyCanvas)) &&
+              {descriptor.history &&
                 <button className="versions" disabled={busy} onClick={showVersions}>{t("Histórico local")}</button>}
               <span>
                 {kind === "note"
@@ -3356,7 +3178,7 @@ function App() {
                   : t(types[kind] || "Anexo")}
               </span>
             </footer>}
-          </>
+          </DocumentShell>
         ) : (
           <div className="empty">
             <SolarisLogo size={54} className="empty-logo" />

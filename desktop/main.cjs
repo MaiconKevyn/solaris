@@ -76,7 +76,7 @@ window.addEventListener("message", (event) => {
   }
 });
 window.addEventListener("wheel", (event) => {
-  if (!event.metaKey || !event.deltaY || !event.cancelable || event.defaultPrevented) return;
+  if (!(event.metaKey || event.ctrlKey) || !event.deltaY || !event.cancelable || event.defaultPrevented) return;
   event.preventDefault();
   window.parent.postMessage({
     type: "solaris:document-wheel-zoom",
@@ -174,16 +174,25 @@ function registerIPC() {
   closeKernels = require("./jupyter.cjs").notebookService({
     app, dialog, getWindow: () => win, getVault: () => vault, handle,
   });
+  const owners = new Set();
   let presenting = null;
-  handle("notebookFullscreen", (enabled) => {
-    if (enabled && !win.isFullScreen() && !win.isSimpleFullScreen()) {
-      presenting = win;
-      win.setSimpleFullScreen(true);
-    } else if (!enabled && presenting === win) {
-      win.setSimpleFullScreen(false);
-      presenting = null;
+  handle("notebookFullscreen", (enabled, target) => {
+    const owner = target === "document" ? "document" : "stage";
+    if (enabled) {
+      if (presenting !== win) owners.clear();
+      if (!win.isFullScreen() && !win.isSimpleFullScreen()) {
+        presenting = win;
+        win.setSimpleFullScreen(true);
+      }
+      owners.add(owner);
+    } else {
+      owners.delete(owner);
+      if (!owners.size && presenting === win) {
+        win.setSimpleFullScreen(false);
+        presenting = null;
+      }
     }
-    return presenting === win;
+    return owners.has(owner);
   });
   handle("copyPlot", data => {
     if (typeof data !== "string" || !/^data:image\/(png|jpeg);base64,/.test(data))
@@ -208,6 +217,7 @@ function registerIPC() {
     return entries;
   });
   handle("read", (name) => vault.read(name));
+  handle("previewText", name => vault.previewText(name));
   handle("openDocument", (name, knownRevision) => vault.openDocument(name, knownRevision));
   handle("createDocument", (folder, kind, layout) => vault.createDocument(folder, kind, layout));
   handle("save", (...args) => vault.save(...args));

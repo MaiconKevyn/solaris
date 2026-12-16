@@ -1,0 +1,91 @@
+.document-toolbar.toolbar {
+  display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center;
+  gap:4px 8px; min-height:44px; padding:5px 10px;
+}
+.document-toolbar .type {min-width:0; grid-area:1/1}
+.document-toolbar .type>span {white-space:nowrap}
+.document-toolbar .actions {grid-area:1/2;gap:4px;justify-content:flex-end;min-width:0}
+.universal-tools {grid-area:1/3;display:flex;align-items:center;gap:6px;justify-self:end}
+.universal-tools :is(.laser-slot,.scale-slot,.segment,.zoom-group) {
+  display:flex;align-items:center;gap:0;flex:none;padding:0;
+}
+.universal-tools .laser-slot {position:relative;width:32px}
+.universal-tools .laser-slot button:nth-child(2) {
+  position:absolute;top:36px;left:0;z-index:50;background:var(--card);box-shadow:0 2px 10px #0002;
+}
+.universal-tools .laser-tool-btn span {display:none}
+.universal-tools button, .document-toolbar .actions>button.icon,
+.universal-tools .segment button,.universal-tools .zoom-group button {
+  display:inline-flex;align-items:center;justify-content:center;border-radius:6px;
+  width:32px;min-width:32px;height:32px;padding:0;color:var(--fg);
+}
+.universal-tools button:hover {background:var(--hover)}
+.universal-tools button[aria-pressed=true] {color:var(--accent);background:var(--tint);box-shadow:inset 0 0 0 1px currentColor}
+.universal-tools button:disabled {opacity:.5}
+.universal-tools .zoom-group .zoom-readout-btn {width:50px;font-size:12px;font-variant-numeric:tabular-nums}
+.universal-tools .scale-slot {width:116px;position:relative}
+.universal-tools .scale-slot .zoom-group button:nth-child(4) {position:absolute;right:100%;margin-right:40px}
+.document-toolbar button:focus-visible,.surface-laser canvas:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+.workspace-main {position:relative}
+.workspace-main[data-width=centered] {max-width:760px;margin-inline:auto}
+.workspace-main[data-width=wide] {max-width:1120px;margin-inline:auto}
+.surface-laser {position:absolute;inset:0;z-index:60;overflow:hidden;isolation:isolate}
+.surface-laser .nb-spot {position:absolute;inset:0;pointer-events:none}
+.legacy-surface {display:flex;flex-direction:column;flex:1;min-height:0}
+.app:has(.universal-tools[data-full=true]) {grid-template-columns:1fr;grid-template-rows:1fr}
+.app:has(.universal-tools[data-full=true]) :is(.titlebar,.vault-sidebar,.inspector,main>footer) {display:none}
+.app:has(.universal-tools[data-full=true]) main {grid-area:1/1}
+@container document (width < 1130px) {
+  .document-toolbar .type>span,.document-toolbar .format-picker-wrap>button span,
+  .document-toolbar .nb-modes span {display:none}
+  .document-toolbar .toolbar-export-btn {font-size:0;gap:0;padding:6px}
+  .document-toolbar .actions {gap:2px}
+  .document-toolbar .actions .segment button {padding-inline:6px}
+}
+@container document (width < 850px) {
+  .document-toolbar.toolbar {grid-template-columns:minmax(0,1fr) auto;gap:3px;padding:4px 8px}
+  .document-toolbar .universal-tools {grid-area:1/2}
+  .document-toolbar .actions {grid-area:2/1/auto/-1;flex-wrap:wrap;justify-content:flex-start}
+  .document-toolbar .actions:empty {display:none}
+}
+@container document (width < 460px) {
+  .document-toolbar .type {grid-area:2/1/auto/-1}
+  .document-toolbar .actions {grid-row:3}
+  .document-toolbar .universal-tools {grid-column:1/-1;gap:3px}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .universal-tools button {transition:background-color 120ms,color 120ms}
+}
+.file-actions {display:flex;align-items:center;gap:3px}
+.file-actions .icon {width:32px;height:32px}
+.document-toolbar:has(.scale-slot[data-board=true]) .actions {margin-right:32px}
+.app:is(.focused-map,.focused-study) .document-toolbar.toolbar {padding:5px 10px;min-height:44px}
+@container document (width < 850px) {
+  .document-toolbar:has(.scale-slot[data-board=true]) .actions {margin-right:0}
+  .app:is(.focused-map,.focused-study) .document-toolbar.toolbar {padding:4px 8px}
+}
+@media (max-height:650px) and (max-width:1100px) {
+  @container document (width >= 480px) {
+    .document-toolbar[data-annotating=true] {grid-template-columns:minmax(0,1fr) auto auto}
+    .document-toolbar[data-annotating=true] .actions {grid-area:1/2}
+    .document-toolbar[data-annotating=true] .universal-tools {grid-area:1/3}
+    .document-toolbar[data-annotating=true] .type>svg {display:none}
+    .document-toolbar[data-annotating=true] .pdf-mode-pill span {display:none}
+    .pdf-annotator .pdf-markup-bar {display:flex;align-items:center;gap:8px;padding-block:1px}
+    .pdf-annotator .markup-properties {width:100%;height:auto;flex-wrap:wrap;gap:8px}
+    .pdf-annotator .markup-properties .markup-opacity {font-size:12px}
+    .pdf-annotator .markup-properties .markup-swatches {flex-wrap:wrap;gap:4px}
+    .pdf-annotator:has(.pdf-markup-bar) .study-actions .chip-btn {font-size:0;gap:0;padding:6px}
+    .pdf-annotator:has(.pdf-markup-bar) .study-actions select {max-width:84px}
+    .pdf-annotator:has(.pdf-markup-bar) .doc-subbar {padding:3px 8px;gap:3px}
+    .pdf-annotator:has(.pdf-markup-bar) .doc-subbar-group {gap:3px}
+    main:has(.document-toolbar[data-annotating=true])>footer {display:none}
+  }
+}
+@media (max-height:650px) and (max-width:1100px) {
+  @container document (width >= 480px) {
+    .pdf-annotator:has(.pdf-markup-bar) > .doc-subbar {grid-template-columns:minmax(0,1fr) auto}
+    .pdf-annotator:has(.pdf-markup-bar) .doc-subbar:has(.pdf-find) {grid-template-columns:1fr}
+    .pdf-annotator:has(.pdf-markup-bar) .study-actions {flex-wrap:nowrap}
+  }
+}

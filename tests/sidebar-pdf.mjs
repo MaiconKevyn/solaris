@@ -58,7 +58,7 @@ await withApp(async (c) => {
   await c.open("Leitura.pdf");
   const reader = () => page.locator(".pdf-canvas-viewer");
   const zoomIn = () => c.btn("Aumentar zoom do PDF");
-  const zoom = () => page.locator(".pdf-annotator .doc-subbar .zoom-readout-btn");
+  const zoom = () => page.locator(".universal-tools .zoom-readout-btn");
   await reader().locator(".page-text span").first().waitFor();
   for (let i = 0; i < 7; i++) await zoomIn().click();
   assert.equal(await zoom().innerText(), "205%");

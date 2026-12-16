@@ -1,5 +1,6 @@
+import { ColorField, CompactGroup } from "./StyleControls";
 import React, { useState } from "react";
-import { ArrowUpRight, Circle, Eraser, Highlighter, Minus, Pencil, Redo2, Square, Trash2, Type, Undo2 } from "lucide-react";
+import { SlidersHorizontal, ArrowUpRight, Circle, Eraser, Highlighter, Minus, Pencil, Redo2, Square, Trash2, Type, Undo2 } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
 import { highlighterOpacity } from "./pdfHighlighter";
 
@@ -51,7 +52,7 @@ export function useAnnotationTools(initial = {}) {
   };
 }
 
-export default function AnnotationToolbar({ controls, label, undo, redo, clear }) {
+export default function AnnotationToolbar({ controls, label, undo, redo, clear, compact = false }) {
   const { settings, update } = controls;
   const { tool, highlightOpacity, straightHighlight } = settings;
   const highlight = tool === "highlighter";
@@ -77,6 +78,7 @@ export default function AnnotationToolbar({ controls, label, undo, redo, clear }
           {clear !== undefined && <button type="button" className="icon danger-icon" title={t("Limpar anotações desta página")} aria-label={t("Limpar página")} disabled={!clear} onClick={clear}><Trash2 size={15} /></button>}
         </div>
       </div>
+      <CompactGroup label={t("Estilo da anotação")} icon={<SlidersHorizontal size={16}/>} enabled={compact}>
       <div className="markup-row markup-properties">
         <div className="markup-swatches" role="group" aria-label={t("Cores")}>
           {(highlight ? HIGHLIGHT_COLORS : PEN_COLORS).map(c => (
@@ -84,7 +86,7 @@ export default function AnnotationToolbar({ controls, label, undo, redo, clear }
               disabled={tool === "eraser"} style={{ background: c.value }} title={t(c.label)} aria-label={t(c.label)}
               aria-pressed={color === c.value} onClick={() => update(colorKey, c.value)} />
           ))}
-          <input className="markup-custom-color" type="color" disabled={tool === "eraser"}
+          <ColorField className="markup-custom-color" disabled={tool === "eraser"}
             title={t("Escolher cor personalizada")} aria-label={t("Escolher cor personalizada")}
             value={color} onChange={e => update(colorKey, e.target.value)} />
         </div>
@@ -105,6 +107,7 @@ export default function AnnotationToolbar({ controls, label, undo, redo, clear }
         <label className="mini-check" title={t("Linha reta")}><input type="checkbox" disabled={!highlight} checked={straightHighlight}
           onChange={e => update("straightHighlight", e.target.checked)} />{t("Linha reta")}</label>
       </div>
+      </CompactGroup>
     </div>
   );
 }

@@ -7,7 +7,7 @@ for (const action of [
   "setLanguage",
   "list",
   "read",
-  "openDocument",
+  "openDocument", "previewText",
   "createDocument",
   "save",
   "create",

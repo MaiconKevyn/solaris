@@ -1,3 +1,6 @@
+import { useViewerZoom } from "./useViewerZoom";
+import { useDocumentWheelZoom } from "./documentWheelZoom";
+import { DocumentZoom } from "./DocumentShell";
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { EditorState, Compartment } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, highlightActiveLine } from "@codemirror/view";
@@ -6,7 +9,7 @@ import { searchKeymap } from "@codemirror/search";
 import { StreamLanguage, syntaxHighlighting, HighlightStyle, bracketMatching } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { tags } from "@lezer/highlight";
-import { Download, Minus, Plus, Play, Sigma } from "lucide-react";
+import { Download, Play, Sigma } from "lucide-react";
 import { useLatexPdf, PdfPages } from "./LatexPdf";
 import { t } from "../desktop/i18n.mjs";
 
@@ -17,12 +20,14 @@ const colors = HighlightStyle.define([
   { tag: tags.bracket, color: "var(--tex-bracket)" },
 ]);
 
-export default function LatexEditor({ vault, name, source, change, busy, notify, onExport }) {
+export default function LatexEditor({ storageKey, vault, name, source, change, busy, notify, onExport }) {
   const parent = useRef(null), editor = useRef(null);
   const settings = useRef(new Compartment());
   const edit = useRef(change);
   edit.current = change;
-  const [zoom, setZoom] = useState(100);
+  const output = useRef(null);
+  const { zoom, step, reset } = useViewerZoom(storageKey, name, 0.5, 3);
+  useDocumentWheelZoom(output, step);
   const { result, pending, issue, setIssue, recompile } = useLatexPdf({ vault, name, source, editor });
 
   // Each file view owns one CodeMirror instance, including its undo history.
@@ -78,16 +83,14 @@ export default function LatexEditor({ vault, name, source, change, busy, notify,
         {issue.error}
       </div>}
     </section>
-    <section className="tex-output">
+    <section className="tex-output" ref={output}>
       <div className="tex-tools">
         <span role="status">{pending ? t("Compilando…") : issue ?
           (result ? t("Último PDF válido") : t("Sem prévia")) : "PDF · " + result?.pdf.numPages}</span>
-        <button className="icon" title={t("Diminuir zoom")} disabled={zoom <= 50} onClick={() => setZoom(zoom - 10)}><Minus size={14} /></button>
-        <button className="tex-fit" title={t("Ajustar à largura")} onClick={() => setZoom(100)}>{zoom}%</button>
-        <button className="icon" title={t("Aumentar zoom")} disabled={zoom >= 300} onClick={() => setZoom(zoom + 10)}><Plus size={14} /></button>
+        <DocumentZoom min={0.5} max={3} step={0.1} zoom={zoom} onStep={step} onReset={reset}/>
         <button className="icon" title={t("Exportar PDF")} disabled={!result || pending || !!issue} onClick={save}><Download size={16} /></button>
       </div>
-      <PdfPages pdf={result?.pdf} zoom={zoom} onError={setIssue} />
+      <PdfPages pdf={result?.pdf} zoom={Math.round(zoom*100)} onError={setIssue} />
     </section>
   </div>;
 }

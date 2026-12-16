@@ -1,0 +1,7 @@
+.workspace-main .attachment-surface:has(.text-preview) {display:block;min-height:0;padding:0;text-align:left;overflow:hidden}
+.text-preview {width:100%;height:100%;overflow:auto;color:var(--fg);font-size:14px}
+.text-preview [role=status] {position:sticky;top:0;padding:10px 14px;background:var(--side);font-size:12px}
+.text-preview table {border-collapse:collapse;min-width:100%}
+.text-preview :is(td,th) {padding:8px 12px;border:1px solid var(--line);max-width:420px;overflow-wrap:anywhere;white-space:pre-wrap}
+.text-preview th {background:var(--side);color:var(--muted)}
+.text-preview pre {padding:12px 20px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}

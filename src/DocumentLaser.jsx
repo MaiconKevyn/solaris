@@ -1,9 +1,10 @@
+import { typing } from "./documentTools.mjs";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Focus } from "lucide-react";
 import LaserOverlay, { LaserToolIcon } from "./LaserOverlay";
 import { t } from "../desktop/i18n.mjs";
 
-export function useNotebookLaser({ root, paused = false, page, onActivate }) {
+export function useDocumentLaser({ root, paused = false, page, onActivate, surface, drawing }) {
   const [active, enable] = useState(false);
   const [spot, focus] = useState(false);
   const light = useRef(null);
@@ -30,6 +31,7 @@ export function useNotebookLaser({ root, paused = false, page, onActivate }) {
 
   useEffect(() => {
     function key(e) {
+      if (!["l","s","k","Escape"].includes(e.key)) return;
       if (
         paused ||
         e.defaultPrevented ||
@@ -39,19 +41,49 @@ export function useNotebookLaser({ root, paused = false, page, onActivate }) {
         e.ctrlKey ||
         e.altKey ||
         e.shiftKey ||
-        e.target.isContentEditable ||
-        e.target.closest?.("input,textarea,select,dialog:not(.nb-stage),[role=dialog]")
+        typing(e.target) || document.querySelector("dialog[open]:not(.nb-stage), [role=dialog]:not(.nb-stage), [role=menu],:popover-open")
       )
         return;
-      if (e.key.toLowerCase() === "l") toggle(!active);
+      if (e.key.toLowerCase() === "l" || (drawing && e.key.toLowerCase() === "k")) toggle(!active);
       else if (active && e.key.toLowerCase() === "s") focus(!spot);
       else if (active && e.key === "Escape") toggle(false);
       else return;
       e.preventDefault();
+      e.stopImmediatePropagation();
     }
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
   });
+
+  useEffect(() => {
+    if (!active) return;
+    const stop = () => enable(false);
+    window.addEventListener("blur", stop);
+    return () => window.removeEventListener("blur", stop);
+  }, [active]);
+
+  useLayoutEffect(() => {
+    if (!active || !surface || paused) return;
+    const host = root.current;
+    const overlay = host.querySelector(".surface-laser");
+    const wheel = (event) => {
+      if (event.defaultPrevented) return;
+      const targets = document.elementsFromPoint(event.clientX,event.clientY);
+      const viewport = targets.find(el => host.contains(el) && el.matches(
+        ".board-viewport,.pdf-canvas-viewer,.paper,.editor,.tex-pages,.text-preview,.attachment-surface,.html-code-editor,.html-preview-pane"));
+      if (!viewport) return;
+      event.preventDefault();
+      const forwarded = new WheelEvent("wheel", {
+        bubbles:true,cancelable:true,clientX:event.clientX,clientY:event.clientY,
+        deltaX:event.deltaX,deltaY:event.deltaY,deltaMode:event.deltaMode,
+        metaKey:event.metaKey,ctrlKey:event.ctrlKey,shiftKey:event.shiftKey,
+      });
+      if (viewport.dispatchEvent(forwarded) && !(event.metaKey || event.ctrlKey))
+        viewport.scrollBy(event.deltaX,event.deltaY);
+    };
+    overlay.addEventListener("wheel",wheel,{passive:false});
+    return () => overlay.removeEventListener("wheel",wheel);
+  },[surface,active,paused,root]);
 
   function move(e) {
     if (!light.current) return;
@@ -66,7 +98,7 @@ export function useNotebookLaser({ root, paused = false, page, onActivate }) {
   const tools = (
     <>
       <button
-        className="laser-tool-btn"
+        className="laser-tool-btn" data-command="laser"
         title={t("Laser temporário · Arraste para apontar (L) · Esc para sair")}
         aria-label={t("Laser")}
         aria-keyshortcuts="L"
@@ -89,9 +121,9 @@ export function useNotebookLaser({ root, paused = false, page, onActivate }) {
     </>
   );
   const layer = active && !paused && (
-    <div key={page} className="nb-laser" onPointerMoveCapture={move}>
+    <div key={page} className={surface ? "surface-laser" : "nb-laser"} onPointerMoveCapture={move}>
       {spot && <div className="nb-spot" ref={light} />}
-      <LaserOverlay active hideTipOnRelease label={t("Ponteiro laser do notebook")} />
+      <LaserOverlay active label={t("Laser")} />
     </div>
   );
   return { tools, layer, active, stop: () => toggle(false) };

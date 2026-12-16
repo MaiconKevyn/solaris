@@ -1,3 +1,4 @@
+import { ColorField } from "./StyleControls";
 import React, { useId, useLayoutEffect, useRef, useState } from "react";
 import { Bold, Check, Circle, Copy, Diamond, Italic, Pencil, RectangleHorizontal,
   Shapes, Square, Strikethrough, Trash2, Underline } from "lucide-react";
@@ -182,7 +183,7 @@ export function ShapeColor({ label, title, value, change, allowTransparent = fal
         e.preventDefault();
         apply("#" + hex.trim().replace(/^#/, "").toLowerCase());
       }}>
-        <input type="color" aria-label={t(title)} title={t("Cor personalizada")} value={transparent ? "#dcecff" : value}
+        <ColorField aria-label={t(title)} title={t("Cor personalizada")} value={transparent ? "#dcecff" : value}
           onChange={e => { setHex(e.target.value); change(e.target.value, false); }} />
         <input type="text" aria-label="HEX" value={hex} required pattern="#?[a-fA-F0-9]{6}"
           placeholder="#123456" spellCheck={false} onFocus={e => e.target.select()}

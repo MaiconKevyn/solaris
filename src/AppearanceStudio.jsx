@@ -1,3 +1,4 @@
+import { ColorField } from "./StyleControls";
 import { t } from "../desktop/i18n.mjs";
 import React, { useState } from "react";
 import { Plus, Trash2, Upload, X } from "lucide-react";
@@ -200,9 +201,7 @@ export default function AppearanceStudio({
           </label>
           <label>
             {t("Cor de destaque")}
-            <input
-              type="color"
-              value={prefs.accent}
+            <ColorField value={prefs.accent}
               onChange={(e) => field("accent", e.target.value)}
             />
           </label>

@@ -1,3 +1,4 @@
+import { DocumentZoom, ToolSlot } from "./DocumentShell";
 import React, { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Presentation,
@@ -35,7 +36,7 @@ import NotebookRoutes from "./NotebookRoutes";
 import NotebookStage from "./NotebookStage";
 import NotebookHighlights from "./NotebookHighlights";
 import { withHighlights } from "./notebookPassages.mjs";
-import { useNotebookLaser } from "./NotebookLaser";
+import { useDocumentLaser } from "./DocumentLaser";
 import { describeCells, highlights, resolveSteps } from "./notebookStudio.mjs";
 import PythonEditor from "./PythonEditor";
 import { NotebookOutput } from "./NotebookOutput";
@@ -43,7 +44,7 @@ import Preview, { extractOutline } from "./Preview";
 import { createLru } from "./renderCache";
 import { useLanguage } from "./useLanguage";
 import useNotebookViewport from "./useNotebookViewport";
-import ZoomControls from "./ZoomControls";
+
 import { useDocumentWheelZoom } from "./documentWheelZoom";
 import "./notebook.css";
 import "./notebookStudio.css";
@@ -226,10 +227,13 @@ export default function Notebook(props) {
     layout,
     zoom,
   });
-  useDocumentWheelZoom(scroll, onStep);
+  const invalidSurface = useRef(null);
+  const surface = book ? scroll : invalidSurface;
+  useDocumentWheelZoom(surface, onStep);
   const [highlighting, setHighlighting] = useState(false);
-  const laser = useNotebookLaser({
-    root: scroll,
+  const laser = useDocumentLaser({
+    root: surface,
+    surface: !book,
     onActivate: () => setHighlighting(false),
     paused: !!stage || !!dialog,
   });
@@ -297,8 +301,11 @@ export default function Notebook(props) {
 
   if (!book)
     return (
-      <div className="empty" role="alert">
-        {t("Notebook inválido ou incompatível.")}
+      <div ref={invalidSurface} className="empty" role="alert" style={{position:"relative"}}>
+        <ToolSlot name="laser">{laser.tools}</ToolSlot>
+        <DocumentZoom {...{zoom,onStep,onReset}}/>
+        {laser.layer}
+        <span style={{zoom}}>{t("Notebook inválido ou incompatível.")}</span>
       </div>
     );
   const { cells } = book;
@@ -630,7 +637,7 @@ export default function Notebook(props) {
           patch={patch}
           notify={notify}
         />
-        {laser.tools}
+        <ToolSlot name="laser">{laser.tools}</ToolSlot>
         <div className="nb-space" />
         {!reader && (
           <button
@@ -649,7 +656,7 @@ export default function Notebook(props) {
             <ChevronDown size={13} />
           </button>
         )}
-        <ZoomControls {...{ zoom, onStep, onReset }} />
+        <DocumentZoom {...{ zoom, onStep, onReset }} />
       </div>
       {settings && (
         <div className="nb-settings">

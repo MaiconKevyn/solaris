@@ -14,7 +14,7 @@ import { t } from "../desktop/i18n.mjs";
 import { NotebookOutput } from "./NotebookOutput";
 import Preview from "./Preview";
 import PythonEditor from "./PythonEditor";
-import { useNotebookLaser } from "./NotebookLaser";
+import { useDocumentLaser } from "./DocumentLaser";
 
 export default function NotebookStage({ steps, name, start = 0, close, theme, preview }) {
   const dialog = useRef(null),
@@ -34,7 +34,7 @@ export default function NotebookStage({ steps, name, start = 0, close, theme, pr
   const themeKey = theme === "auto" ? "stage" : theme;
   const dark = ["night", "stage"].includes(themeKey);
   const { vault, file } = preview;
-  const laser = useNotebookLaser({
+  const laser = useDocumentLaser({
     root,
     page: index + "-" + single + "-" + code,
   });

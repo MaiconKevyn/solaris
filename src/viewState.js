@@ -4,11 +4,29 @@ const MAX_ENTRIES_PER_VAULT = 400;
 let cache = null;
 let flushTimer = null;
 let dirty = false;
+let source = null;
+// Only pending fields belong to this renderer. Never replace another window's
+// scroll position or style when committing an unrelated delayed zoom.
+const changes = new Map();
+function rebase(raw) {
+  if (raw === source) return;
+  const next = JSON.parse(raw || "{}");
+  if (!next || typeof next !== "object" || Array.isArray(next)) return;
+  for (const [vault, files] of changes) {
+    const bucket = next[vault] ||= {};
+    for (const [file, patch] of files) {
+      bucket[file] = { ...bucket[file], ...patch };
+    }
+  }
+  cache = next;
+  source = raw;
+}
 
 function readAll() {
   if (cache) return cache;
   try {
-    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    source = localStorage.getItem(STORAGE_KEY);
+    const parsed = JSON.parse(source || "{}");
     cache = parsed && typeof parsed === "object" ? parsed : {};
   } catch {
     cache = {};
@@ -22,9 +40,15 @@ export function flushViewState() {
   flushTimer = null;
   dirty = false;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
+    if (changes.size) rebase(localStorage.getItem(STORAGE_KEY));
+    const encoded = JSON.stringify(cache);
+    localStorage.setItem(STORAGE_KEY, encoded);
+    source = encoded;
+    changes.clear();
   } catch {
     dirty = true;
+    if (typeof window !== "undefined")
+      window.dispatchEvent(new Event("solaris:view-write-error"));
     return false;
   }
   return true;
@@ -37,6 +61,10 @@ function scheduleFlush() {
 }
 
 if (typeof window !== "undefined") {
+  window.addEventListener("storage", event => {
+    if (event.key !== STORAGE_KEY || !cache) return;
+    try { rebase(localStorage.getItem(STORAGE_KEY)); } catch { /* Keep valid local hints. */ }
+  });
   window.addEventListener("beforeunload", flushViewState);
   window.addEventListener("pagehide", flushViewState);
 }
@@ -62,6 +90,11 @@ export function patchViewState(vaultName, filePath, patch, immediate = false) {
     updatedAt: Date.now(),
   };
 
+  let files = changes.get(vaultName);
+  if (!files) changes.set(vaultName, files = new Map());
+  const pending = files.get(filePath);
+  files.set(filePath, { ...pending, ...patch, updatedAt: bucket[filePath].updatedAt });
+
   // Saved annotation strokes and presentations are authored content, not disposable scroll hints.
   const keys = Object.keys(bucket).filter((key) => {
     const studio = bucket[key]?.notebook;
@@ -76,8 +109,11 @@ export function patchViewState(vaultName, filePath, patch, immediate = false) {
   dirty = true;
   if (!immediate) scheduleFlush();
   else if (flushViewState() === false) {
-    if (previous) bucket[filePath] = previous;
-    else delete bucket[filePath];
+    if (pending) files.set(filePath,pending);
+    else files.delete(filePath);
+    const current = cache[vaultName];
+    if (previous) current[filePath] = previous;
+    else delete current[filePath];
     return false;
   }
   return true;
@@ -85,6 +121,11 @@ export function patchViewState(vaultName, filePath, patch, immediate = false) {
 
 export function renameViewState(vaultName, oldPath, newPath) {
   if (!vaultName || !oldPath || !newPath || oldPath === newPath) return;
+  // A structural mutation must follow any queued patches for the old paths.
+  if (changes.size) {
+    flushViewState();
+    changes.clear();
+  }
   const all = readAll();
   const bucket = all[vaultName];
   if (!bucket) return;
@@ -110,6 +151,11 @@ export function renameViewState(vaultName, oldPath, newPath) {
 
 export function deleteViewState(vaultName, targetPath) {
   if (!vaultName || !targetPath) return;
+  // A structural mutation must follow any queued patches for the old paths.
+  if (changes.size) {
+    flushViewState();
+    changes.clear();
+  }
   const all = readAll();
   const bucket = all[vaultName];
   if (!bucket) return;
@@ -134,6 +180,11 @@ export function hasLegacyState(name) {
 }
 
 export function importLegacyState(name, key, paths) {
+  // A structural mutation must follow any queued patches for the old paths.
+  if (changes.size) {
+    flushViewState();
+    changes.clear();
+  }
   const all = readAll();
   if (!hasLegacyState(name)) return;
   const bucket = (all[key] ||= {});

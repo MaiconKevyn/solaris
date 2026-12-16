@@ -73,7 +73,7 @@ for (const layout of ["canvas", "pages", "grid"]) {
     assert.equal(await corners.count(), layout === "grid" ? 0 : 4);
     if (layout !== "grid") {
       const size = bar.getByLabel("Tamanho da fonte");
-      const zoom = p.locator(".board-zoom-hud .zoom-readout-btn");
+      const zoom = p.locator(".scale-slot[data-board=true] .zoom-readout-btn");
       const drag = async (direction, factor) => {
         const before = await box.boundingBox();
         const oldSize = Number(await size.inputValue());

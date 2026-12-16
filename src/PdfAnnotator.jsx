@@ -1,3 +1,4 @@
+import { DocumentZoom } from "./DocumentShell";
 import { PageText, PdfSelection, SideNotes, StudyDivider } from "./PdfStudy";
 import { Columns2, NotebookPen, StickyNote, X, Plus } from "lucide-react";
 import { useLanguage } from "./useLanguage";
@@ -5,7 +6,7 @@ import { t } from "../desktop/i18n.mjs";
 import React, { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
 import { flushViewState, getViewState, patchViewState } from "./viewState";
-import ZoomControls, { clampDocumentZoom } from "./ZoomControls";
+import { clampDocumentZoom } from "./ZoomControls";
 import { createPdfAutosave } from "./pdfAutosave";
 import { useDocumentWheelZoom } from "./documentWheelZoom";
 import AnnotationToolbar, { useAnnotationTools } from "./AnnotationToolbar";
@@ -611,7 +612,7 @@ export default function PdfAnnotator({
 
   return (
     <div className="pdf-annotator">
-      {editMode && <AnnotationToolbar controls={controls} label="Ferramentas de anotação de PDF"
+      {editMode && <AnnotationToolbar compact controls={controls} label="Ferramentas de anotação de PDF"
         undo={undoStack.length ? handleUndo : null} redo={redoStack.length ? handleRedo : null}
         clear={pagesData[currentPage]?.length ? clearCurrentPage : null} />}
 
@@ -651,17 +652,16 @@ export default function PdfAnnotator({
             </button>
           </div>
 
-          <ZoomControls
+          <DocumentZoom
             zoom={displayZoom}
             min={split ? MIN_STUDY_ZOOM : MIN_PDF_ZOOM}
             max={MAX_PDF_ZOOM}
-            onReset={split ? () => setStudyZoom(null) : () => adjustZoom(1 - zoom)}
-            resetLabel={split ? t("Ajustar à largura") : t("Redefinir zoom")}
-            resetTitle={split ? t("Ajustar à largura") : t("Redefinir zoom para 100%")}
+            onReset={() => adjustZoom(1 - displayZoom)}
             onStep={adjustZoom}
             outLabel={t("Diminuir zoom do PDF")}
             inLabel={t("Aumentar zoom do PDF")}
           />
+          {split && <button className="chip-btn" onClick={() => setStudyZoom(null)}>{t("Ajustar à largura")}</button>}
 
           <PdfFind doc={pdfDoc} page={currentPage} onSelect={setMatch}/>
           {(totalAnnotations > 0 || saveState !== "Salvo") && (
@@ -679,7 +679,7 @@ export default function PdfAnnotator({
         </div>
 
         <div className="doc-subbar-group study-actions">
-          <button className="chip-btn" aria-pressed={showNotes} onClick={()=>{
+          <button className="chip-btn" aria-label={t("Anotações")} title={t("Anotações")} aria-pressed={showNotes} onClick={()=>{
             if(sideName) closeSide();
             setSplitWidth(68);setStudyZoom(null);setShowNotes(!showNotes);
           }}><NotebookPen size={15}/>{t("Anotações")}</button>
@@ -690,7 +690,7 @@ export default function PdfAnnotator({
             }}>
             {boards.map(b=><option key={b.name} value={b.name}>{b.name}</option>)}
           </select>}
-          <button className="chip-btn" aria-pressed={!!sideName} onClick={()=>{
+          <button className="chip-btn" aria-label={t("Lado a lado")} aria-pressed={!!sideName} onClick={()=>{
             setShowNotes(false);
             if (sideName) closeSide(); else {setSplitWidth(50);setStudyZoom(null);openSide(destination)}
           }} title={destination?t("Lado a lado"):t("Criar quadro ao lado")}>

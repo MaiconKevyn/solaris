@@ -27,7 +27,7 @@ O Solaris reúne os arquivos atuais no Book **Geral**. Você pode renomeá-lo pa
 - **Gravação.** A edição é salva após uma breve pausa e antes de trocar de arquivo ou Book e antes de fechar a janela. **⌘ S** antecipa a gravação. Se o conteúdo em disco divergir da revisão aberta, o Solaris guarda o rascunho em um arquivo irmão com “conflito” no nome.
 - **YouTube no quadro.** Cole um link de vídeo no fundo do quadro ou escolha **Inserir box → YouTube**. Dê play na própria box. O link fica salvo no arquivo do quadro e a reprodução usa internet.
 - **LaTeX.** Use **+ → Novo LaTeX (.tex)** ou importe um arquivo UTF-8. No board, adicione o box **LaTeX** para criar ou vincular um arquivo. No Canvas Livre, procure em **Mais tipos de box**. O box exibe o PDF compilado. Amplie ou reduza com as lupas, a pinça ou **⌘ + rolagem** sobre o PDF. Cada box guarda seu próprio zoom de 50% a 500%. Ao reabrir o quadro neste Mac, você volta ao ponto do PDF em que parou em cada box. Clique na porcentagem para ajustar à largura. Arraste a página para mover o PDF dentro do box ou role para navegar entre as páginas. Um clique simples abre o código e o PDF lado a lado. O código é salvo automaticamente e recompilado após uma pausa ou com **⌘ Enter**. Se houver erro, clique na linha indicada para corrigi-lo. Use a seta de download para exportar o PDF.
-- **PDF.** Amplie até 500% com os botões de zoom ou com **⌘ + rolagem**. Clique no percentual para voltar a 100% ou, na leitura dividida, ajustar a página à largura do painel. Traços, marcações e notas de texto são salvos automaticamente no PDF original. O arquivo marcado pode ser aberto em outros leitores, e as marcações continuam editáveis no Solaris.
+- **PDF.** Amplie até 500% com os botões de zoom ou com **⌘ + rolagem**. Clique no percentual para voltar a 100%. Na leitura dividida, use **Ajustar à largura** para acompanhar a largura do painel. Traços, marcações e notas de texto são salvos automaticamente no PDF original. O arquivo marcado pode ser aberto em outros leitores, e as marcações continuam editáveis no Solaris.
 
 ## Estilizar e conectar caixas no Excalidraw
 
@@ -100,6 +100,16 @@ python3 -m venv "$ambiente"
 ```
 
 O ambiente fica fora do app e é preservado nas atualizações. O teste `npm run test:notebook` usa perfis temporários. Testa a seleção manual com esse ambiente ou `SOLARIS_PYTHON` e a instalação automática em um perfil vazio. Consulte o [plano de integração](docs/jupyter.md).
+
+## Ferramentas de visualização
+
+- **Laser** fica à esquerda do zoom em todos os documentos. Pressione **L** fora dos campos de edição, arraste para apontar e use **S** para alternar o holofote. **Esc** desliga a ferramenta. O traço desaparece sem entrar no arquivo.
+- **Zoom** mostra a escala do documento. Use as lupas ou **⌘ +** e **⌘ −**. Clique no percentual ou pressione **⌘ 0** para voltar a 100%. Um box pode ter escala própria.
+- **Centralizado**, **Amplo** e **Largura total** controlam a coluna de leitura ou a área de visualização. **Tela cheia** oculta a navegação sem trocar a largura. Use **Esc** para sair depois de fechar menus e laser.
+- **Formato** na nota Markdown reúne alinhamento, fonte e entrelinha. Essas escolhas ficam no perfil local.
+- **CSV, JSON e TXT** têm prévia somente para leitura em UTF-8. O limite é 256 KiB. A tabela exibe até 200 linhas e 32 colunas, com até 2.048 caracteres por campo. O JSON conserva a representação original. Para acessar o arquivo inteiro, use o botão do Finder.
+
+Veja os [testes, limites e resultados da barra](docs/ferramentas.md).
 
 ## Executar ou gerar o aplicativo
 

@@ -1,3 +1,4 @@
+import { DocumentZoom } from "./DocumentShell";
 import AnnotationLayer from "./AnnotationLayer";
 import AnnotationToolbar, { useAnnotationTools } from "./AnnotationToolbar";
 import { readHtmlMarks, writeHtmlMarks } from "./htmlAnnotations";
@@ -13,17 +14,8 @@ import {
 } from "lucide-react";
 import { vaultFileUrl } from "./Board";
 import { getViewState, patchViewState } from "./viewState";
-import ZoomControls, { clampDocumentZoom } from "./ZoomControls";
+import { useViewerZoom } from "./useViewerZoom";
 import { documentWheelStep, listenForDocumentZoom, useDocumentWheelZoom } from "./documentWheelZoom";
-
-function useViewerZoom(vaultName, file) {
-  const [zoom, setZoom] = useState(() => clampDocumentZoom(getViewState(vaultName, file)?.documentZoom));
-  useEffect(() => {
-    patchViewState(vaultName, file, { documentZoom: zoom });
-  }, [vaultName, file, zoom]);
-  const step = useCallback((delta) => setZoom((current) => clampDocumentZoom(current + delta)), []);
-  return { zoom, step, reset: () => setZoom(1) };
-}
 
 export function PdfViewer({ vault, file, boards, onPinToBoard }) {
   const [targetBoard, setTargetBoard] = useState(boards[0]?.name || "");
@@ -271,7 +263,7 @@ export function HtmlViewer({
         <div className="doc-subbar-group">
           <button type="button" className="chip-btn" disabled={busy || viewMode === "code"}
             aria-pressed={visibleInk} onClick={() => setAnnotating(v => !v)}><Pencil size={14} />{t("Anotar")}</button>
-          <ZoomControls zoom={zoom} onStep={step} onReset={reset} />
+          <DocumentZoom zoom={zoom} onStep={step} onReset={reset} />
           <span className="badge-pill">
             <ShieldCheck size={13} />{" "}{t("Sandbox Offline")}
           </span>
@@ -401,7 +393,7 @@ export function WordViewer({ vault, vaultName, file }) {
     <div className="doc-viewer">
       <div className="doc-subbar">
         <span className="badge-pill">{t("Prévia do Word")}</span>
-        <ZoomControls zoom={zoom} onStep={step} onReset={reset} />
+        <DocumentZoom zoom={zoom} onStep={step} onReset={reset} />
       </div>
       {error && <p className="hint" role="alert">{error}</p>}
       {!error && !preview && <p className="hint">{t("Abrindo documento do Word…")}</p>}

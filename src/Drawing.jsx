@@ -1,3 +1,5 @@
+import { getViewState, patchViewState } from "./viewState";
+import { DocumentZoom } from "./DocumentShell";
 import { getLanguage, t } from "../desktop/i18n.mjs";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { displayElement, portableElement, Excalidraw, serializeAsJSON, MainMenu } from "./drawingEngine";
@@ -39,22 +41,8 @@ function sceneSnapshot(elements, state, files) {
   };
 }
 
-function LaserGlyph() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <circle cx="17" cy="7" r="3.5" fill="currentColor" />
-      <path d="M4 20L14.5 9.5" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
-      <path
-        d="M17 1.5V3M22.5 7H21M20.8 3.2L19.7 4.3"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-export default function Drawing({ initial, change, dark, fitOnOpen = false }) {
+export default function Drawing({ documentKey, name, initial, change, dark, fitOnOpen = false }) {
+  const camera = useRef(documentKey && getViewState(documentKey, name)?.camera);
   const data = useMemo(() => {
     try {
       const scene = JSON.parse(initial);
@@ -65,10 +53,13 @@ export default function Drawing({ initial, change, dark, fitOnOpen = false }) {
         appState: {
           ...scene.appState,
           ...currentItems(defaults()),
+          ...(camera.current && {
+            zoom: {value:camera.current.zoom}, scrollX:camera.current.x, scrollY:camera.current.y,
+          }),
           objectsSnapModeEnabled:
             !scene.appState?.gridModeEnabled && localStorage.getItem(guidesKey) !== "off",
         },
-        scrollToContent: !fitOnOpen,
+        scrollToContent: !fitOnOpen && !camera.current,
       };
     } catch {
       return null;
@@ -85,59 +76,45 @@ export default function Drawing({ initial, change, dark, fitOnOpen = false }) {
     setApi(instance);
   }, []);
   const fitted = useRef(false);
-  const [laserActive, setLaserActive] = useState(false);
-
-  const toggleLaser = useCallback(() => {
-    const api = apiRef.current;
-    if (!api) return;
-    const next = !laserActive;
-    api.setActiveTool({ type: next ? "laser" : "selection" });
-    setLaserActive(next);
-  }, [laserActive]);
-
+  const [scale, setScale] = useState(camera.current?.zoom ?? 1);
+  const saveTimer = useRef(null);
+  function saveCamera() {
+    if (!saveTimer.current) return;
+    clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    patchViewState(documentKey, name, { camera: camera.current });
+  }
   useEffect(() => {
-    const onKeyDown = (e) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const target = e.target;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      if (e.key.toLowerCase() === "l") {
-        e.preventDefault();
-        toggleLaser();
-      }
+    window.addEventListener("pagehide",saveCamera,true);
+    return () => {
+      window.removeEventListener("pagehide",saveCamera,true);
+      saveCamera();
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [toggleLaser]);
+  }, [documentKey,name]);
+  function zoomTo(value) {
+    if (!api) return;
+    const { width, height, scrollX, scrollY, zoom } = api.getAppState();
+    const next = Math.min(30, Math.max(0.1, value));
+    const delta = (1/next - 1/zoom.value)/2;
+    api.updateScene({ appState: {
+      zoom: { value: next }, scrollX: scrollX + width*delta, scrollY: scrollY + height*delta,
+    } });
+  }
 
-  if (!data) return <div className="empty">{t("O arquivo não contém uma cena Excalidraw válida.")}</div>;
+  if (!data) return <div className="empty">
+    {documentKey && <DocumentZoom zoom={scale} onStep={d => setScale(z => Math.max(0.6,Math.min(2,z+d)))} onReset={()=>setScale(1)}/>}
+    <span style={{zoom:scale}}>{t("O arquivo não contém uma cena Excalidraw válida.")}</span>
+  </div>;
   return (
     <div className="drawing-workspace">
+      {documentKey && <DocumentZoom zoom={scale} min={0.1} max={30}
+        onStep={d => zoomTo(scale+d)} onReset={() => zoomTo(1)}/>}
       <div className="drawing-stage" ref={stage}>
         <Excalidraw
           excalidrawAPI={attach}
           langCode={getLanguage() === "en-US" ? "en" : "pt-BR"}
           theme={dark ? "dark" : "light"}
           initialData={data}
-          renderTopRightUI={() => (
-            <button
-              type="button"
-              className={"solaris-excalidraw-laser" + (laserActive ? " active" : "")}
-              aria-pressed={laserActive}
-              title={t("Laser pointer para apresentações (L ou K)")}
-              onClick={toggleLaser}
-            >
-              <LaserGlyph />
-              <span>{t("Laser")}</span>
-            </button>
-          )}
           onChange={(elements, state, files) => {
             if (state.isLoading) return;
             if (fitOnOpen && !fitted.current && state.width > 0 && state.height > 0 && apiRef.current) {
@@ -148,8 +125,15 @@ export default function Drawing({ initial, change, dark, fitOnOpen = false }) {
                 maxZoom: 1,
               });
             }
-            const isLaser = state.activeTool?.type === "laser";
-            setLaserActive((prev) => (prev === isLaser ? prev : isLaser));
+            if (documentKey && state.width && state.height) {
+              const {value:zoom} = state.zoom;
+              const last = camera.current;
+              if (zoom !== scale) setScale(zoom);
+              if (zoom !== last?.zoom || last.x !== state.scrollX || last.y !== state.scrollY) {
+                camera.current = { zoom, x:state.scrollX, y:state.scrollY };
+                if (!saveTimer.current) saveTimer.current = setTimeout(saveCamera,250);
+              }
+            }
             if (sameScene(snapshot.current, elements, state, files)) return;
             connectorBounds.current = syncConnectors(elements, connectorBounds.current);
             snapshot.current = sceneSnapshot(elements, state, files);

@@ -8,7 +8,7 @@ export function documentWheelStep(deltaY, deltaMode, frameScale = 1) {
 
 export function listenForDocumentZoom(target, onStep, frame) {
   const onWheel = (event) => {
-    if (!event.metaKey || !event.cancelable || event.defaultPrevented) return;
+    if (!(event.metaKey || event.ctrlKey) || !event.cancelable || event.defaultPrevented) return;
     const step = documentWheelStep(event.deltaY, event.deltaMode, Number(frame?.style.zoom) || 1);
     if (!step) return;
     event.preventDefault();

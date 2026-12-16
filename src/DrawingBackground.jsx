@@ -1,3 +1,4 @@
+import { ColorField } from "./StyleControls";
 import React, { useRef, useState, useSyncExternalStore } from "react";
 import { Check, Pipette, RotateCcw } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
@@ -59,9 +60,7 @@ export default function DrawingBackground({ api }) {
         <label className="di-paper-picker" title={t("Cor personalizada")}>
           <span style={{ backgroundColor: parseHex(value) ?? "#ffffff" }} />
           <Pipette size={15} />
-          <input
-            type="color"
-            aria-label={t("Cor personalizada") + " · " + title}
+          <ColorField aria-label={t("Cor personalizada") + " · " + title}
             value={parseHex(value) ?? "#ffffff"}
             onChange={(e) => apply(e.target.value)}
           />

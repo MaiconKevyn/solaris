@@ -88,5 +88,4 @@
 @container canvas-body (width < 500px) {
   .free-canvas .board-dock { flex-wrap: wrap; width: 300px; justify-content: center; }
   .canvas-rail { width: 100%; justify-content: center; border: 0; margin: 0; padding: 0; }
-  .free-canvas .board-footer .board-zoom-hud { bottom: 88px; }
 }

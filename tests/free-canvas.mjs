@@ -100,7 +100,7 @@ await withApp(async (c) => {
     assert.ok(tools.width > tools.height && tools.y >= dock.y && tools.y + tools.height <= dock.y + dock.height);
     assert.ok(dock.y > (await viewport.boundingBox()).y + (await viewport.boundingBox()).height / 2);
     for (const el of await p
-      .locator(".canvas-rail button, .board-dock > button, .board-zoom-hud button")
+      .locator(".canvas-rail button, .board-dock > button, .scale-slot[data-board=true] button")
       .all()) {
       assert.ok(
         await el.evaluate((b) => {

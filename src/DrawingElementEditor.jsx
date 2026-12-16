@@ -1,3 +1,4 @@
+import { ColorField } from "./StyleControls";
 import { t } from "../desktop/i18n.mjs";
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -34,10 +35,10 @@ function updateLabel(label, shape, text, ink, labelPatch, shapePatch) {
   return null;
 }
 
-function ColorField({ label, value, onChange }) {
+function DrawingColorField({ label, value, onChange }) {
   return (
     <label className="drawing-color-field">
-      <input type="color" aria-label={label} value={/^#[0-9a-f]{6}$/i.test(value) ? value : "#000000"}
+      <ColorField aria-label={label} value={/^#[0-9a-f]{6}$/i.test(value) ? value : "#000000"}
         style={{ opacity: value === "transparent" ? 0.4 : 1 }}
         onChange={e => onChange(e.target.value)} />
       {label}
@@ -160,9 +161,9 @@ export default function DrawingElementEditor({ scene, element, point, textGroup,
         <textarea ref={input} aria-label={t("Texto")} rows={2} value={text} onChange={e => setText(e.target.value)} />
       </label>}
       <div className="drawing-element-colors">
-        {fillable && <ColorField label={t("Fundo")} value={fill} onChange={setFill} />}
-        {shape && <ColorField label={t("Traço")} value={stroke} onChange={setStroke} />}
-        {editableLabel && <ColorField label={t("Cor do texto")} value={ink} onChange={setInk} />}
+        {fillable && <DrawingColorField label={t("Fundo")} value={fill} onChange={setFill} />}
+        {shape && <DrawingColorField label={t("Traço")} value={stroke} onChange={setStroke} />}
+        {editableLabel && <DrawingColorField label={t("Cor do texto")} value={ink} onChange={setInk} />}
       </div>
       {error && <span role="alert">{error}</span>}
       <div className="drawing-element-actions">

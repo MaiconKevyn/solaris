@@ -8,9 +8,8 @@ const { createHash, randomUUID } = require("node:crypto");
 
 const revision = (text) => createHash("sha256").update(text).digest("hex");
 const decode = (bytes) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-const isNote = (name) => /\.(md|markdown)$/i.test(name);
-const isNotebook = (name) => /\.ipynb$/i.test(name);
-const isLatex = (name) => /\.tex$/i.test(name);
+const { classify, isNote, isNotebook, isLatex, isDrawing, isBoard, isHtml, isPdf, isTextPreview } =
+  require("./documentFormats.mjs");
 const emptyLatex = () => String.raw`\documentclass[12pt,a4paper]{article}
 \usepackage[margin=2.5cm]{geometry}
 \usepackage{amsmath,amssymb}
@@ -26,11 +25,6 @@ ${t("Escreva seu texto aqui.")}
 
 \end{document}
 `;
-const isDrawing = (name) => /\.excalidraw$/i.test(name);
-const isBoard = (name) => /\.(sboard|canvas)$/i.test(name);
-const isHtml = (name) => /\.html?$/i.test(name);
-const isPdf = (name) => /\.pdf$/i.test(name);
-const isWord = (name) => /\.docx?$/i.test(name);
 const isEditable = (name) =>
   isNote(name) || isLatex(name) || isNotebook(name) || isDrawing(name) || isBoard(name) || isHtml(name);
 
@@ -87,18 +81,6 @@ const emptyHtml = (title = t("Documento")) => `<!doctype html>
 </body>
 </html>
 `;
-
-function classify(name) {
-  if (isNote(name)) return "note";
-  if (isNotebook(name)) return "notebook";
-  if (isLatex(name)) return "latex";
-  if (isDrawing(name)) return "drawing";
-  if (isBoard(name)) return "board";
-  if (isHtml(name)) return "html";
-  if (isPdf(name)) return "pdf";
-  if (isWord(name)) return "word";
-  return "attachment";
-}
 
 function components(relative) {
   if (
@@ -221,6 +203,22 @@ class Vault {
 
   // Validate a cache hit against the current file, even when the watcher
   // has not delivered an external write or rename yet.
+  async previewText(name) {
+    if (typeof name !== "string" || !isTextPreview(name)) throw new Error(t("Prévia indisponível"));
+    const file = await this.resolve(name);
+    if (!(await fs.lstat(file)).isFile()) throw new Error(t("Prévia indisponível"));
+    const handle = await fs.open(file, "r");
+    try {
+      const limit = 256 * 1024;
+      const buffer = Buffer.alloc(limit + 1);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      const truncated = bytesRead > limit;
+      const text = new TextDecoder("utf-8", { fatal:true }).decode(
+        buffer.subarray(0,Math.min(limit,bytesRead)), { stream:truncated });
+      return { text, truncated };
+    } finally { await handle.close(); }
+  }
+
   async openDocument(name, knownRevision) {
     const file = await this.resolve(name);
     const kind = await this.fileKind(name);

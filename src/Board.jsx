@@ -1,3 +1,5 @@
+import { ColorField } from "./StyleControls";
+import { DocumentZoom } from "./DocumentShell";
 import { BoardText, TextToolbar, boardTextStyle, resizeBoardText, textBounds } from "./BoardText";
 import { fitText } from "./boardTextFit";
 import { ShapeFace, ShapeLayer, ShapeMenu, ShapeToolbar, isShapeTool, shapeDefaults, shapeStyle } from "./BoardShapes";
@@ -94,7 +96,7 @@ import BoxTitleSettings, { normalizeTitleStyle, titleFontFamily } from "./BoxTit
 import Preview, { CodeBox, CodeContent, Diagram, LocalImage } from "./Preview";
 import DrawingViewport, { drawingView } from "./DrawingViewport";
 import { emptyExcalidrawScene } from "./ExcalidrawPreview";
-import LaserOverlay, { LaserToolIcon } from "./LaserOverlay";
+
 import { getViewState, patchViewState } from "./viewState";
 
 const Drawing = lazy(() => import("./Drawing"));
@@ -245,9 +247,7 @@ function ColorSwatches({ value, dark, onChange }) {
         </button>
       ))}
       <label className="bg-color-custom" title={t("Escolher cor personalizada")}>
-        <input
-          type="color"
-          aria-label={t("Cor personalizada do fundo")}
+        <ColorField aria-label={t("Cor personalizada do fundo")}
           value={value || (dark ? "#222420" : "#fdfcf9")}
           onChange={(e) => onChange(e.target.value)}
         />
@@ -980,11 +980,6 @@ export default function Board({
         chooseTool("select");
       } else if (e.key.toLowerCase() === "h" && !e.metaKey && !e.ctrlKey) {
         chooseTool("pan");
-      } else if (e.key.toLowerCase() === "l" && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        e.preventDefault();
-        setConnectFrom(null);
-        setConnectMode(false);
-        setPointerTool((prev) => (prev === "laser" ? "select" : "laser"));
       } else if (
         (e.key === "Backspace" || e.key === "Delete") &&
         !e.isComposing && !e.defaultPrevented &&
@@ -2077,16 +2072,6 @@ export default function Board({
               <Hand size={13} />
               {t("Mão")}
             </button></>}
-            <button
-              type="button"
-              className={"laser-tool-btn" + (pointerTool === "laser" ? " active" : "")}
-              aria-pressed={pointerTool === "laser"}
-              title={t("Laser pointer temporário sobre todo o board (L)")}
-              onClick={() => chooseTool(pointerTool === "laser" ? "select" : "laser")}
-            >
-              <LaserToolIcon size={13} />
-              {t("Laser")}
-            </button>
           </div>
           <button
             type="button"
@@ -2286,27 +2271,7 @@ export default function Board({
             {t("Separar blocos")}
           </button>
 
-          {!freeCanvas && <ZoomControls
-            zoom={zoom}
-            onStep={stepZoom}
-            onReset={() => zoomAt(1)}
-            min={0.25}
-            max={3}
-            outTitle={t("Diminuir zoom (⌘-)")}
-            inTitle={t("Aumentar zoom (⌘+)")}
-            resetTitle={t("Redefinir zoom para 100% (⌘0)")}
-            title={t("Pinça ou ⌘ + rolagem sobre o fundo do quadro")}
-          >
-            <button
-              type="button"
-              className="icon"
-              title={t("Ajustar todos os boxes na tela (Shift+1)")}
-              aria-label={t("Ajustar zoom à tela")}
-              onClick={fitToView}
-            >
-              <Maximize size={13} />
-            </button>
-          </ZoomControls>}
+
         </div>
       </div>
   );
@@ -2639,18 +2604,6 @@ export default function Board({
         )}
       </div>
 
-      {/* Presentation Laser Pointer Overlay across the entire board */}
-      <LaserOverlay
-        active={pointerTool === "laser" && !expandedExcalidrawId}
-        passThrough={spaceDown}
-        viewportRef={viewportRef}
-        onZoomWheel={(e) => {
-          const factor = Math.exp(-e.deltaY * 0.008);
-          zoomAt(zoomRef.current * factor, e.clientX, e.clientY);
-        }}
-        onScrollExtent={ensureInfiniteExtent}
-      />
-
       {/* Contextual Floating Multi-Selection Bar */}
       {selectedIds.size >= 2 && isSpatial && !(isCanvas && areaDraft) && (
         <div
@@ -2716,57 +2669,36 @@ export default function Board({
         </div>
       )}
 
+      {!companion && <DocumentZoom
+            zoom={zoom}
+            onStep={stepZoom}
+            onReset={() => zoomAt(1)}
+            min={0.25}
+            max={3}
+            outTitle={t("Diminuir zoom (⌘-)")}
+            inTitle={t("Aumentar zoom (⌘+)")}
+            resetTitle={t("Redefinir zoom para 100% (⌘0)")}
+            title={t("Pinça ou ⌘ + rolagem sobre o fundo do quadro")}
+          >
+            <button
+              type="button"
+              className="icon"
+              title={t("Ajustar todos os boxes na tela (Shift+1)")}
+              aria-label={t("Ajustar zoom à tela")}
+              onClick={fitToView}
+            >
+              <Maximize size={13} />
+            </button>
+          </DocumentZoom>}
       <div className="board-footer">
-      <div
-        className="board-zoom-hud"
-        role="group"
-        aria-label={t("Controles flutuantes de zoom")}
-        title={t("Pinça ou ⌘ + rolagem sobre o fundo do quadro")}
-      >
-        {isPages && (
-          <span className="board-page-pill" aria-label={t("Página atual")}>
-            {t("Pág. {0} / {1}", currentPage, canvasBounds.pageCount)}
-          </span>
-        )}
-        <button
-          type="button"
-          className="icon"
-          aria-label={isCanvas?t("Diminuir zoom"):t("Zoom menos")}
-          title={t("Diminuir zoom (⌘-)")}
-          onClick={() => stepZoom(-0.15)}
-        >
-          <ZoomOut size={14} />
-        </button>
-        <button
-          type="button"
-          className="zoom-readout-btn"
-          aria-label={isCanvas?t("Redefinir zoom"):undefined}
-          title={t("Voltar para 100% (⌘0)")}
-          onClick={() => zoomAt(1)}
-        >
-          {Math.round(zoom * 100)}%
-        </button>
-        <button
-          type="button"
-          className="icon"
-          aria-label={isCanvas?t("Aumentar zoom"):t("Zoom mais")}
-          title={t("Aumentar zoom (⌘+)")}
-          onClick={() => stepZoom(0.15)}
-        >
-          <ZoomIn size={14} />
-        </button>
-        <button
-          type="button"
-          className="icon"
-          aria-label={isCanvas?t("Ajustar zoom à tela"):t("Enquadrar tudo")}
-          title={t("Ajustar todos os boxes na tela")}
-          onClick={fitToView}
-        >
-          <Maximize size={13} />
-        </button>
-      </div>
-
-
+        {isPages && <span className="board-page-pill" aria-label={t("Página atual")}>
+          {t("Pág. {0} / {1}", currentPage, canvasBounds.pageCount)}
+        </span>}
+        {companion && <div className="board-zoom-hud">
+          <ZoomControls zoom={zoom} onStep={stepZoom} onReset={() => zoomAt(1)} min={0.25} max={3}>
+            <button className="icon" aria-label={t("Enquadrar tudo")} onClick={fitToView}><Maximize size={13}/></button>
+          </ZoomControls>
+        </div>}
       <div className="board-dock" role="toolbar" aria-label={t("Adicionar box ao quadro")}>
         {freeCanvas && <CanvasTools choose={chooseTool} connecting={connectFrom}
           active={connectMode ? "connect" : annotating && annotationTools.settings.tool === "eraser" ? "eraser" : pointerTool} />}

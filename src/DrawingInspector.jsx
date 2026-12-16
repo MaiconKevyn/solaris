@@ -1,3 +1,4 @@
+import { ColorField } from "./StyleControls";
 import React, { useRef, useState } from "react";
 import {
   AlignCenter,
@@ -42,9 +43,7 @@ export function Palette({ label, colors, value, change, icon, caption = label })
         </small>
         <label className="di-picker" title={t("Cor personalizada")}>
           <Pipette size={14} />
-          <input
-            type="color"
-            aria-label={t("Cor personalizada") + " · " + label}
+          <ColorField aria-label={t("Cor personalizada") + " · " + label}
             value={/^#[0-9a-f]{6}$/i.test(value) ? value : "#000000"}
             onChange={(e) => change(e.target.value)}
           />

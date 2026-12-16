@@ -1108,29 +1108,6 @@ footer span,
   border-color: rgba(220, 38, 38, 0.45) !important;
   background: rgba(220, 38, 38, 0.12) !important;
 }
-.solaris-excalidraw-laser {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 12px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--card);
-  color: var(--fg);
-  font: 500 12.5px var(--ui);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
-  cursor: pointer;
-}
-.solaris-excalidraw-laser:hover {
-  background: var(--hover);
-}
-.solaris-excalidraw-laser.active {
-  background: #dc2626;
-  border-color: #dc2626;
-  color: #ffffff;
-  box-shadow: 0 2px 10px rgba(220, 38, 38, 0.36);
-}
 .board-pages-column {
   display: flex;
   flex-direction: column;
@@ -2903,22 +2880,24 @@ nav.drag-over-root {
 .format-picker-wrap {
   position: relative;
 }
-.format-popover {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  width: 284px;
-  z-index: 45;
-  background: var(--card);
-  color: var(--fg);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 12px;
-  box-shadow: 0 14px 38px #00000030;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.style-panel {
+  position:fixed;
+  inset:auto;
+  margin:0;
+  width:min(288px,100vw - 24px);
+  max-height:calc(100dvh - 24px);
+  overflow:auto;
+  background:var(--card);
+  color:var(--fg);
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:12px;
+  box-shadow:0 14px 38px #00000030;
 }
+.style-panel:popover-open {display:flex;flex-direction:column;gap:12px}
+.style-panel button {min-height:36px}
+.note-split[data-spacing=compact] :is(.paper>.prose,.editor) {line-height:1.35}
+.note-split[data-spacing=relaxed] :is(.paper>.prose,.editor) {line-height:1.95}
 .format-option-row {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

@@ -31,7 +31,7 @@ Em um triângulo retângulo, os catetos $a$ e $b$ e a hipotenusa $c$ satisfazem
   const zoom = box.locator(".zoom-readout-btn");
   const plus = box.getByRole("button", { name: "Aumentar zoom do PDF" });
   const minus = box.getByRole("button", { name: "Diminuir zoom do PDF" });
-  const boardZoom = p.locator(".board-zoom-hud .zoom-readout-btn");
+  const boardZoom = p.locator(".scale-slot[data-board=true] .zoom-readout-btn");
   async function gesture(modifier) {
     const canceled = await sheet.evaluate((el, key) => {
       const r = el.closest(".tex-pages").getBoundingClientRect();
@@ -126,7 +126,7 @@ Em um triângulo retângulo, os catetos $a$ e $b$ e a hipotenusa $c$ satisfazem
     await canvas.waitFor();
     assert.equal(await zoom.innerText(), "125%");
     if (layout === "canvas") {
-      await p.locator(".board-zoom-hud").getByRole("button", { name: "Aumentar zoom" }).click();
+      await p.locator(".scale-slot[data-board=true]").getByRole("button", { name: "Aumentar zoom" }).click();
       await eventually(async () => assert.equal(await boardZoom.innerText(), "120%"));
     }
     await checkPan(layout);
@@ -134,7 +134,7 @@ Em um triângulo retângulo, os catetos $a$ e $b$ e a hipotenusa $c$ satisfazem
     await sheet.click({ position: { x: 110, y: 125 } });
     await p.locator(".tex-editor .cm-content").waitFor();
     await p.locator(".tex-output canvas").first().waitFor();
-    assert.equal(await p.locator(".tex-fit").innerText(), "100%");
+    assert.equal(await p.locator(".universal-tools .zoom-readout-btn").innerText(), "100%");
     console.log("OK · lupas, gestos, ajuste, persistência, arraste e clique em " + layout);
   }
   // Two boxes with the same source keep independent positions across a full restart.

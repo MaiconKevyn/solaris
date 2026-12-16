@@ -27,7 +27,6 @@
 }
 .tex-tools .primary { display: flex; align-items: center; gap: 6px; padding: 6px 10px; margin-left: auto; font-size: 12px; }
 .tex-tools span { margin-right: auto; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tex-fit { font: inherit; background: none; border: none; font-variant-numeric: tabular-nums; padding: 3px; }
 .tex-editor { flex: 1; min-height: 0; }
 .tex-editor .cm-editor { height: 100%; outline: none; }
 .tex-editor .cm-scroller { font: 14px/1.7 "SF Mono", Menlo, monospace; }

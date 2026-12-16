@@ -13,8 +13,8 @@
 
 A página usa as variáveis de tema existentes. No tema claro, fundo #fdfcf9, texto #292b26, texto secundário #62645c, divisórias #deded4 e editor #fffefa. A cor de seleção vem da preferência de destaque. A interface usa a fonte do sistema, a narrativa usa as fontes e largura da leitura, o código usa monoespaçada. O zoom atua no conteúdo.
 
-    [ícone] Notebook Jupyter   Título                  [favorito] [índice]
-    + Código  + Markdown   ▷ Executar tudo   □  ↻       Python  [zoom]
+    [ícone] Notebook Jupyter   Título   [favorito] [índice]   [laser] [zoom] [largura] [tela cheia]
+    + Código  + Markdown   ▷ Executar tudo   □  ↻       Python
             Título da exploração
             Pergunta e método
       [1]   código                                      [ações da célula]

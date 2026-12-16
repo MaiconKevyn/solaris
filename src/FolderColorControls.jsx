@@ -1,3 +1,4 @@
+import { ColorField } from "./StyleControls";
 import React from "react";
 import { ChevronDown, Folder } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
@@ -75,9 +76,7 @@ export default function FolderColorControls({
         </div>
         <label className="folder-color-input-row">
           {t("Cor personalizada")}
-          <input
-            type="color"
-            value={value || "#808080"}
+          <ColorField value={value || "#808080"}
             onChange={(event) => onChange(event.target.value)}
           />
         </label>
@@ -170,9 +169,7 @@ export default function FolderColorControls({
                 </div>
                 <label className="folder-color-input-row">
                   {t("Cor personalizada do destaque")}
-                  <input
-                    type="color"
-                    value={hlCustomColor || effectiveHlColor}
+                  <ColorField value={hlCustomColor || effectiveHlColor}
                     onChange={(event) =>
                       onChangeHighlight?.({ style: hlStyle, color: event.target.value })
                     }

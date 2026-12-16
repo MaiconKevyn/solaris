@@ -1,3 +1,4 @@
+import { ColorField } from "./StyleControls";
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { Check, Pipette, RotateCcw, X } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
@@ -88,9 +89,7 @@ export default function NotebookHighlightPalette({
           ))}
           <label title={t("Escolher cor personalizada")}>
             <Pipette size={15} />
-            <input
-              type="color"
-              aria-label={t("Escolher cor personalizada")}
+            <ColorField aria-label={t("Escolher cor personalizada")}
               value={color}
               onChange={(e) => setHex(e.target.value)}
             />

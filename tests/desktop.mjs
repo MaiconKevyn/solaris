@@ -128,8 +128,7 @@ try {
   await page.locator(".inline-copy-code").first().waitFor();
   await page.locator(".prose br").first().waitFor({ state: "attached" });
   await page.locator(".prose .md-spacer").first().waitFor();
-  await page.getByRole("button", { name: "Formato da página", exact: true }).click();
-  await page.getByRole("button", { name: "Tela cheia", exact: true }).click();
+  await page.getByRole("button", { name: "Largura total", exact: true }).click();
   await page.locator(".prose.layout-full").waitFor();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Copiar código", exact: true }).click();
@@ -629,7 +628,7 @@ try {
   await eventually(async () => assert.equal(await boxes.count(), 2));
 
   await page.getByRole("button", { name: "Grade Bento", exact: true }).click();
-  await page.locator(".board-zoom-hud").waitFor();
+  await page.locator(".scale-slot[data-board=true]").waitFor();
   assert.equal(await boxZoom.inputValue(), "115");
   await eventually(async () => {
     const parsed = JSON.parse(await readFile(boardFile, "utf8"));
@@ -1069,7 +1068,8 @@ try {
     assert.equal(redPixels, 0, `Expected temporary laser trail to fade completely`);
   });
   await page.keyboard.press("Escape");
-  await eventually(async () => assert.equal(await laserCanvas.getAttribute("data-laser-active"), "false"));
+  await laserCanvas.waitFor({ state:"detached" });
+  assert.equal(await laserBtn.getAttribute("aria-pressed"), "false");
 
   // Obsidian-style folder right-click context menu: create folder "scion" at root and create drawing inside it
   await page.getByRole("button", { name: "Primeiros passos", exact: true }).click();
@@ -1087,7 +1087,7 @@ try {
   });
 
   // Excalidraw Laser Pointer button + shortcut inside Drawing editor.
-  const excalidrawLaserBtn = page.locator("button.solaris-excalidraw-laser");
+  const excalidrawLaserBtn = page.locator(".universal-tools .laser-tool-btn");
   await excalidrawLaserBtn.waitFor();
   assert.equal(await excalidrawLaserBtn.getAttribute("aria-pressed"), "false");
   await excalidrawLaserBtn.click();

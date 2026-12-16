@@ -1,3 +1,4 @@
+import { ColorField } from "./StyleControls";
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BookMarked, BookPlus, Check, File, Folder, MoreHorizontal, Trash2 } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
@@ -92,7 +93,7 @@ export function BookDialog({ library, editing, entries, busy, error, save, remov
             aria-pressed={color === value} onClick={() => setColor(value)}>
             {color === value && <Check size={15} />}
           </button>)}
-        <input type="color" aria-label={t("Cor personalizada")} value={color} onChange={e => setColor(e.target.value)} />
+        <ColorField aria-label={t("Cor personalizada")} value={color} onChange={e => setColor(e.target.value)} />
       </div>
       {!!options.length && <section className="book-picker">
         <strong>{t("Mover para este Book")} {picked.size > 0 && "· " + picked.size}</strong>

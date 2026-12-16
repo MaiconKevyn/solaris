@@ -32,7 +32,7 @@ export default function ZoomControls({
     <div className="zoom-group" role="group" aria-label={t("Zoom")} title={title}>
       <button
         type="button"
-        className="icon"
+        className="icon" data-command="zoom-out" aria-keyshortcuts="Meta+-"
         aria-label={outLabel}
         title={outTitle}
         disabled={zoom <= min}
@@ -43,7 +43,7 @@ export default function ZoomControls({
       {onReset ? (
         <button
           type="button"
-          className="zoom-readout-btn"
+          className="zoom-readout-btn" data-command="reset" aria-keyshortcuts="Meta+0"
           aria-label={resetLabel}
           title={resetTitle}
           onClick={onReset}
@@ -55,7 +55,7 @@ export default function ZoomControls({
       )}
       <button
         type="button"
-        className="icon"
+        className="icon" data-command="zoom-in" aria-keyshortcuts="Meta+="
         aria-label={inLabel}
         title={inTitle}
         disabled={zoom >= max}
