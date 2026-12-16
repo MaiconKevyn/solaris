@@ -5,7 +5,7 @@ import { notes, long, books, pdfs, boards, drawings, mixed } from "./bench-fixtu
 
 // All clocks for interactions use the renderer's own time origin. Real pointer and
 // keyboard input come from Playwright. A visibility-only locator is not readiness.
-function install() {
+function install(trackObservers) {
   const find = (sel) => document.querySelector(sel);
   const active = () => find(".tab-item.active .tab-trigger")?.title;
   const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
@@ -43,6 +43,36 @@ function install() {
       return (await state.until(ready)) - state.click;
     },
   });
+  // Count active subscriptions created by the heavy viewers. Track targets
+  // weakly so a diagnostic never keeps an element or observer alive.
+  state.subscriptions = {};
+  for (const name of trackObservers ? ["ResizeObserver", "IntersectionObserver"] : []) {
+    const Observer = window[name];
+    state.subscriptions[name] = 0;
+    window[name] = class extends Observer {
+      tracked = new WeakSet();
+      total = 0;
+      observe(element, ...options) {
+        super.observe(element, ...options);
+        if (this.tracked.has(element)) return;
+        this.tracked.add(element);
+        this.total++;
+        state.subscriptions[name]++;
+      }
+      unobserve(element) {
+        super.unobserve(element);
+        if (!this.tracked.delete(element)) return;
+        this.total--;
+        state.subscriptions[name]--;
+      }
+      disconnect() {
+        super.disconnect();
+        this.tracked = new WeakSet();
+        state.subscriptions[name] -= this.total;
+        this.total = 0;
+      }
+    };
+  }
   for (const name of ["click", "keydown", "input", "pointerdown", "pointermove", "pointerup", "wheel"]) {
     window.addEventListener(
       name,
@@ -83,6 +113,7 @@ async function snapshot({ app, p, r, group }, tag) {
     })),
   );
   const ui = await p.evaluate(() => ({
+    subscriptions: window.probe.subscriptions,
     nodes: document.querySelectorAll("*").length,
     editors: document.querySelectorAll(".cm-editor").length,
     cells: document.querySelectorAll(".nb-cell").length,
@@ -161,7 +192,7 @@ export async function exercise(c) {
   const button = (name) => p.getByRole("button", { name, exact: true });
   await p.locator(".create-menu-button:enabled").waitFor();
   await p.locator(".paper h1").waitFor();
-  await p.evaluate(install);
+  await p.evaluate(install, group === "idle" || group === "cold");
   const iterations = full ? 30 : 3;
   const warm = full ? 3 : 1;
   const repeat = async (fn) => {
@@ -209,7 +240,21 @@ export async function exercise(c) {
       return result.input;
     });
   };
-  if (group === "notes") {
+  if (group === "cold") {
+    await snapshot(c, "before-cold");
+    await visit("cold.pdf", pdfs[0]);
+    await snapshot(c, "document-cold");
+    await go(notes[0]);
+    await snapshot(c, "returned-cold");
+    // Profile a compact scroll only on the first launch. Other launches
+    // are dedicated to the cold PDF so the timings are independent.
+    if (r.samples["cold.pdf"].length === 1) {
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(800, 600));
+      await p.waitForFunction(() => innerWidth === 800 && innerHeight === 600);
+      await visit("cold.notebook", books[1]);
+      await scroll(c);
+    }
+  } else if (group === "notes") {
     for (const count of [2, 20]) {
       for (const file of notes.slice(count === 2 ? 1 : 2, count)) await go(file);
       await checkTabs(count);
@@ -424,6 +469,7 @@ export async function exercise(c) {
     contamination: window.probe.contamination,
     longTasks: window.probe.long,
   }));
-  (r.diagnostics ??= {})[group] = { contamination, longTasks };
+  const key = group === "cold" ? group + "." + r.samples["cold.pdf"].length : group;
+  (r.diagnostics ??= {})[key] = { contamination, longTasks };
   if (contamination) r.errors.push({ group, code: "stale", count: contamination });
 }

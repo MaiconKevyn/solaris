@@ -19,6 +19,7 @@ await withApp(async (c) => {
   const types = [
     "excalidraw",
     "markdown",
+    "latex",
     "code",
     "image",
     "pdf",
@@ -143,12 +144,10 @@ await withApp(async (c) => {
         }
         if (i === 0) {
           for (const [index, type] of types.entries()) {
-            let button = p.locator(".dock-btn").nth(index);
-            if (layout === "canvas") {
-              if (type === "excalidraw" || type === "html") await btn("Mais tipos de box").click();
-              const labels = ["Excalidraw", "Markdown", "Código", "Imagem", "PDF", "HTML", "YouTube", "Mermaid"];
-              button = p.locator(".board-dock").getByTitle(labels[index], { exact: true });
-            }
+            if (layout === "canvas" && ["excalidraw", "latex", "html"].includes(type))
+              await btn("Mais tipos de box").click();
+            const labels = ["Excalidraw", "Markdown", "LaTeX", "Código", "Imagem", "PDF", "HTML", "YouTube", "Mermaid"];
+            const button = p.locator(".board-dock").getByTitle(labels[index], { exact: true });
             await button.scrollIntoViewIfNeeded();
             const box = await button.boundingBox();
             const target = await p.evaluate(

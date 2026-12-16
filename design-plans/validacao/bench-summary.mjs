@@ -54,6 +54,22 @@ export function summarize(report) {
           : "provisional";
     checks[key] = { state, limitMs: limit };
   }
+  const cold = summary["cold.pdf"];
+  if (cold) {
+    checks["cold.pdf"] = {
+      limitMs: 150,
+      state: cold.failed || cold.median >= 150 ? "review" : cold.attempts >= 10 ? "pass" : "provisional",
+    };
+  }
+  for (const [key, row] of Object.entries(summary)) {
+    if (!/^scale\.\d+\.(create|code\.(hidden|visible))$/.test(key)) continue;
+    const limitMs = key.endsWith(".create") ? 50 : 16.7;
+    checks[key] = {
+      limitMs,
+      state: row.failed || row.median > limitMs || row.p95 > 2 * limitMs ? "review"
+        : row.attempts >= 30 ? "pass" : "provisional",
+    };
+  }
   for (const kind of formats) {
     const few = summary["few." + kind],
       many = summary["mixed." + kind];

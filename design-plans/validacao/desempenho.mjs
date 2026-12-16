@@ -1,4 +1,4 @@
-// SOLARIS_BINARY=/path/to/Solaris node design-plans/validacao/desempenho.mjs [--full] [--only startup,notes,mixed,small,heavy,gestures,idle]
+// SOLARIS_BINARY=/path/to/Solaris node design-plans/validacao/desempenho.mjs [--full] [--only startup,notes,mixed,small,heavy,gestures,idle,scale,cold]
 // SOLARIS_REFERENCE=/path/to/old/Solaris SOLARIS_REFERENCE_COMMIT=<sha> adds alternating baseline runs.
 import electron from "electron";
 import { _electron } from "playwright-core";
@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createNotes, createMixed, books, mixed } from "./bench-fixtures.mjs";
 import { summarize, compare } from "./bench-summary.mjs";
+import { scale, setupScale } from "./bench-scale.mjs";
 import { exercise } from "./bench-interactions.mjs";
 
 // --full runs ten starts per condition, three warm-ups, 30 timed interactions,
@@ -23,7 +24,7 @@ const {
   values: { full, only },
 } = parseArgs({ options: { full: { type: "boolean", default: false }, only: { type: "string" } } });
 const project = fileURLToPath(new URL("../../", import.meta.url));
-const groups = ["startup", "notes", "mixed", "small", "heavy", "gestures", "idle"];
+const groups = ["startup", "notes", "mixed", "small", "heavy", "gestures", "idle", "scale", "cold"];
 const selected = only ? only.split(",") : groups;
 if (selected.some((group) => !groups.includes(group))) throw new Error("Invalid --only");
 const base = process.env.SOLARIS_PERF_DIR || os.tmpdir();
@@ -311,6 +312,45 @@ if (selected.includes("startup")) {
 }
 for (const [i, group] of selected.entries()) {
   if (group === "startup") continue;
+  if (group === "cold") {
+    for (let j = 0; j < rounds; j++) {
+      for (const b of ordered(j)) {
+        const dir = await profile();
+        try {
+          b.report.sizes = await createMixed(path.join(dir, "Meu caderno"));
+          await run(b, group, dir, exercise);
+        } finally {
+          await remove(dir);
+        }
+      }
+    }
+    continue;
+  }
+  if (group === "scale") {
+    for (const n of [50, 1000, 5000]) {
+      for (const b of ordered(i)) {
+        const dir = await profile();
+        try {
+          await setupScale(path.join(dir, "Meu caderno"), n);
+          await run(b, "scale." + n, dir, async c => {
+            await scale(c);
+            if (full && n >= 1000) await delay(2200);
+          });
+          // A rapid launch-close loop may end before the idle snapshot write.
+          // Also exercise a real restart with a persisted, private index.
+          if (full && n >= 1000) {
+            const files = await fs.readdir(path.join(dir, "search-v1")).catch(() => []);
+            const saved = files.some(name => name.endsWith(".idx"));
+            (b.report.snapshots ??= {})[n] = saved;
+            await run(b, "scale." + n + ".restart", dir, c => startup(c, "cached"));
+          }
+        } finally {
+          await remove(dir);
+        }
+      }
+    }
+    continue;
+  }
   for (const b of ordered(i)) {
     const dir = await profile();
     try {

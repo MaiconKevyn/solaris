@@ -99,3 +99,83 @@ await withApp(async c => {
   await restored.getByText(/movido ou excluído no Finder/).waitFor();
   console.log("OK · worker, navegação concorrente, histórico, revisão externa, seleção, erro e fechamento");
 });
+
+// A queued close or vault switch must use the latest committed tab list.
+await withApp(async c => {
+  await c.write("A.md", "# Primeiro");
+  await c.write("B.md", "# Segundo");
+  const dir = path.join(c.profile, "Outro");
+  await c.write("B.md", "# Outro cofre", dir);
+  const p = await c.launch();
+  await c.app.evaluate(({ app, dialog }, dir) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
+    const req = process.getBuiltinModule("module").createRequire(app.getAppPath() + "/desktop/main.cjs");
+    const { Vault } = req("./vault.cjs");
+    const read = Vault.prototype.openDocument;
+    Vault.prototype.openDocument = async function (file, ...args) {
+      if (file === "B.md" && this.root !== dir) {
+        globalThis.started = true;
+        await new Promise(resolve => setTimeout(resolve, 400));
+      }
+      return read.call(this, file, ...args);
+    };
+  }, dir);
+  const start = async () => {
+    await c.app.evaluate(() => { globalThis.started = false; });
+    await c.nav("B.md").click();
+    await eventually(async () => assert.ok(await c.app.evaluate(() => globalThis.started)));
+  };
+  await start();
+  await c.btn("Fechar aba A.md").click();
+  await eventually(async () => {
+    assert.equal(await p.locator(".tab-item").count(), 1);
+    assert.equal(await p.locator(".paper h1").innerText(), "Segundo");
+  });
+  await c.open("A.md");
+  await start();
+  await c.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].webContents.send("solaris:command", "choose"));
+  await eventually(async () => assert.equal(await p.locator(".paper h1").innerText(), "Outro cofre"));
+  assert.equal(await p.locator(".tab-item").count(), 1);
+  assert.equal(await c.read("B.md"), "# Segundo");
+  assert.equal(await c.read("B.md", dir), "# Outro cofre");
+  console.log("OK · fechar aba e trocar de cofre com leitura pendente");
+});
+
+await withApp(async c => {
+  await c.write("Pasta/Anterior.md", "# Anterior");
+  await c.write("Outra/Sem título.md", "# Outra");
+  const p = await c.launch();
+  await c.open("Pasta/Anterior.md");
+  await c.nav("Pasta").click();
+  await c.write("Pasta/Sem título.md", "# Finder");
+  await c.fileAction("Nova nota Markdown (.md)");
+  const created = "Pasta/Sem título 2.md";
+  await eventually(async () => assert.equal(
+    await p.locator(".tab-item.active .tab-trigger").getAttribute("title"), created));
+  await p.keyboard.insertText("primeira");
+  await c.nav(created).waitFor();
+  await p.locator(".search input").fill("Anterior");
+  await c.fileAction("Nova nota Markdown (.md)");
+  const third = "Pasta/Sem título 3.md";
+  await c.nav(third).waitFor();
+  assert.equal(await p.locator(".search input").inputValue(), "");
+  assert.equal(await c.read(created), "primeira");
+  await p.keyboard.insertText("continua");
+  await c.app.evaluate(({ app }) => {
+    const req = process.getBuiltinModule("module").createRequire(app.getAppPath() + "/desktop/main.cjs");
+    req("./vault.cjs").Vault.prototype.createDocument = async () => { throw Error("EACCES"); };
+  });
+  await c.fileAction("Nova nota Markdown (.md)");
+  await p.getByText(/EACCES/).first().waitFor();
+  assert.equal(await p.locator(".tab-item.active .tab-trigger").getAttribute("title"), third);
+  assert.equal(await p.locator("textarea.editor").inputValue(), "continua");
+  await c.fileAction("Atualizar cofre");
+  await c.nav("Pasta/Sem título.md").waitFor();
+  for (const name of [created, third, "Pasta/Sem título.md", "Outra/Sem título.md"])
+    assert.equal(await c.nav(name).count(), 1);
+  assert.equal(await c.read("Pasta/Sem título.md"), "# Finder");
+  assert.equal(await c.read("Outra/Sem título.md"), "# Outra");
+  assert.equal(await c.read(third), "continua");
+  console.log("OK · pasta recolhida, filtro, nomes concorrentes, primeira tecla e acesso negado");
+});

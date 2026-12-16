@@ -32,3 +32,15 @@ test("Caderno misto e notebook grande correspondem ao ensaio documentado", () =>
   assert.ok(data.length > 2e6 && data.length < 2.5e6);
   assert.equal(JSON.parse(notebook(false)).cells.length, 45);
 });
+test("Distingue aberturas frias independentes e o ensaio de edição sob carga", () => {
+  const { checks } = summarize({ samples: {
+    "cold.pdf": Array(10).fill(128),
+    "scale.5000.create": Array(30).fill(19),
+    "scale.5000.code.visible": Array(100).fill(20),
+    "scale.50.code.hidden": [8],
+  } });
+  assert.equal(checks["cold.pdf"].state, "pass");
+  assert.equal(checks["scale.5000.create"].state, "pass");
+  assert.equal(checks["scale.5000.code.visible"].state, "review");
+  assert.equal(checks["scale.50.code.hidden"].state, "provisional");
+});

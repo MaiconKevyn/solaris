@@ -770,7 +770,11 @@ try {
   await page.mouse.move(reviewBox.x + 200, reviewBox.y + 194, { steps: 6 });
   await page.mouse.up();
   await redStroke.waitFor({ state: "attached" });
-  assert.equal(await page.locator('[data-page="6"] canvas').evaluate(el => el.width), 300);
+  // A distant page keeps its author annotations and layout without a canvas.
+  const distant = page.locator('.pdf-page-shell[data-page="6"]');
+  assert.equal(await distant.count(), 1);
+  assert.equal(await distant.locator("canvas").count(), 0);
+  assert.equal(await distant.locator(".pdf-annot-svg textarea").inputValue(), "Revisão com ação\nSegunda linha");
   await page.getByRole("button", { name: "Apenas leitura", exact: true }).click();
   await page.getByRole("status").filter({ hasText: "Anotações salvas no PDF original" }).waitFor();
   const annotatedOriginal = await readFile(fixturePath);
