@@ -1,5 +1,6 @@
 import { DocumentZoom, runTool, useDocumentFullscreen } from "./DocumentShell";
 import { setPreviewWidth } from "../desktop/htmlPreview.mjs";
+import { listenForPreviewLaser } from "../desktop/keyboard.mjs";
 import AnnotationLayer from "./AnnotationLayer";
 import AnnotationToolbar, { useAnnotationTools } from "./AnnotationToolbar";
 import { readHtmlMarks, writeHtmlMarks } from "./htmlAnnotations";
@@ -73,6 +74,14 @@ export function PdfViewer({ vault, file, boards, onPinToBoard }) {
 function leaveFullscreen() {
   if (document.fullscreenElement?.matches(".html-iframe")) document.exitFullscreen();
   else if (document.querySelector(".universal-tools[data-full=true]")) runTool("fullscreen");
+}
+
+function activatePreviewLaser(frame) {
+  if (!frame || document.activeElement !== frame || !document.hasFocus() || document.fullscreenElement ||
+      document.querySelector("dialog[open], [role=dialog], [role=menu], :popover-open")) return;
+  // Return subsequent L, S and Escape presses to the document's own keyboard handler.
+  frame.blur();
+  runTool("laser");
 }
 
 export function HtmlViewer({
@@ -188,6 +197,7 @@ export function HtmlViewer({
     if (!interactive || viewMode === "code") return;
     const onMessage = (event) => {
       if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
+      if (event.data?.type === "solaris:preview-laser") return activatePreviewLaser(iframeRef.current);
       if (event.data?.type === "solaris:preview-escape") return leaveFullscreen();
       if (event.data?.type === "solaris:document-scroll") {
         const { x, y } = event.data;
@@ -260,10 +270,12 @@ export function HtmlViewer({
         if (event.key === "Escape" && !event.defaultPrevented && !event.repeat && !event.isComposing) leaveFullscreen();
       };
       win.addEventListener("keydown", previewEscape);
+      const stopLaser = listenForPreviewLaser(win, () => activatePreviewLaser(iframeRef.current));
       const stopZoom = listenForDocumentZoom(win, step, iframeRef.current);
       iframeCleanupRef.current = () => {
         win.removeEventListener("scroll", onScroll);
         win.removeEventListener("keydown", previewEscape);
+        stopLaser();
         stopZoom();
       };
     } catch {
@@ -399,7 +411,7 @@ export function WordViewer({ vault, vaultName, file }) {
   const [preview, setPreview] = useState(null);
   const [error, setError] = useState("");
   const iframe = useRef(null);
-  const stopZoom = useRef(null);
+  const stopPreview = useRef(null);
   const { zoom, step, reset } = useViewerZoom(vaultName, file);
 
   useEffect(() => {
@@ -418,7 +430,7 @@ export function WordViewer({ vault, vaultName, file }) {
     });
     return () => {
       active = false;
-      stopZoom.current?.();
+      stopPreview.current?.();
     };
   }, [vault, file]);
 
@@ -440,8 +452,11 @@ export function WordViewer({ vault, vaultName, file }) {
             srcDoc={preview}
             style={{ zoom }}
             onLoad={() => {
-              stopZoom.current?.();
-              stopZoom.current = listenForDocumentZoom(iframe.current.contentWindow, step, iframe.current);
+              stopPreview.current?.();
+              const win = iframe.current.contentWindow;
+              const stopZoom = listenForDocumentZoom(win, step, iframe.current);
+              const stopLaser = listenForPreviewLaser(win, () => activatePreviewLaser(iframe.current));
+              stopPreview.current = () => { stopZoom(); stopLaser(); };
             }}
           />
         </div>

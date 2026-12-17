@@ -18,6 +18,7 @@ const { videoMime } = require("./documentFormats.mjs");
 const { videoResponse } = require("./video.cjs");
 const { videoCatalog } = require("./videoCatalog.cjs");
 const { setPreviewWidth } = require("./htmlPreview.mjs");
+const { typing, plainShortcut, listenForPreviewLaser } = require("./keyboard.mjs");
 const os = require("node:os");
 const path = require("node:path");
 const { execFile } = require("node:child_process");
@@ -79,6 +80,10 @@ const send = (command) => win?.webContents.send("solaris:command", command);
 const htmlZoomBridge = `<style>svg[data-solaris-annotations]{display:none!important}</style><script>
 (() => {
 const setPreviewWidth = ${setPreviewWidth};
+const typing = ${typing};
+const plainShortcut = ${plainShortcut};
+const listenForPreviewLaser = ${listenForPreviewLaser};
+listenForPreviewLaser(window, () => window.parent.postMessage({ type: "solaris:preview-laser" }, "*"));
 window.addEventListener("keydown", event => {
   if (event.key === "Escape" && !event.defaultPrevented && !event.repeat && !event.isComposing)
     window.parent.postMessage({ type: "solaris:preview-escape" }, "*");

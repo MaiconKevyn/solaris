@@ -36,10 +36,6 @@ export function describe(kind, name) {
 export function resolveLayout(value, descriptor) {
   return layouts.some(([id]) => value === id) ? value : descriptor.flow ? "centered" : "full";
 }
-export function typing(target) {
-  return target.isContentEditable || target.closest?.("input,textarea,select,[role=textbox],[role=searchbox],dialog:not(.nb-stage),[role=dialog],[role=menu]");
-}
-
 export function inferKind(kinds, name) {
   return kinds.get(name) || (name ? classify(name) : "note");
 }

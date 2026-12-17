@@ -3,7 +3,8 @@ import React, { createContext, useContext, useEffect, useRef, useState } from "r
 import { createPortal } from "react-dom";
 import { Maximize, Minimize } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
-import { layouts, typing } from "./documentTools.mjs";
+import { layouts } from "./documentTools.mjs";
+import { typing } from "../desktop/keyboard.mjs";
 import { useDocumentLaser } from "./DocumentLaser";
 import { useDocumentWheelZoom } from "./documentWheelZoom";
 import ZoomControls from "./ZoomControls";

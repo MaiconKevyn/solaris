@@ -113,6 +113,13 @@ await withApp(async c => {
       await canvas.waitFor();
       await p.keyboard.press("Escape");
       await canvas.waitFor({state:"detached"});
+      if (name === "K.docx" || name === "K.doc") {
+        await p.frameLocator(".word-iframe").getByText("Solaris").first().click();
+        await p.keyboard.press("l");
+        await canvas.waitFor();
+        await p.keyboard.press("l");
+        await canvas.waitFor({ state: "detached" });
+      }
       if (name==="H.csv") assert.equal(await p.locator(".text-preview td").last().innerText(),"=2");
       if (name==="I.json") assert.equal(await p.locator(".text-preview pre").innerText(),samples[name]);
     }
@@ -157,8 +164,6 @@ await withApp(async c => {
     assert.equal(await pointer.getAttribute("aria-pressed"), "false");
     await reset.focus();
     await p.keyboard.press("l");
-    assert.equal(await pointer.getAttribute("aria-pressed"), "false");
-    await pointer.click();
     assert.equal(await pointer.getAttribute("aria-pressed"), "true");
     await p.keyboard.press("l");
     assert.equal(await pointer.getAttribute("aria-pressed"), "false");

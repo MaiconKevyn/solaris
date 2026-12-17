@@ -7,7 +7,10 @@ await withApp(async c => {
     main { width:min(520px,94%); margin:auto }
     p { max-width:300px }
     video { width:100%; aspect-ratio:16/9 }
-  </style><main><p>Sample</p><video controls muted></video></main>`;
+  </style><main><p>Sample</p><video controls muted></video></main>
+    <aside style="position:fixed;top:0;right:0;width:200px">
+      <input><textarea></textarea><div contenteditable="true">Edit</div>
+    </aside>`;
   await c.write("Static.html", page);
   await c.write("Interactive.html", page + `<script>
     const video = document.querySelector("video");
@@ -17,9 +20,31 @@ await withApp(async c => {
   const frame = p.frameLocator(".html-iframe");
   const video = frame.locator("video");
   const full = p.locator('[data-command="fullscreen"]');
+  const laser = p.locator(".surface-laser canvas.active");
+  const toggleInsidePage = async (off = "l") => {
+    await frame.locator("p").click();
+    await p.keyboard.press("l");
+    await laser.waitFor();
+    assert.equal(await p.locator(".nb-spot").count(), 0);
+    await p.keyboard.press(off);
+    await laser.waitFor({ state: "detached" });
+  };
   for (const file of ["Interactive.html", "Static.html"]) {
     await c.open(file);
     await video.waitFor();
+    await toggleInsidePage();
+    for (const selector of ["input", "textarea", "[contenteditable]"]) {
+      const field = frame.locator(selector);
+      await field.click();
+      await p.keyboard.press("l");
+      await p.keyboard.press("Enter");
+      await p.keyboard.press("l");
+      assert.equal(await field.evaluate(el => (el.value ?? el.innerText).split("l").length - 1), 2);
+      assert.equal(await laser.count(), 0);
+    }
+    await c.btn("Dividido").click();
+    await toggleInsidePage();
+    await c.btn("Visualizar").click();
     const width = () => video.evaluate(v => v.clientWidth);
     const expanded = () => eventually(async () => assert.ok(await video.evaluate(v =>
       v.clientWidth >= innerWidth * .93 && document.querySelector("p").clientWidth === 300)));
@@ -30,6 +55,8 @@ await withApp(async c => {
     await full.click();
     await p.locator('[data-full="true"]').waitFor();
     await expanded();
+    await toggleInsidePage("Escape");
+    assert.equal(await full.getAttribute("aria-pressed"), "true");
     if (file === "Interactive.html") await video.dblclick();
     else {
       await video.focus();
@@ -47,5 +74,5 @@ await withApp(async c => {
     await expanded();
     assert.ok(await original.evaluate(v => v.isConnected));
   }
-  console.log("OK · HTML full width, document and embedded video fullscreen");
+  console.log("OK · HTML laser, text fields, split view, full width, document and embedded video fullscreen");
 });

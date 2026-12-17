@@ -111,7 +111,7 @@ O ambiente fica fora do app e é preservado nas atualizações. O teste `npm run
 
 ## Ferramentas de visualização
 
-- **Laser** fica à esquerda do zoom em todos os documentos. Clique no botão ou pressione **L** para ligar e desligar. Enquanto você digita, **L** e **Enter** continuam funcionando no campo de texto. Nos modos **Editar** do Markdown e **Código** do HTML, use o botão para ligar o laser. Arraste para apontar e use **S** para alternar o holofote. **Esc** desliga a ferramenta. O traço desaparece sem entrar no arquivo.
+- **Laser** fica à esquerda do zoom em todos os documentos. Clique no botão ou pressione **L** para ligar e desligar em qualquer modo. O atalho também funciona depois de clicar no conteúdo de uma página HTML ou de um documento do Word. Nos editores e campos de texto, **L** e **Enter** continuam disponíveis para digitar. Arraste para apontar e use **S** para alternar o holofote. **Esc** desliga a ferramenta. O traço desaparece sem entrar no arquivo.
 - **Zoom** mostra a escala do documento. Use as lupas ou **⌘ +** e **⌘ −**. Clique no percentual ou pressione **⌘ 0** para voltar a 100%. Um box pode ter escala própria.
 - **Centralizado**, **Amplo** e **Largura total** controlam a coluna de leitura ou a área de visualização. **Tela cheia** oculta a navegação e preserva a largura escolhida ao sair. Use **Esc** para sair depois de fechar menus e laser.
 - **HTML** usa a largura disponível em **Largura total** e em **Tela cheia**, reduzindo as margens de páginas centralizadas. Páginas anotadas mantêm a disposição do conteúdo sob os traços. Para ampliar só o vídeo, use o controle de tela cheia do player. **Esc** volta ao HTML e outro **Esc** sai da tela cheia do documento.
