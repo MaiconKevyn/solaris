@@ -1,5 +1,5 @@
 import { DocumentZoom, ToolSlot } from "./DocumentShell";
-import React, { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Presentation,
   Palette,
@@ -10,6 +10,7 @@ import {
   ArrowDown,
   ArrowUp,
   BookOpen,
+  BookMarked,
   Check,
   ChevronDown,
   Code2,
@@ -32,6 +33,9 @@ import { t } from "../desktop/i18n.mjs";
 import { createPortal } from "react-dom";
 import { getViewState, patchViewState } from "./viewState";
 import NotebookDesign, { designStyle } from "./NotebookDesign";
+import NotebookChapters from "./NotebookChapters";
+import { bookOutline, writeChapter } from "./notebookBook.mjs";
+import { bookMarkup } from "./notebookBookMarkup";
 import NotebookRoutes from "./NotebookRoutes";
 import NotebookStage from "./NotebookStage";
 import NotebookHighlights from "./NotebookHighlights";
@@ -48,6 +52,7 @@ import useNotebookViewport from "./useNotebookViewport";
 import { useDocumentWheelZoom } from "./documentWheelZoom";
 import "./notebook.css";
 import "./notebookStudio.css";
+import "./notebookBook.css";
 
 const api = window.solaris;
 // Only original, immutable revisions enter this cache. Edits create a new
@@ -152,6 +157,12 @@ export default function Notebook(props) {
   const isDark = theme === "auto" ? dark : ["stage", "night"].includes(theme);
   const foldKey = reader ? "readFolds" : "editFolds";
   const { all = reader, exceptions = [] } = prefs[foldKey] || {};
+  const showBook = style.book !== false && (reader || all);
+  const needsOutline = showBook || dialog === "chapters" || dialog === "routes";
+  const outline = useMemo(
+    () => (needsOutline && book ? bookOutline(book.cells) : null),
+    [needsOutline, book?.cells],
+  );
   function update(change) {
     const next = { ...prefs, ...change };
     const authored = "routes" in change || "highlighter" in change;
@@ -183,8 +194,12 @@ export default function Notebook(props) {
     if (reader) edit(null);
     keepPosition({ reader });
   }
-  function openStage(steps = activeRoute?.steps, plot) {
-    const items = describeCells(book.cells);
+  function openStage(steps = activeRoute?.steps, plot, chapter) {
+    const useBook = !!chapter || style.book !== false;
+    const entries = !plot && (useBook || steps?.some((s) => s.part))
+      ? outline || bookOutline(book.cells)
+      : undefined;
+    const items = describeCells(book.cells, entries);
     const sequence = plot
       ? items.flatMap((i) => i.images.map((img) => ({ cell: img.cell, plot: img.position })))
       : steps || highlights(items);
@@ -196,6 +211,7 @@ export default function Notebook(props) {
     panel(null);
     present({
       steps: resolved,
+      useBook,
       start: plot
         ? Math.max(
             0,
@@ -203,7 +219,8 @@ export default function Notebook(props) {
               (item) => item.image.cell === plot.cell && item.image.position === plot.position,
             ),
           )
-        : 0,
+        : chapter ? Math.max(0, resolved.findIndex((s) => s.chapter === chapter)) : 0,
+      fromChapter: !!chapter,
       gallery: !!plot,
     });
   }
@@ -322,6 +339,23 @@ export default function Notebook(props) {
     setBook(result);
     change(() => JSON.stringify(result, null, 1) + "\n");
   }
+  function jumpChapter(heading) {
+    panel(null);
+    select(heading.cell);
+    edit(null);
+    if (!reader || !showBook) update({ reader: true, style: { ...style, book: true } });
+    requestAnimationFrame(() => {
+      const cell = document.getElementById("cell-" + heading.cell);
+      if (!cell || !scroll.current?.contains(cell)) return;
+      const opener = cell.querySelector(`.nb-chapter[data-line="${heading.line}"]`);
+      (opener || cell).scrollIntoView({ block: "start" });
+    });
+  }
+  function saveChapter(heading, values) {
+    const cell = writeChapter(cells.find((c) => c.id === heading?.cell), heading, values);
+    save(heading ? cells.map((c) => (c.id === cell.id ? cell : c)) : [...cells, cell]);
+    jumpChapter(heading || { cell: cell.id, line: 1 });
+  }
   function patch(id, fields) {
     save(model.current.cells.map((c) => (c.id === id ? { ...c, ...fields } : c)));
   }
@@ -438,7 +472,7 @@ export default function Notebook(props) {
     }
   }
   const executable = cells.filter((c) => c.cell_type === "code" && sourceText(c.source).trim());
-  const items = dialog === "routes" ? describeCells(cells) : [];
+  const items = dialog === "routes" ? describeCells(cells, outline) : [];
   const previewProps = { dark: isDark, file, vault, entries, navigate, notify, onMissing };
   // Stable dispatch ref lets unchanged cells skip renders, while actions
   // such as "move" and "duplicate" always operate on the latest book.
@@ -527,10 +561,19 @@ export default function Notebook(props) {
           close={() => panel(null)}
         />
       )}
+      {dialog === "chapters" && (
+        <NotebookChapters
+          chapters={outline.chapters}
+          close={() => panel(null)}
+          jump={jumpChapter}
+          save={saveChapter}
+          present={(chapter) => openStage(null, null, chapter)}
+        />
+      )}
       {dialog === "routes" && (
         <NotebookRoutes
           items={items}
-          automatic={highlights(items)}
+          automatic={highlights(items, style.book !== false)}
           routes={routes}
           active={activeRoute}
           save={update}
@@ -542,7 +585,7 @@ export default function Notebook(props) {
         <NotebookStage
           {...stage}
           preview={previewProps}
-          name={stage.gallery ? t("Gráficos") : activeRoute?.name || t("Automático")}
+          name={stage.gallery ? t("Gráficos") : stage.fromChapter ? t("Automático") : activeRoute?.name || t("Automático")}
           close={() => present(null)}
           theme={style.theme || "auto"}
         />
@@ -607,6 +650,13 @@ export default function Notebook(props) {
           onClick={() => panel("design")}
         />
         <Tool
+          icon={BookMarked}
+          label={t("Capítulos")}
+          text={reader ? t("Capítulos") : null}
+          disabled={locked}
+          onClick={() => panel("chapters")}
+        />
+        <Tool
           icon={ListOrdered}
           label={t("Roteiros")}
           text={t("Roteiros")}
@@ -618,6 +668,7 @@ export default function Notebook(props) {
           root={scroll}
           cells={cells}
           windowRange={viewport.range}
+          showBook={showBook}
           selected={selected}
           editing={editing}
           paused={locked || laser.active || !!stage || !!dialog}
@@ -748,6 +799,7 @@ export default function Notebook(props) {
                 dirty={dirty.has(id)}
                 folded={folded}
                 markText={reader || all}
+                headings={showBook ? outline.byCell.get(id) : undefined}
                 {...{
                   reader,
                   locked,
@@ -799,6 +851,7 @@ const Cell = memo(function Cell({
   dirty,
   folded,
   markText,
+  headings,
   reader,
   locked,
   python,
@@ -871,7 +924,7 @@ const Cell = memo(function Cell({
         </div>
       )}
       <div className="nb-main">
-        {markText && preview && (
+        {markText && preview && !headings && (
           <div className="nb-kind nb-text-label">
             <BookOpen size={16} aria-hidden="true" />
             {t("Texto")}
@@ -914,6 +967,7 @@ const Cell = memo(function Cell({
         ) : preview ? (
           <div data-nb-text="markdown" onDoubleClick={highlighting ? undefined : toggle}>
             <Preview
+              decorate={headings && bookMarkup(headings)}
               text={source}
               dark={isDark}
               file={file}

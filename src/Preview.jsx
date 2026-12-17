@@ -603,7 +603,7 @@ const Preview = memo(function Preview({
   entries,
   navigate,
   notify,
-  onTask, onMissing, hit,
+  onTask, onMissing, hit, decorate,
   compact = false,
   pageLayout = "centered",
   textAlign = "left",
@@ -632,6 +632,7 @@ const Preview = memo(function Preview({
         return matched;
       }
       visit(root);
+      decorate?.(root, sourceLines);
     };
   }
   const articleStyle = {};

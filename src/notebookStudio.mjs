@@ -23,7 +23,7 @@ function clean(text) {
     .slice(0, 120);
 }
 
-export function describeCells(cells) {
+export function describeCells(cells, outline) {
   let heading = "";
   return cells.map((cell, index) => {
     const source = sourceText(cell.source);
@@ -37,7 +37,16 @@ export function describeCells(cells) {
         const url = plotSource(output);
         if (url) images.push({ cell: cell.id, position: i, url, heading });
       });
-    return { cell, index, code, source, heading, images, title: headings[0] || clean(first) };
+    return {
+      cell,
+      index,
+      code,
+      source,
+      heading,
+      images,
+      entries: outline?.byCell.get(cell.id),
+      title: headings[0] || clean(first),
+    };
   });
 }
 
@@ -45,7 +54,7 @@ export function makeStep(item) {
   return { cell: item.cell.id, code: item.code && !item.cell.outputs.length, notes: "" };
 }
 
-export function highlights(items) {
+function figureSteps(items) {
   // A short route with one stop per figure. Keep a usable fallback for text-only books.
   const stops = items.flatMap((item) =>
     item.images.map((image) => ({ ...makeStep(item), plot: image.position })),
@@ -60,10 +69,77 @@ export function highlights(items) {
   return stops;
 }
 
+// Keep route references small. Recompute the boundaries against the current
+// Markdown when a saved copy of the automatic route is presented again.
+const cachedParts = new WeakMap();
+function fragments(item) {
+  if (cachedParts.has(item)) return cachedParts.get(item);
+  const parts = new Map();
+  let key = -1,
+    start = 0;
+  let sections = [];
+  const lines = item.source.split(/\r?\n/);
+  function body(end) {
+    const source = lines.slice(start, end).join("\n");
+    if (source.trim())
+      parts.set("body" + key, {
+        source,
+        title: clean(source.trim().split("\n", 1)[0]),
+        entries: sections,
+      });
+  }
+  for (const h of item.entries) {
+    if (!h.chapter) {
+      sections.push({ ...h, line: h.line - start });
+      continue;
+    }
+    body(h.line - 1);
+    sections = [];
+    key = h.key;
+    parts.set("chapter" + key, {
+      source: h.raw,
+      entries: [{ ...h, line: 1 }],
+      chapter: h,
+      title: h.title,
+    });
+    start = h.line;
+  }
+  body(lines.length);
+  cachedParts.set(item, parts);
+  return parts;
+}
+
+export function highlights(items, useBook = true) {
+  const sequence = figureSteps(items);
+  if (!useBook || !items.some((item) => item.entries?.some((h) => h.chapter))) return sequence;
+  const stops = new Map();
+  for (const step of sequence) {
+    if (!stops.has(step.cell)) stops.set(step.cell, []);
+    stops.get(step.cell).push(step);
+  }
+  return items.flatMap((item) => {
+    const original = stops.get(item.cell.id) || [];
+    if (!item.entries?.some((h) => h.chapter)) return original;
+    const steps = [];
+    for (const [part, fragment] of fragments(item)) {
+      if (fragment.chapter) steps.push({ ...makeStep(item), part });
+      else if (original.length) steps.push({ ...original[0], part });
+    }
+    return steps;
+  });
+}
+
+export function stepContent(item, step) {
+  if (!item || !step.part) return item;
+  if (!item.entries) return null;
+  const fragment = fragments(item).get(step.part);
+  return fragment ? { ...item, ...fragment } : null;
+}
+
 export function resolveSteps(items, steps) {
   const byId = new Map(items.map((item) => [item.cell.id, item]));
   return steps.flatMap((step) => {
-    const item = byId.get(step.cell);
+    const item = stepContent(byId.get(step.cell), step);
     if (!item) return [];
     const image = item.images.find((i) => i.position === step.plot);
     const cover = step.cover && /^#\s/.test(item.source);

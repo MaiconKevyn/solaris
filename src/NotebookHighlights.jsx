@@ -64,6 +64,7 @@ export default function NotebookHighlights({
   root,
   cells,
   windowRange,
+  showBook,
   selected,
   editing,
   paused,
@@ -144,7 +145,7 @@ export default function NotebookHighlights({
       sheet.remove();
       for (const name of layers.keys()) CSS.highlights.delete(name);
     };
-  }, [cells, windowRange, selected, editing, paused, theme, dark]);
+  }, [cells, windowRange, selected, editing, paused, theme, dark, showBook]);
 
   useLayoutEffect(() => {
     const pane = root.current;

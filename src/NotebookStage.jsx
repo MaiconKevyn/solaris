@@ -12,11 +12,12 @@ import {
 } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
 import { NotebookOutput, OutputPanel } from "./NotebookOutput";
+import { bookMarkup } from "./notebookBookMarkup";
 import Preview from "./Preview";
 import PythonEditor from "./PythonEditor";
 import { useDocumentLaser } from "./DocumentLaser";
 
-export default function NotebookStage({ steps, name, start = 0, close, theme, preview }) {
+export default function NotebookStage({ steps, name, start = 0, close, theme, preview, useBook }) {
   const dialog = useRef(null),
     root = useRef(null),
     drag = useRef(null);
@@ -204,7 +205,8 @@ export default function NotebookStage({ steps, name, start = 0, close, theme, pr
               ) : cell.cell_type === "raw" ? (
                 <pre>{item.source}</pre>
               ) : (
-                <Preview {...preview} dark={dark} text={item.source} />
+                <Preview {...preview} dark={dark} text={item.source}
+                  decorate={useBook && item.entries && bookMarkup(item.entries)} />
               )}
             </article>
           </div>

@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
 import { Panel } from "./NotebookDesign";
-import { makeStep, reorder } from "./notebookStudio.mjs";
+import { stepContent, makeStep, reorder } from "./notebookStudio.mjs";
 
 export default function NotebookRoutes({ items, automatic, active, routes, save, close, present }) {
   const [list, set] = useState(routes),
@@ -25,10 +25,11 @@ export default function NotebookRoutes({ items, automatic, active, routes, save,
   const route = list.find((r) => r.id === current) || { name: t("Automático"), steps: automatic };
   const { steps } = route;
   const byId = new Map(items.map((item) => [item.cell.id, item]));
-  const valid = steps.some((step) => byId.has(step.cell));
+  const content = steps.map((s) => stepContent(byId.get(s.cell), s));
+  const valid = content.some(Boolean);
   const canSave = list.every((item) => item.name.trim() && item.steps.length);
   const step = steps[index],
-    selected = byId.get(step?.cell);
+    selected = content[index];
   function open(id) {
     choose(id);
     select(0);
@@ -159,12 +160,12 @@ export default function NotebookRoutes({ items, automatic, active, routes, save,
               <p>{t("Selecione células à esquerda para montar a apresentação.")}</p>
             )}
             {steps.map((s, i) => {
-              const item = byId.get(s.cell);
+              const item = content[i];
               return (
                 <button key={i} aria-pressed={index === i} onClick={() => select(i)}>
                   <em>{String(i + 1).padStart(2, "0")}</em>
                   <span>
-                    <small>{item ? t("Célula {0}", item.index + 1) : t("Célula removida.")}</small>
+                    <small>{item?.chapter ? t("Capítulo") + " " + item.chapter.label : item ? t("Célula {0}", item.index + 1) : t("Célula removida.")}</small>
                     {s.title || (item?.code ? item.heading : "") || item?.title || "…"}
                   </span>
                 </button>

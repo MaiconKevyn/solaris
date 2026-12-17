@@ -93,6 +93,11 @@ export default function NotebookDesign({ style, change, close }) {
             </button>
           ))}
         </div>
+        <label className="nb-book-option">
+          <input type="checkbox" checked={style.book !== false}
+            onChange={e => patch({ book: e.target.checked })} />
+          {t("Livro · capítulos e seções na leitura e na apresentação")}
+        </label>
         <div className="nb-specimen">
           <strong>{t("Produção de energia")}</strong>
           <p>{t("Média diária por usina")}</p>
