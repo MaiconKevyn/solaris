@@ -69,12 +69,12 @@ await withApp(async (c) => {
   await c.write("Projeto/Análise.ipynb", JSON.stringify(newNotebook()));
   await c.write("Projeto/Fluxo.sboard", JSON.stringify({ layout: "grid", nodes: [] }));
   const page = await c.launch();
-  async function checkIcons(selector, purple) {
+  async function checkIcons(selector, boardColor, notebookColor = "rgb(243, 119, 38)") {
     const icons = page.locator(selector);
     const notebook = icons.locator('svg[data-file-kind="notebook"]');
     const board = icons.locator('svg[data-file-kind="board"]');
-    assert.equal(await notebook.evaluate(el => getComputedStyle(el).fill), "rgb(243, 119, 38)");
-    assert.equal(await board.evaluate(el => getComputedStyle(el).stroke), purple);
+    assert.equal(await notebook.evaluate(el => getComputedStyle(el).fill), notebookColor);
+    assert.equal(await board.evaluate(el => getComputedStyle(el).stroke), boardColor);
   }
   for (const name of ["Projeto/Análise.ipynb", "Projeto/Fluxo.sboard"]) {
     await c.open(name);
@@ -89,13 +89,22 @@ await withApp(async (c) => {
     await page.locator(`html[data-theme="${colorScheme}"]`).waitFor();
     await checkIcons(".bookmarks-block", purple);
     await checkIcons(".vault-sidebar nav", purple);
-    await checkIcons(".tab-strip", purple);
+    const white = "rgb(255, 255, 255)";
+    await checkIcons(".tab-strip", white);
     await c.open("Projeto/Análise.ipynb");
-    await checkIcons(".tab-strip", purple);
+    await checkIcons(".tab-strip", purple, white);
+    const active = page.locator(".tab-item.active");
+    await active.locator(".tab-trigger").hover();
+    assert.deepEqual(await active.evaluate(el => [
+      getComputedStyle(el).backgroundColor,
+      getComputedStyle(el.querySelector(".tab-trigger")).backgroundColor,
+      getComputedStyle(el.querySelector(".tab-trigger")).color,
+      getComputedStyle(el.querySelector(".tab-close")).color,
+    ]), ["rgb(178, 91, 50)", "rgba(0, 0, 0, 0)", white, white]);
     await search.fill("Projeto");
     await checkIcons(".file-results", purple);
     await search.fill("");
     await c.open("Projeto/Fluxo.sboard");
   }
-  console.log("OK · caderno laranja e board roxo na árvore, favoritos, busca e abas ativas e inativas nos dois temas");
+  console.log("OK · contraste na aba ativa e cores originais nas demais abas, árvore, favoritos e busca nos dois temas");
 });

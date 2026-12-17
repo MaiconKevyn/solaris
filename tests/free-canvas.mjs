@@ -44,7 +44,9 @@ await withApp(async (c) => {
   const boardColor = locator => locator.locator('svg[data-file-kind="board"]')
     .evaluate(el => getComputedStyle(el).stroke);
   const purple = await boardColor(c.nav(file));
-  assert.equal(await boardColor(p.locator(".tab-item.active")), purple);
+  const activeTab = p.locator(".tab-item.active");
+  assert.equal(await boardColor(activeTab),
+    await activeTab.locator(".file-title").evaluate(el => getComputedStyle(el).color));
   await c.btn("Alternar barra lateral").click();
   const toolbar = p.locator(".canvas-format");
   const saved = async () => JSON.parse(await c.read(file));

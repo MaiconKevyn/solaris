@@ -42,7 +42,6 @@
   background: linear-gradient(to right, currentColor 45%, transparent 45%);
 }
 .tab-item[data-side=right] .tab-trigger::before { transform: scaleX(-1) }
-.tab-item[data-side].active .tab-trigger::before { color: var(--accent) }
 .tab-trigger { touch-action: none }
 .tab-item[data-dragging] { opacity: .55 }
 .split-preview {
