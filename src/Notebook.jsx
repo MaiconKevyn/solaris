@@ -23,6 +23,7 @@ import {
   Play,
   FilePlus2,
   ImagePlus,
+  ClipboardPaste,
   RotateCcw,
   Square,
   Terminal,
@@ -240,7 +241,6 @@ export default function Notebook(props) {
     session = useRef(null),
     cancel = useRef(false);
   const model = useRef(book);
-  const imagePicker = useRef(null);
   // A newly opened notebook can have a selection before any editor has focus.
   useEffect(() => {
     function paste(event) {
@@ -387,10 +387,20 @@ export default function Notebook(props) {
     edit(cell.cell_type === "markdown" ? cell.id : null);
     focusCell(cell.id);
   }
-  async function addImages(files, target) {
+  async function pasteImage(cell) {
+    try {
+      const image = await api.notebookClipboardImage(vault);
+      if (!image) return notify(t("Copie uma imagem e tente novamente."));
+      const file = new File([image.bytes], t("Imagem") + image.extension, { type: image.type });
+      await addImages([file], null, cell);
+    } catch (error) {
+      notify(error.message);
+    }
+  }
+  async function addImages(files, target, destination) {
     if (!files.length || locked || reader || dialog || stage) return;
-    const id = target?.closest(".nb-cell")?.dataset.cellId || selected;
-    const original = cells.find((cell) => cell.id === id);
+    const id = destination?.id || target?.closest(".nb-cell")?.dataset.cellId || selected;
+    const original = destination || cells.find((cell) => cell.id === id);
     const selection =
       target?.matches("textarea.nb-text") && original?.cell_type === "markdown"
         ? { start: target.selectionStart, end: target.selectionEnd }
@@ -540,6 +550,8 @@ export default function Notebook(props) {
   handlers = {
     canInsertImage: !locked && !reader && !stage && !dialog,
     transferImages,
+    pasteImage,
+    addImages,
     select,
     edit,
     advance,
@@ -703,18 +715,7 @@ export default function Notebook(props) {
               label={t("Inserir imagem")}
               text={t("Imagem")}
               disabled={locked}
-              onClick={() => imagePicker.current.click()}
-            />
-            <input
-              ref={imagePicker}
-              hidden
-              type="file"
-              accept={imageTypes}
-              multiple
-              onChange={(e) => {
-                addImages(Array.from(e.target.files));
-                e.target.value = "";
-              }}
+              onClick={() => insert({ ...newCell("markdown"), metadata: { solaris_image: true } })}
             />
             <i />
             <Tool
@@ -973,6 +974,38 @@ export default function Notebook(props) {
   );
 }
 
+function ImagePlaceholder({ cell, actions, locked }) {
+  const picker = useRef(null);
+  return (
+    <div className="nb-image-placeholder">
+      <button
+        type="button"
+        aria-label={t("Colar imagem")}
+        aria-keyshortcuts="Meta+V"
+        disabled={locked}
+        onClick={() => actions.current.pasteImage(cell)}
+      >
+        <ClipboardPaste size={16} /> {t("Colar imagem")} <kbd>⌘V</kbd>
+      </button>
+      <button type="button" disabled={locked} onClick={() => picker.current.click()}>
+        <ImagePlus size={16} /> {t("Importar imagem")}
+      </button>
+      <input
+        ref={picker}
+        hidden
+        type="file"
+        accept={imageTypes}
+        multiple
+        onChange={(e) => {
+          actions.current.addImages(Array.from(e.target.files), null, cell);
+          e.target.value = "";
+        }}
+      />
+      <span>{t("ou arraste uma imagem aqui")}</span>
+    </div>
+  );
+}
+
 const Cell = memo(function Cell({
   cell,
   i,
@@ -1005,6 +1038,7 @@ const Cell = memo(function Cell({
   const source = sourceText(cell.source);
   const preview = markdown && !editing && source.length > 0;
   const image = preview && standaloneImage(cell);
+  const placeholder = markdown && !source && cell.metadata?.solaris_image === true;
   const toggle = () => {
     if (reader || locked) return;
     actions.current.edit(preview ? id : null);
@@ -1045,6 +1079,8 @@ const Cell = memo(function Cell({
               />
               <small>[{running ? "*" : (cell.execution_count ?? " ")}]</small>
             </>
+          ) : placeholder ? (
+            <ImagePlus size={15} />
           ) : markdown ? (
             <Tool
               icon={preview ? Pencil : Check}
@@ -1098,6 +1134,8 @@ const Cell = memo(function Cell({
               </div>
             )}
           </>
+        ) : placeholder ? (
+          reader ? null : <ImagePlaceholder cell={cell} actions={actions} locked={locked} />
         ) : image ? (
           <button
             type="button"

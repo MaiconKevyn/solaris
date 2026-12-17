@@ -373,7 +373,7 @@ function registerIPC() {
     const name = await vault.saveDroppedHtml(folder, payload?.content, payload?.name || "");
     return { name };
   });
-  handle("saveClipboardImage", async (folder) => {
+  async function clipboardImage() {
     const mimeToExt = {
       "image/png": ".png",
       "image/jpeg": ".jpg",
@@ -393,12 +393,7 @@ function registerIPC() {
         const blob = await item.getType(supportedMime);
         const bytes = Buffer.from(await blob.arrayBuffer());
         if (!bytes.byteLength) continue;
-        const img = nativeImage.createFromBuffer(bytes);
-        const { width, height } = img.isEmpty() ? { width: 0, height: 0 } : img.getSize();
-        const name = await vault.savePastedImage(folder, bytes, {
-          extension: mimeToExt[supportedMime],
-        });
-        return { name, width, height };
+        return { bytes, type: supportedMime, extension: mimeToExt[supportedMime] };
       }
       const otherImageMime = types.find((m) => m.startsWith("image/"));
       if (otherImageMime) {
@@ -408,14 +403,22 @@ function registerIPC() {
         if (!img.isEmpty()) {
           const png = img.toPNG();
           if (png.byteLength) {
-            const { width, height } = img.getSize();
-            const name = await vault.savePastedImage(folder, png, { extension: ".png" });
-            return { name, width, height };
+            return { bytes: png, type: "image/png", extension: ".png" };
           }
         }
       }
     }
     return null;
+  }
+  handle("notebookClipboardImage", clipboardImage);
+  handle("saveClipboardImage", async (folder) => {
+    const image = await clipboardImage();
+    if (!image) return null;
+    const { bytes, extension } = image;
+    const img = nativeImage.createFromBuffer(bytes);
+    const { width, height } = img.isEmpty() ? { width: 0, height: 0 } : img.getSize();
+    const name = await vault.savePastedImage(folder, bytes, { extension });
+    return { name, width, height };
   });
   handle("importFiles", async (folder) => {
     const selected = await dialog.showOpenDialog(win, {

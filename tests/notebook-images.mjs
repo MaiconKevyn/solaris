@@ -94,8 +94,10 @@ await withApp(async (c) => {
       .then((s) => s.replace(/\s/g, "")),
     "AntesDepois",
   );
-  const choose = p.waitForEvent("filechooser");
   await c.btn("Inserir imagem").click();
+  await c.shot("imagem-vazia");
+  const choose = p.waitForEvent("filechooser");
+  await c.btn("Importar imagem").click();
   await (
     await choose
   ).setFiles({ name: "foto.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
@@ -158,6 +160,47 @@ await withApp(async (c) => {
       png,
     ),
   );
+});
+await withApp(async (c) => {
+  const book = newNotebook();
+  book.cells[0].source = "x = 1";
+  book.cells.push({ ...newCell("markdown"), source: "## End" });
+  await c.write(name, JSON.stringify(book));
+  await c.launch();
+  await c.open(name);
+  await c.btn("Inserir imagem").click();
+  const cells = async () => JSON.parse(await c.read(name)).cells;
+  await eventually(async () => {
+    const result = await cells();
+    assert.equal(result.length, 3);
+    assert.equal(result[1].metadata.solaris_image, true);
+    assert.equal(result[1].source, "");
+  });
+  const id = (await cells())[1].id;
+  await c.close();
+  const p = await c.launch();
+  await c.open(name);
+  const slot = p.locator("#cell-" + id);
+  await c.app.evaluate(({ clipboard }, png) => {
+    clipboard.read = async () => [{
+      types: ["image/png"],
+      getType: async () => new Blob([Buffer.from(png, "base64")], { type: "image/png" }),
+    }];
+  }, png);
+  await c.btn("Colar imagem").click();
+  await loaded(slot.locator("img"), 1);
+  await eventually(async () => {
+    const result = await cells();
+    assert.equal(result.length, 3);
+    assert.equal(result[1].id, id);
+    assert.equal(Object.values(result[1].attachments)[0]["image/png"], png);
+    assert.deepEqual([result[0], result[2]], book.cells);
+  });
+  await c.btn("Inserir imagem").click();
+  await eventually(async () => assert.equal(await p.locator(".nb-cell.active:focus").count(), 1));
+  await paste(p.locator(".nb-cell.active"));
+  await loaded(p.locator(".nb-image img").last());
+  assert.equal((await fs.readdir(c.root)).filter((f) => /\.(png|svg)$/.test(f)).length, 0);
 });
 console.log(
   "OK · imagens, colagem, arrastar, arquivo, ampliação, apresentação e cópia em outro perfil",

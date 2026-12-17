@@ -37,6 +37,7 @@ for (const action of [
   "importFiles",
   "savePastedImage",
   "saveClipboardImage",
+  "notebookClipboardImage",
   "saveDroppedHtml",
   "copyPath",
   "reveal",

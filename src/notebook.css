@@ -139,6 +139,31 @@
 .nb-table thead { color: var(--nb-result); border-bottom: 1px solid var(--line); }
 .nb-table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--fg) 5%, transparent); }
 .nb-table tbody tr:hover { background: var(--tint); }
+.nb-image-placeholder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.nb-cell.active .nb-image-placeholder { border-color: var(--accent); }
+.nb-image-placeholder button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: var(--tint);
+  color: var(--accent);
+  font: inherit;
+}
+.nb-image-placeholder button:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.nb-image-placeholder kbd { font: inherit; color: var(--muted); }
 .notebook .nb-image {
   display:block; max-width:100%; margin:auto; padding:0; cursor:zoom-in; background:transparent;
 }
