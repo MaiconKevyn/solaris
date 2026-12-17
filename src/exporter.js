@@ -3,7 +3,8 @@ import { restoreConnectors } from "./drawingGeometry.mjs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ShapeFace, shapeDefaults } from "./BoardShapes";
-import { fitShapeTitle } from "./boardTextFit";
+import { StickyText } from "./StickyNote";
+import { fitShapeTitle, fitText } from "./boardTextFit";
 import { Connections } from "./BoardConnections";
 import { canvasAreas } from "./CanvasNavigation";
 import { youtubeVideo } from "../desktop/youtube.mjs";
@@ -22,7 +23,7 @@ import {
   PAGE_STRIDE,
   boxScales,
 } from "./boardLayout.mjs";
-import { parseBoard } from "./Board";
+import { isDarkHex, parseBoard } from "./Board";
 
 function escapeHtml(text) {
   return String(text)
@@ -84,6 +85,8 @@ function wrapDocument(title, bodyHtml, prefs) {
     .export-box-head.full-title .export-box-title { grid-row: 2; overflow-wrap: anywhere; }
     .export-box-head.full-title .export-box-type { justify-self: end; }
     .export-box-body { padding: 12px; font-size: 13.5px; flex:1; min-height:0; overflow:hidden; }
+    .export-box-body[data-type="sticky"] { padding: 0; }
+    .export-box:has([data-type="sticky"]) { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
     .export-box-body[data-type="markdown"] { padding: 55px 14px 12px; }
     .export-box-body .prose { font: 13.5px/1.5 Georgia, serif; overflow-wrap:anywhere; }
     .export-box-body .prose :is(h1,h2,h3) { line-height:1.18; text-wrap:balance; }
@@ -152,6 +155,28 @@ function exportShape(node, { width, height }) {
     return parseFloat(frame.style.fontSize) === node.titleStyle.size ? markup : box.innerHTML;
   } finally {
     box.remove();
+  }
+}
+
+function exportSticky(node, layout, scales) {
+  const text = renderToStaticMarkup(React.createElement(StickyText, { node, canvas: layout === "canvas" }));
+  const source = node.sourcePage ? escapeHtml(node.file + " · " + t("p. {0}", node.sourcePage)) : "";
+  const quote = node.quote ? `<div style="font-family:Georgia,serif"><mark>“${escapeHtml(node.quote)}”</mark></div>` : "";
+  const markup = `<div style="padding:4px 14px 12px;overflow-wrap:anywhere;font:16px/1.4 -apple-system,sans-serif">${source ? "<small>" + source + "</small>" : ""}${quote}${text}</div>`;
+  if (layout === "grid") return markup;
+  const frame = document.createElement("div");
+  Object.assign(frame.style, {
+    position: "fixed", visibility: "hidden", width: Math.max(1, node.width - 2) + "px",
+    height: Math.max(1, node.height - 2 - Math.max(32, node.titleStyle.size * 1.65 + 9) * scales.chrome) + "px",
+  });
+  frame.innerHTML = markup;
+  document.body.appendChild(frame);
+  try {
+    fitText(scales.content, scale => { frame.firstChild.style.zoom = scale; },
+      () => frame.scrollWidth <= frame.clientWidth && frame.scrollHeight <= frame.clientHeight);
+    return frame.innerHTML;
+  } finally {
+    frame.remove();
   }
 }
 
@@ -231,9 +256,6 @@ export async function buildExportHtml({
           }
         }
         inner = await sceneToCleanSvg(scene);
-      } else if (node.type === "sticky") {
-        const source = node.sourcePage ? escapeHtml(node.file + " · " + t("p. {0}",node.sourcePage)) : "";
-        inner = `<div style="white-space:pre-wrap;overflow-wrap:anywhere;padding:12px"><small>${source}</small>${node.quote ? "<p><mark>"+escapeHtml(node.quote)+"</mark></p>" : ""}${escapeHtml(node.text)}</div>`;
       } else if (node.type === "code") {
         inner = renderToStaticMarkup(React.createElement("div", { style: { "--code-scale": node.codeZoom ?? 1 } },
           React.createElement(CodeContent, { code: node.text, language: node.language })));
@@ -298,6 +320,18 @@ export async function buildExportHtml({
       if (node.type === "shape") {
         const shape = exportShape(node, gridFrame?.boxes?.find(box => box.id === node.id) ?? node);
         cards.push(`<section class="export-shape"${position}>${shape}</section>`);
+        continue;
+      }
+      if (node.type === "sticky") {
+        const paper = node.backgroundColor || "#ffffff";
+        const color = isDarkHex(paper) ? "#fafaf8" : "#20221e";
+        const text = exportSticky(node, board.layout, scales);
+        cards.push(`<section class="export-box"${position}>
+          <div class="export-box-head" style="background:${paper};color:${color};zoom:${scales.chrome}">
+            <span class="export-box-title" style="width:100%;font-family:${titleFontFamily(font)};font-size:${size}px;text-align:${align}">${escapeHtml(node.title)}</span>
+          </div>
+          <div class="export-box-body" data-type="sticky" style="position:relative;background:${paper};color:${color}">${text}${renderAnnotationSvg(node.annotations)}</div>
+        </section>`);
         continue;
       }
       cards.push(`

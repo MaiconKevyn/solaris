@@ -45,3 +45,17 @@ test("abertura ignora atributos, intervalos e fontes inválidos", async () => {
     { from: 4, to: 5, style: { size: 24 } },
   ]);
 });
+
+test("limpar uma seleção preserva o destaque ao redor e limpar a nota restaura o padrão", async () => {
+  const { formatText, normalizeRuns } = await model;
+  const marked = formatText(base, 9, { from: 1, to: 8 }, "highlight", true);
+  const part = formatText(marked, 9, { from: 3, to: 6 }, "clear", {});
+  assert.deepEqual(normalizeRuns(part.titleRuns, 9, {}, []), [
+    { from: 1, to: 3, style: { highlight: true } },
+    { from: 6, to: 8, style: { highlight: true } },
+  ]);
+  assert.equal(part.ink, base.ink);
+  const defaults = { font: "hand", size: 21 };
+  assert.deepEqual(formatText(part, 9, { from: 3, to: 3 }, "clear", defaults),
+    { titleStyle: defaults, titleRuns: [], ink: "" });
+});

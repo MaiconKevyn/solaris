@@ -9,6 +9,7 @@ export const FONTS = {
   georgia: { label: "Georgia", css: "Georgia, serif" },
   helvetica: { label: "Helvetica Neue", css: "'Helvetica Neue', Helvetica, sans-serif" },
   menlo: { label: "Menlo", css: "Menlo, monospace" },
+  hand: { label: "Noteworthy", css: "Noteworthy, 'Bradley Hand', var(--ui, -apple-system), sans-serif" },
   times: { label: "Times New Roman", css: "'Times New Roman', serif" },
   verdana: { label: "Verdana", css: "Verdana, sans-serif" },
 };

@@ -24,7 +24,8 @@ await withApp(async (c) => {
       el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
   });
 
-  await sticky.focus();
+  await sticky.click();
+  await sticky.click();
   await sticky.press("End");
   await note.locator(".board-box-head").click({ position: { x: 9, y: 15 } });
   await p.mouse.move(2, 2);
@@ -32,7 +33,7 @@ await withApp(async (c) => {
   await c.shot("selected-box");
   await p.keyboard.press("Backspace");
   await note.waitFor({ state: "detached" });
-  assert.equal(await sticky.inputValue(), "abc");
+  assert.equal(await sticky.innerText(), "abc");
   await eventually(async () => {
     const saved = JSON.parse(await c.read(file));
     assert.deepEqual(saved.nodes.map((n) => n.id), ["post"]);
@@ -61,9 +62,10 @@ await withApp(async (c) => {
 
   await sticky.click();
   await sticky.click();
-  await sticky.evaluate((el) => el.setSelectionRange(1, 1));
+  await sticky.press("Meta+ArrowLeft");
+  await sticky.press("ArrowRight");
   await p.keyboard.press("Delete");
-  assert.equal(await sticky.inputValue(), "ac");
+  assert.equal(await sticky.innerText(), "ac");
   await p.keyboard.press("Escape");
   await p.keyboard.press("Backspace");
   await post.waitFor({ state: "detached" });

@@ -10,7 +10,7 @@ import ShapeEditor, { shapeFont } from "./ShapeEditor";
 import { formatText, normalizeRuns, segments, selectedStyle } from "./shapeText.mjs";
 import "./boardShapes.css";
 
-const textStyles = [
+export const textStyles = [
   { key: "bold", label: "Negrito", Icon: Bold, shortcut: "b" },
   { key: "italic", label: "Itálico", Icon: Italic, shortcut: "i" },
   { key: "underline", label: "Sublinhado", Icon: Underline, shortcut: "u" },
@@ -154,7 +154,7 @@ const shapeColors = [
   "#991b1b", "#9a3412", "#854d0e", "#166534", "#16365f", "#581c87",
 ];
 
-export function ShapeColor({ label, title, value, change, allowTransparent = false, mixed = false }) {
+export function ShapeColor({ label, title, value, change, allowTransparent = false, mixed = false, colors = shapeColors, automatic }) {
   const id = useId();
   const popover = useRef(null);
   const transparent = value === "transparent";
@@ -175,8 +175,10 @@ export function ShapeColor({ label, title, value, change, allowTransparent = fal
         <span className="transparent-sample" />{t("Transparente")}
         {transparent && <Check size={14} />}
       </button>}
+      {automatic && <button type="button" className="shape-color shape-clear-fill"
+        onClick={() => { automatic(); popover.current.hidePopover(); }}>{t("Automático")}</button>}
       <div className="shape-swatches">
-        {shapeColors.map(color => <button type="button" key={color} title={color} aria-label={color}
+        {colors.map(color => <button type="button" key={color} title={color} aria-label={color}
           aria-pressed={!mixed && color === value} style={{ backgroundColor: color }} onClick={() => apply(color)} />)}
       </div>
       <form onSubmit={e => {
@@ -218,6 +220,12 @@ export function ShapeToolbar({ node, viewport, zoom, update, edit, duplicate, re
       <button title={t("Duplicar")} onClick={duplicate}><Copy size={16}/></button>
       <button title={t("Excluir forma")} onClick={remove}><Trash2 size={16}/></button>
     </div>
+    <TextControls style={style} format={format} disableAlign={partial} />
+  </div>;
+}
+
+export function TextControls({ style, format, disableAlign = false, sizes = SIZES, toggles = textStyles }) {
+  return (
     <div className="shape-tools shape-text-tools">
       <select aria-label={t("Fonte")} title={t("Fonte")} value={style.font ?? ""}
         onChange={e => format("font", e.target.value)}>
@@ -228,9 +236,9 @@ export function ShapeToolbar({ node, viewport, zoom, update, edit, duplicate, re
       <select aria-label={t("Tamanho da fonte")} title={t("Tamanho da fonte")} value={style.size ?? ""}
         onChange={e => format("size", +e.target.value)}>
         {style.size === null && <option disabled value="">—</option>}
-        {SIZES.map(n => <option key={n}>{n}</option>)}
+        {sizes.map(n => <option key={n}>{n}</option>)}
       </select>
-      {textStyles.map(({ key, label, Icon, shortcut }) =>
+      {toggles.map(({ key, label, Icon, shortcut }) =>
         <button type="button" key={key} aria-label={t(label)} aria-pressed={style[key] === null ? "mixed" : !!style[key]}
           title={t(label) + (shortcut ? " (⌘" + shortcut.toUpperCase() + ")" : "")}
           onMouseDown={e => e.preventDefault()} onClick={() => format(key, !style[key])}>
@@ -239,9 +247,9 @@ export function ShapeToolbar({ node, viewport, zoom, update, edit, duplicate, re
       <div className="shape-alignment" role="group" aria-label={t("Alinhar texto")}>
         {ALIGNMENTS.map(({ value, label, Icon }) =>
           <button type="button" key={value} title={t(label)} aria-label={t(label)}
-            disabled={partial} aria-pressed={style.align === value} onMouseDown={e => e.preventDefault()}
+            disabled={disableAlign} aria-pressed={style.align === value} onMouseDown={e => e.preventDefault()}
             onClick={() => format("align", value)}><Icon size={16}/></button>)}
       </div>
     </div>
-  </div>;
+  );
 }

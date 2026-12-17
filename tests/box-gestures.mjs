@@ -113,7 +113,9 @@ await withApp(async c => {
   await p.keyboard.press("Meta+Shift+z");
   await eventually(async () => assert.equal((await box("sticky").boundingBox()).width, 305));
   const text = "Revisar o relatório com a equipe.\n".repeat(10);
-  await field.fill(text);
+  await field.click();
+  await field.press("Meta+a");
+  await p.keyboard.insertText(text);
   await resize("sticky", 120, 90);
   const fitted = await font();
   assert.ok(fitted > 0 && fitted < small);
@@ -126,7 +128,7 @@ await withApp(async c => {
   await c.close();
   const reopened = await c.launch();
   const restored = reopened.locator(".sticky-text");
-  assert.equal(await restored.inputValue(), text);
+  assert.equal(await restored.textContent(), text);
   await reopened.evaluate(() => document.fonts.ready);
   await eventually(async () => assert.equal(await restored.evaluate(el => parseFloat(getComputedStyle(el).fontSize)), fitted));
   console.log("OK · nove formatos compactos, post-it em 1 × 1, ampliação, desfazer, refazer e reabertura");

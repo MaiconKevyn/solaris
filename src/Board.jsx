@@ -1,3 +1,4 @@
+import { StickyPaper, StickyToolbar, stickyStyle } from "./StickyNote";
 import { ColorField } from "./StyleControls";
 import { DocumentZoom } from "./DocumentShell";
 import { BoardText, TextToolbar, boardTextStyle, resizeBoardText, textBounds } from "./BoardText";
@@ -176,6 +177,7 @@ function normalizeNode(raw, index) {
     }),
     ...(type === "shape" ? shapeStyle(raw) : { titleStyle: normalizeTitleStyle(raw.titleStyle) }),
     ...(type === "freeText" && boardTextStyle(raw)),
+    ...(type === "sticky" && stickyStyle(raw)),
     ...(Array.isArray(raw.annotations) && { annotations: raw.annotations.filter(validAnnotation) }),
     customTitle,
     title: typeof raw.title === "string" && (raw.title || customTitle) ? raw.title : fallbackTitle,
@@ -276,7 +278,7 @@ function BoxColorPicker({ color, dark, onChange }) {
   );
 }
 
-function isDarkHex(hex) {
+export function isDarkHex(hex) {
   if (!/^#[0-9a-f]{6}$/i.test(hex || "")) return null;
   const r = parseInt(hex.slice(1, 3), 16);
   const g = parseInt(hex.slice(3, 5), 16);
@@ -413,39 +415,6 @@ function BoxMarkdown({ id, update, select, ...props }) {
     update(id, { text: toggleTask(source, line) }, true);
   }, [id, update, select]);
   return <Preview {...props} onTask={update ? toggle : undefined} compact />;
-}
-
-function StickyPaper({ node, scale, onSource, update }) {
-  const paper = useRef(null);
-  const field = useRef(null);
-  useLayoutEffect(() => {
-    const el = paper.current;
-    const text = field.current;
-    if (scale == null) {
-      el.style.removeProperty("--paper-scale");
-      return;
-    }
-    // Measure after the board has laid out its header, including on first open.
-    // Observe the frame, not the padding or text we're about to change.
-    const observer = new ResizeObserver(() => fitText(scale,
-      value => el.style.setProperty("--paper-scale", value),
-      () => fitsFrame(text) && fitsFrame(el)));
-    observer.observe(el.parentElement);
-    return () => observer.disconnect();
-  }, [scale, node.text, node.quote, node.file, node.sourcePage]);
-
-  return (
-    <div className="sticky-paper" data-fit={scale != null ? "" : undefined} ref={paper}>
-      {node.file && node.sourcePage && <button className="sticky-source" title={node.file}
-        onClick={() => onSource(node)}>
-        <FileText size="1em"/><span>{node.file.split("/").pop()} · {t("p. {0}",node.sourcePage)}</span><ExternalLink size="1em"/>
-      </button>}
-      {node.quote && <blockquote><mark>“{node.quote}”</mark></blockquote>}
-      <textarea ref={field} className="sticky-text" aria-label={t("Texto do post-it")}
-        placeholder={t("Escreva uma ideia…")} value={node.text}
-        onChange={e => update(node.id, { text: e.target.value })}/>
-    </div>
-  );
 }
 
 function BoardCode({ node, update, editing, previewEvents, editorRef, isGrid }) {
@@ -585,6 +554,8 @@ export default function Board({
     setWorkspace("map");
     return ()=>setWorkspace("");
   },[inMap,setWorkspace]);
+  const [stickySession, setStickySession] = useState(null);
+  const [stickyRevision, setStickyRevision] = useState(0);
   const [shapeSession, setShapeSession] = useState(null);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [editingId, setEditingId] = useState(null);
@@ -1193,12 +1164,14 @@ export default function Board({
     setUndoStack((u) => u.slice(0, -1));
     const current = boardRef.current;
     setRedoStack((r) => [...r, current]);
+    setStickyRevision(r => r + 1);
     replaceBoard(prev);
     persist(prev);
   };
 
   const handleRedo = () => {
     if (!redoStack.length) return;
+    setStickyRevision(r => r + 1);
     const next = redoStack[redoStack.length - 1];
     setRedoStack((r) => r.slice(0, -1));
     const current = boardRef.current;
@@ -1967,6 +1940,7 @@ export default function Board({
   const selectedNode = selectedIds.size === 1 && !connectMode && !linkDrag &&
     pointerTool === "select" && board.nodes.find(n => selectedIds.has(n.id));
   const selectedNote = freeCanvas && selectedNode?.type === "markdown" && selectedNode;
+  const selectedSticky = selectedNode?.type === "sticky" && selectedNode;
   const selectedShape = selectedNode?.type === "shape" && selectedNode;
   const textSizeControl = node => (
     <BoxTextSize zoom={node.markdownZoom}
@@ -2310,6 +2284,10 @@ export default function Board({
           edit={() => setEditingId(selectedNode.id)}
           duplicate={() => duplicateNodes(selectedIds)}
           remove={() => removeNode(selectedNode.id)} />}
+        {selectedSticky && <StickyToolbar key={selectedSticky.id} node={selectedSticky} viewport={viewportRef}
+          zoom={zoom} canvas={freeCanvas} dark={isDarkHex(selectedSticky.backgroundColor) ?? dark}
+          session={stickySession?.id === selectedSticky.id ? stickySession : null}
+          changePaper={backgroundColor => updateNode(selectedSticky.id, { backgroundColor }, true)} />}
         {selectedShape && <ShapeToolbar node={selectedShape} viewport={viewportRef} zoom={zoom}
           session={shapeSession?.id === selectedShape.id ? shapeSession : null}
           update={patch => updateNode(selectedShape.id, patch, true)}
@@ -3007,7 +2985,8 @@ export default function Board({
             settings={annotationTools.settings} items={node.annotations} editing={annotating && !spaceDown}
             onChange={(items, history = true) => updateNode(node.id, { annotations: items }, history)} />}
           {node.type === "sticky" && <StickyPaper node={node} scale={scales?.content}
-            onSource={onSource} update={updateNode} />}
+            canvas={freeCanvas} selected={selectedSticky === node} revision={stickyRevision}
+            setSession={setStickySession} onSource={onSource} update={updateNode} />}
           {node.type === "excalidraw" && (
             <DrawingViewport
               active={framing}

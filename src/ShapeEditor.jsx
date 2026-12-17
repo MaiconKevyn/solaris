@@ -9,7 +9,8 @@ import { editRuns, formatText, segments, selectedStyle } from "./shapeText.mjs";
 export function shapeFont(style, baseSize) {
   const decoration = [style.underline && "underline", style.strike && "line-through"].filter(Boolean).join(" ");
   return {
-    fontFamily: titleFontFamily(style.font), fontSize: baseSize ? style.size / baseSize + "em" : style.size, color: style.ink,
+    fontFamily: titleFontFamily(style.font), fontSize: baseSize ? style.size / baseSize + "em" : style.size, color: style.ink || "inherit",
+    backgroundColor: style.highlight ? "#ffc92880" : "",
     fontWeight: style.bold === undefined ? 600 : style.bold ? 700 : 400,
     fontStyle: style.italic ? "italic" : "normal", textDecorationLine: decoration || "none",
   };
@@ -29,9 +30,9 @@ const appearance = StateField.define({
     });
     return { ...value, titleRuns };
   },
-  provide: field => EditorView.decorations.compute([field], state => {
+  provide: field => EditorView.decorations.compute([field, "doc"], state => {
     const { titleRuns, titleStyle, ink } = state.field(field);
-    if (!titleRuns.length) return Decoration.none;
+    if (!titleRuns.length && !titleStyle.highlight) return Decoration.none;
     const marks = [];
     const css = document.createElement("span").style;
     for (const { from, to, style } of segments(state.doc.length, titleRuns)) {
@@ -43,7 +44,7 @@ const appearance = StateField.define({
   }),
 });
 
-export default function ShapeEditor({ node, editorRef, setSession, update, finish, toggles }) {
+export default function ShapeEditor({ node, editorRef, setSession, update, finish, toggles, sticky = false }) {
   const callbacks = useRef();
   callbacks.current = { update, finish };
   useLayoutEffect(() => {
@@ -54,9 +55,25 @@ export default function ShapeEditor({ node, editorRef, setSession, update, finis
       view.dispatch({ effects: setFormat.of(next), annotations: isolateHistory.of("full") });
       if (focus) view.focus();
     }
+    function toggleList(numbered) {
+      const { doc, selection } = view.state;
+      const { from, to } = selection.main;
+      const first = doc.lineAt(from).number;
+      const last = doc.lineAt(Math.max(from, to - 1)).number;
+      const lines = Array.from({ length: last - first + 1 }, (_, i) => doc.line(first + i));
+      const remove = lines.every(line => (numbered ? /^\d+\. / : /^• /).test(line.text));
+      view.dispatch({
+        changes: lines.map(({ from, text }, index) => ({
+          from, to: from + (text.match(/^(?:•|\d+\.) /)?.[0].length || 0),
+          insert: remove ? "" : numbered ? (index + 1) + ". " : "• ",
+        })),
+        annotations: isolateHistory.of("full"),
+      });
+      view.focus();
+    }
     function publish(state) {
       const { from, to } = state.selection.main;
-      setSession({ id, from, to, format });
+      setSession({ id, from, to, format, toggleList });
     }
     const view = new EditorView({
       parent: editorRef.current,
@@ -64,8 +81,10 @@ export default function ShapeEditor({ node, editorRef, setSession, update, finis
       selection: { anchor: title.length },
       extensions: [
         appearance.init(() => ({ titleStyle, ink, titleRuns })),
-        history(), EditorView.lineWrapping, placeholder(t("Título")),
-        EditorView.contentAttributes.of({ class: "shape-title", "aria-label": t("Título da forma") }),
+        history(), EditorView.lineWrapping, placeholder(t(sticky ? "Escreva uma ideia…" : "Título")),
+        EditorView.contentAttributes.of(sticky
+          ? { class: "sticky-text", "aria-label": t("Texto do post-it"), role: "textbox", "aria-multiline": "true" }
+          : { class: "shape-title", "aria-label": t("Título da forma") }),
         invertedEffects.of(tr => tr.startState.field(appearance) !== tr.state.field(appearance)
           ? [setFormat.of(tr.startState.field(appearance))] : []),
         keymap.of([
@@ -95,7 +114,7 @@ export default function ShapeEditor({ node, editorRef, setSession, update, finis
       ],
     });
     publish(view.state);
-    view.focus();
+    if (!sticky) view.focus();
     return () => {
       setSession(previous => previous?.id === id ? null : previous);
       view.destroy();
@@ -105,6 +124,6 @@ export default function ShapeEditor({ node, editorRef, setSession, update, finis
   return <div className="shape-editor" ref={editorRef}
     onMouseDown={event => event.stopPropagation()}
     onBlur={event => {
-      if (!event.relatedTarget?.closest(".shape-toolbar")) finish();
+      if (!sticky && !event.relatedTarget?.closest(".shape-toolbar")) finish();
     }}/>;
 }

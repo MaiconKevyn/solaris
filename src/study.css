@@ -288,25 +288,32 @@
   gap: calc(10px * var(--paper-scale));
   color: var(--fg);
 }
-.sticky-paper textarea {
+.sticky-body {
   flex: 1;
+  min-height: 0;
   width: 100%;
-  min-height: 1.5em;
-  resize: none;
   padding: calc(2px * var(--paper-scale));
-  background: transparent;
-  border: none;
-  font:
-    calc(18px * var(--paper-scale))/1.45 "Noteworthy",
-    "Bradley Hand",
-    var(--ui);
+  overflow: auto;
+}
+.sticky-paper[data-fit] .sticky-body { scrollbar-width: none; }
+.sticky-body :is(.shape-editor, .cm-editor, .cm-scroller, .sticky-text) {
+  min-height: 100%;
+  text-align: inherit;
+  text-decoration-line: inherit;
+}
+.sticky-body .shape-editor { display: grid; grid-template-columns: minmax(0, 1fr); }
+.sticky-body .sticky-text {
+  caret-color: currentColor;
+  padding: 0;
   outline: none;
 }
-/* A scrollbar would change line wrapping during the fit calculation. */
-.sticky-paper[data-fit] textarea { scrollbar-width: none; }
-.sticky-paper textarea::placeholder {
+.sticky-body > .sticky-text:empty::before {
+  content: attr(data-placeholder);
   color: var(--muted);
 }
+.sticky-toolbar .sticky-actions { display: flex; gap: 4px; margin-left: auto; }
+.sticky-toolbar .shape-text-tools { justify-content: flex-start; }
+.sticky-toolbar .shape-tools .shape-color { gap: 7px; }
 .sticky-source {
   display: flex;
   align-items: center;

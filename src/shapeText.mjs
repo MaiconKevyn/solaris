@@ -1,6 +1,6 @@
 // Offsets use UTF-16, like String.slice and CodeMirror. Runs only store
 // differences from the shape's base style and never contain markup.
-const attributes = ["bold", "italic", "underline", "strike", "font", "size", "ink"];
+const attributes = ["bold", "italic", "underline", "strike", "highlight", "font", "size", "ink"];
 
 function append(runs, from, to, style) {
   if (to <= from || !Object.keys(style).length) return;
@@ -55,6 +55,16 @@ export function selectedStyle({ titleStyle, ink, titleRuns }, length, { from, to
 }
 
 export function formatText({ titleStyle, ink, titleRuns = [] }, length, { from, to }, key, value) {
+  if (key === "clear") {
+    const whole = from === to || (from === 0 && to === length);
+    if (whole) return { titleStyle: value, ink: "", titleRuns: [] };
+    const runs = [];
+    for (const run of titleRuns) {
+      append(runs, run.from, Math.min(from, run.to), run.style);
+      append(runs, Math.max(to, run.from), run.to, run.style);
+    }
+    return { titleStyle, ink, titleRuns: runs };
+  }
   const runs = [];
   const whole = from === to || (from === 0 && to === length) || key === "align";
   if (whole) {
