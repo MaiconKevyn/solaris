@@ -43,10 +43,6 @@
   margin-top:10px; font:italic clamp(18px,2.4cqi,23px)/1.32 var(--nb-book);
   color:color-mix(in srgb,var(--fg) 78%,var(--muted)); text-wrap:balance;
 }
-.nb-chapter::after {
-  content:""; flex:0 0 21%; max-width:255px; align-self:center; aspect-ratio:300/185;
-  background:var(--ink); mask:url("./notebookSun.svg") center / contain no-repeat;
-}
 .notebook .prose .nb-chapter .nb-chapter-copy h2,
 .notebook .prose .nb-section h3 {
   margin:0; padding:0; border:0; text-wrap:balance; color:var(--fg);
@@ -75,9 +71,6 @@
 @container notebook (min-width:870px) {
   .notebook[data-reader=true] .nb-cell .nb-book-text::before {position:absolute;left:-65px;top:5px}
   .notebook[data-reader=true] .nb-cell .nb-chapter {margin-inline:-86px -14px}
-}
-@container (width < 760px) {
-  .nb-chapter::after {display:none}
 }
 @container (width < 480px) {
   .nb-chapter {display:block;padding-block:16px}
