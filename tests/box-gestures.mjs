@@ -107,7 +107,7 @@ await withApp(async c => {
   await c.shot("boxes-compactos");
   await resize("sticky", 1, 1);
   await resize("sticky", 305, 202);
-  assert.ok(await font() > original);
+  await eventually(async () => assert.equal(await font(), original));
   await p.keyboard.press("Meta+z");
   await eventually(async () => assert.equal((await box("sticky").boundingBox()).width, 1));
   await p.keyboard.press("Meta+Shift+z");

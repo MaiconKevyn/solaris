@@ -191,7 +191,7 @@ export function contentScale(width, height, baseWidth, baseHeight) {
 // Scale the contents independently of the frame, handles and connection ports.
 export function boxScales({ type, width, height }) {
   const chrome = Math.min(1, width / 220, height / 150);
-  if (type === "sticky") return { chrome, content: contentScale(width, height, 265, 205) };
+  if (type === "sticky") return { chrome, content: 1 };
   if (type === "markdown") {
     return { chrome, content: Math.min(width / 220, height / 150, contentScale(width, height, 320, 240)) };
   }

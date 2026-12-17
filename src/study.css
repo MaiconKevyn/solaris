@@ -284,15 +284,15 @@
   display: flex;
   flex-direction: column;
   --paper-scale: 1;
-  padding: calc(4px * var(--paper-scale)) calc(14px * var(--paper-scale)) calc(12px * var(--paper-scale));
-  gap: calc(10px * var(--paper-scale));
+  padding: calc(2px * var(--paper-scale)) calc(5px * var(--paper-scale));
+  gap: calc(6px * var(--paper-scale));
   color: var(--fg);
 }
 .sticky-body {
   flex: 1;
   min-height: 0;
   width: 100%;
-  padding: calc(2px * var(--paper-scale));
+  padding: calc(1px * var(--paper-scale));
   overflow: auto;
 }
 .sticky-paper[data-fit] .sticky-body { scrollbar-width: none; }

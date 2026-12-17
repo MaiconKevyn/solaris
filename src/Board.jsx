@@ -2,7 +2,7 @@ import { StickyPaper, StickyToolbar, stickyStyle } from "./StickyNote";
 import { ColorField } from "./StyleControls";
 import { DocumentZoom } from "./DocumentShell";
 import { BoardText, TextToolbar, boardTextStyle, resizeBoardText, textBounds } from "./BoardText";
-import { fitText } from "./boardTextFit";
+import { compactTextBox, fitText } from "./boardTextFit";
 import { ShapeFace, ShapeLayer, ShapeMenu, ShapeToolbar, isShapeTool, shapeDefaults, shapeStyle } from "./BoardShapes";
 import { toggleTask } from "./noteNavigation";
 import { createPortal } from "react-dom";
@@ -1942,6 +1942,11 @@ export default function Board({
   const selectedNote = freeCanvas && selectedNode?.type === "markdown" && selectedNode;
   const selectedSticky = selectedNode?.type === "sticky" && selectedNode;
   const selectedShape = selectedNode?.type === "shape" && selectedNode;
+  const fitToText = isSpatial && (selectedShape?.title || selectedSticky?.text || "").trim() ? () => {
+    const box = viewportRef.current.querySelector(".board-box.selected");
+    const patch = compactTextBox(box, selectedNode, zoom);
+    if (patch) updateNode(selectedNode.id, patch, true);
+  } : null;
   const textSizeControl = node => (
     <BoxTextSize zoom={node.markdownZoom}
       change={value => updateNode(node.id, { markdownZoom: clampDocumentZoom(value) }, true)} />
@@ -2284,11 +2289,11 @@ export default function Board({
           edit={() => setEditingId(selectedNode.id)}
           duplicate={() => duplicateNodes(selectedIds)}
           remove={() => removeNode(selectedNode.id)} />}
-        {selectedSticky && <StickyToolbar key={selectedSticky.id} node={selectedSticky} viewport={viewportRef}
+        {selectedSticky && <StickyToolbar fit={fitToText} key={selectedSticky.id} node={selectedSticky} viewport={viewportRef}
           zoom={zoom} canvas={freeCanvas} dark={isDarkHex(selectedSticky.backgroundColor) ?? dark}
           session={stickySession?.id === selectedSticky.id ? stickySession : null}
           changePaper={backgroundColor => updateNode(selectedSticky.id, { backgroundColor }, true)} />}
-        {selectedShape && <ShapeToolbar node={selectedShape} viewport={viewportRef} zoom={zoom}
+        {selectedShape && <ShapeToolbar fit={fitToText} node={selectedShape} viewport={viewportRef} zoom={zoom}
           session={shapeSession?.id === selectedShape.id ? shapeSession : null}
           update={patch => updateNode(selectedShape.id, patch, true)}
           edit={() => setEditingId(selectedShape.id)}

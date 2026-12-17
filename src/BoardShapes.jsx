@@ -1,11 +1,11 @@
 import { ColorField } from "./StyleControls";
 import React, { useId, useLayoutEffect, useRef, useState } from "react";
-import { Bold, Check, Circle, Copy, Diamond, Italic, Pencil, RectangleHorizontal,
+import { Bold, Check, Circle, Copy, Diamond, Italic, Pencil, RectangleHorizontal, Shrink,
   Shapes, Square, Strikethrough, Trash2, Underline } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
 import { useFloatingToolbar } from "./CanvasTools";
 import { ALIGNMENTS, FONTS, SIZES, normalizeTitleStyle } from "./BoxTitleSettings";
-import { fitShapeTitle } from "./boardTextFit";
+import { fitShapeTitle, shapePadding } from "./boardTextFit";
 import ShapeEditor, { shapeFont } from "./ShapeEditor";
 import { formatText, normalizeRuns, segments, selectedStyle } from "./shapeText.mjs";
 import "./boardShapes.css";
@@ -80,17 +80,19 @@ export function ShapeFace({ node, edit, ...editor }) {
   const frame = useRef(null);
   useLayoutEffect(() => {
     const el = frame.current;
-    const reference = shapeDefaults(node.shape);
-    const fit = () => fitShapeTitle(el, node.titleStyle.size, reference);
+    const fit = () => fitShapeTitle(el, node.titleStyle.size);
     const observer = new ResizeObserver(fit);
     observer.observe(el);
-    return () => observer.disconnect();
+    document.fonts.addEventListener("loadingdone", fit);
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener("loadingdone", fit);
+    };
   }, [node.shape, node.title, node.titleStyle, node.titleRuns, edit]);
 
-  // Inscribed rectangles keep the corners of the text clear of the outline.
-  const margin = node.shape === "diamond" ? 25 : node.shape === "ellipse" ? 15 : 5;
-  const stroke = node.stroke === "transparent" ? 0 : node.weight / 2;
-  const inset = `min(40%, calc(${margin}% + ${stroke}px))`;
+  const { fraction, x, y } = shapePadding(node);
+  const pad = px => `min(40%, calc(${fraction * 100}% + ${px}px))`;
+  const inset = `${pad(y)} ${pad(x)}`;
   const font = shapeFont({ ...titleStyle, ink });
   // Decorations on a parent cannot be removed by a child span.
   if (titleRuns?.length) font.textDecorationLine = "none";
@@ -106,6 +108,7 @@ export function ShapeFace({ node, edit, ...editor }) {
             <span key={from} style={shapeFont({ ...titleStyle, ink, ...style }, titleStyle.size)}>
               {title.slice(from, to)}
             </span>) : title}
+          {title.endsWith("\n") && <br/>}
         </span>}
     </div>
   </>;
@@ -196,7 +199,13 @@ export function ShapeColor({ label, title, value, change, allowTransparent = fal
   </>;
 }
 
-export function ShapeToolbar({ node, viewport, zoom, update, edit, duplicate, remove, session }) {
+export function FitTextButton({ fit }) {
+  if (!fit) return null;
+  return <button type="button" title={t("Ajustar ao texto")} aria-label={t("Ajustar ao texto")}
+    onClick={fit}><Shrink size={16}/></button>;
+}
+
+export function ShapeToolbar({ node, viewport, zoom, update, edit, duplicate, remove, session, fit }) {
   const bar = useFloatingToolbar(node, viewport, zoom);
   const range = session ?? { from: 0, to: 0 };
   const partial = range.from !== range.to && range.to - range.from < node.title.length;
@@ -217,6 +226,7 @@ export function ShapeToolbar({ node, viewport, zoom, update, edit, duplicate, re
         onChange={e => update({ weight: +e.target.value })}>
         {[1, 2, 3, 5, 8].map(n => <option key={n} value={n}>{n} px</option>)}
       </select>
+      <FitTextButton fit={fit} />
       <button title={t("Duplicar")} onClick={duplicate}><Copy size={16}/></button>
       <button title={t("Excluir forma")} onClick={remove}><Trash2 size={16}/></button>
     </div>

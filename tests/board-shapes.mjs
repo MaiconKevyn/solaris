@@ -47,9 +47,7 @@ for (const layout of ["canvas", "pages", "grid"]) {
     await title.blur();
     const faceStyle = el => {
       const css = getComputedStyle(el);
-      const frame = el.closest(".board-box");
-      const scale = 2 / (156 / frame.clientWidth + 156 / frame.clientHeight);
-      return [css.fontFamily, Math.round(parseFloat(css.fontSize) / scale),
+      return [css.fontFamily, parseFloat(css.fontSize),
         css.fontWeight, css.fontStyle, css.textDecorationLine, css.textAlign];
     };
     const expected = ["Georgia, serif", 24, "700", "italic", "underline", "right"];
@@ -145,7 +143,7 @@ for (const layout of ["canvas", "pages", "grid"]) {
         const doc = new DOMParser().parseFromString(html, "text/html");
         return parseFloat(doc.querySelector(".shape-label").style.fontSize);
       }, html);
-      assert.ok(exportedSize > 24);
+      assert.equal(exportedSize, 24);
       assert.match(html, /<rect[^>]+fill="transparent"[^>]+stroke="transparent"/);
       for (const rule of ["font-family:Georgia, serif", "font-weight:700", "font-style:italic",
         "text-decoration-line:underline", "text-align:right"]) assert.ok(html.replaceAll(": ", ":").includes(rule), rule);
@@ -249,17 +247,17 @@ await withApp(async c => {
   for (const shape of shapes) {
     const box = p.locator(`.board-box[data-node-id="${shape}"]`);
     const initial = await check(box);
-    assert.ok(initial > 20, `${shape}: ${initial}px`);
+    assert.equal(initial, 20, shape);
     await resize(box, 125, 125);
-    await eventually(async () => assert.ok(Math.abs(await check(box) * 2 - initial) < 0.1, shape));
+    await eventually(async () => assert.equal(await check(box), initial, shape));
     await resize(box, 250, 250);
     await eventually(async () => assert.equal(await check(box), initial));
     await box.dblclick();
     await eventually(async () => assert.equal(await check(box, true), initial));
     await box.locator(".shape-title").press("Escape");
     await resize(box, 80, 80);
-    const small = initial * 80 / 250;
-    await eventually(async () => assert.ok(Math.abs(await check(box) - small) < 0.1, shape));
+    const small = await check(box);
+    assert.ok(small <= initial && small >= 16, shape);
     await box.dblclick();
     const editor = box.locator(".shape-title");
     await editor.fill(longTitle);

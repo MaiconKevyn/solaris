@@ -234,9 +234,6 @@
 .free-canvas .board-box[data-type="sticky"] { border-radius: 7px; box-shadow: var(--canvas-shadow); }
 .free-canvas .board-box[data-type="sticky"]:not([data-custom-title]) .board-box-head { padding-block: 3px; }
 .free-canvas .board-box[data-type="sticky"]:not([data-custom-title]) .box-title-input:not(:focus) { opacity: 0; }
-.free-canvas .sticky-body {
-  padding-inline: calc(4px * var(--paper-scale));
-}
 .free-canvas .box-resize-handle[data-direction="se"] { background: transparent; }
 .board-box[data-type="freeText"].selected .box-resize-handle[data-direction],
 .free-canvas .board-box.selected .box-resize-handle:is([data-direction="se"],[data-direction="sw"],[data-direction="ne"],[data-direction="nw"]) {
