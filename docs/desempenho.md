@@ -376,7 +376,7 @@ Executar os testes aplicáveis à mudança e acrescentar os novos cenários desc
 2. Executar `npm test`, gerar o pacote com `npm run package:mac` e preservar o compilador Tectonic da instalação funcional quando presente. Usar perfis temporários e apontar `SOLARIS_BINARY` para o executável absoluto do pacote.
 3. Repetir os cenários afetados no pacote assinado. Conferir o conteúdo após reabrir e pelo menos uma sequência de interação real. Para testes de execução Python, usar apenas exemplos controlados.
 4. Comparar cada meta com a referência. Registrar falhas intermitentes, tentativas e resultados inconclusivos. Bloquear uma entrega que perca dados, sobrescreva alterações externas, troque conteúdo entre abas ou introduza travamentos persistentes.
-5. Confirmar commit e hash remoto. Preservar a instalação anterior, fechar o aplicativo normalmente, atualizar e reabrir. Conferir assinatura, versões interna e externa, igualdade do `app.asar` e caminho do processo.
+5. Confirmar commit e hash remoto e executar `npm run install:mac`. O instalador preserva a versão anterior até conferir assinatura, versões interna e externa, igualdade do `app.asar`, abertura em perfil temporário e caminho do processo reaberto. Ao concluir, mantém somente a instalação atual.
 6. Se houver regressão grave, interromper a publicação ou restaurar o pacote funcional. Preservar os documentos, versões, preferências e rascunhos. Invalidar apenas caches reconstruíveis e verificar a recuperação em perfil temporário antes de prosseguir.
 
 ### Modelo de registro por cenário

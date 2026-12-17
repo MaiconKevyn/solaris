@@ -139,6 +139,10 @@ open release/Solaris-darwin-*/Solaris.app
 
 O pacote usa assinatura ad hoc para uso local. O repositório contém o código, o lockfile, o ícone e a receita de empacotamento. O primeiro build precisa de internet para baixar as dependências.
 
+Para atualizar o Mac, teste o pacote em perfil temporário, encerre o teste e execute `npm run install:mac` após confirmar o push. Se o Solaris já inclui o compilador LaTeX, gere o pacote com `SOLARIS_TECTONIC="$HOME/Applications/Solaris.app/Contents/Resources/tectonic" npm run package:mac`.
+
+O instalador fecha o Solaris normalmente e verifica a nova instalação em `~/Applications/Solaris.app`. Depois de testar a abertura em perfil temporário e reabrir o app, apaga o pacote gerado e a versão anterior. Se a nova versão falhar na validação, o instalador tenta restaurar a anterior. Uma troca interrompida pode deixar a cópia em `~/Applications/.solaris-install.noindex/previous`. Nesse caso, recupere a instalação antes de repetir a troca.
+
 ## Verificar
 
 ```sh
