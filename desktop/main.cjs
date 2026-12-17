@@ -17,6 +17,7 @@ const fs = require("node:fs/promises");
 const { videoMime } = require("./documentFormats.mjs");
 const { videoResponse } = require("./video.cjs");
 const { videoCatalog } = require("./videoCatalog.cjs");
+const { setPreviewWidth } = require("./htmlPreview.mjs");
 const os = require("node:os");
 const path = require("node:path");
 const { execFile } = require("node:child_process");
@@ -68,12 +69,18 @@ const send = (command) => win?.webContents.send("solaris:command", command);
 // Synchronize the sandboxed preview’s scroll position with its annotation layer.
 const htmlZoomBridge = `<style>svg[data-solaris-annotations]{display:none!important}</style><script>
 (() => {
+const setPreviewWidth = ${setPreviewWidth};
+window.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !event.defaultPrevented && !event.repeat && !event.isComposing)
+    window.parent.postMessage({ type: "solaris:preview-escape" }, "*");
+});
 const reportScroll = () => window.parent.postMessage({
   type: "solaris:document-scroll", x: window.scrollX, y: window.scrollY
 }, "*");
 window.addEventListener("scroll", reportScroll, {passive: true});
 window.addEventListener("message", (event) => {
   if (event.source !== window.parent) return;
+  if (event.data?.type === "solaris:preview-width") setPreviewWidth(document, event.data.expand === true);
   if (event.data?.type === "solaris:read-scroll") reportScroll();
   if (event.data?.type === "solaris:scroll-by" && Number.isFinite(event.data.x) && Number.isFinite(event.data.y)) {
     window.scrollBy(event.data.x, event.data.y);
@@ -706,7 +713,10 @@ else
         (wc, permission, callback, details) => callback(permission === "fullscreen" &&
           wc === win?.webContents && (details.isMainFrame
             ? details.requestingUrl === "solaris://app/index.html"
-            : details.requestingUrl.startsWith("https://www.youtube-nocookie.com/embed/"))),
+            : details.requestingUrl.startsWith("https://www.youtube-nocookie.com/embed/") ||
+              details.requestingUrl === "about:srcdoc" ||
+              (details.requestingUrl.startsWith(`solaris://vault/${vault.id}/`) &&
+                new URL(details.requestingUrl).searchParams.get("documentZoom") === "1"))),
       );
       session.defaultSession.webRequest.onBeforeRequest(
         { urls: ["http://*/*", "https://*/*"] },

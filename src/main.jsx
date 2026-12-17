@@ -3058,6 +3058,7 @@ function App() {
                   <Suspense fallback={<p className="hint">{t("Abrindo…")}</p>}>
                     <HtmlViewer
                       key={file.viewId}
+                      pageLayout={mdLayout}
                       revision={draft.current()?.revision}
                       vault={vault.id}
                       vaultName={vault.storageKey}

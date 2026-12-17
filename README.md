@@ -105,7 +105,8 @@ O ambiente fica fora do app e é preservado nas atualizações. O teste `npm run
 
 - **Laser** fica à esquerda do zoom em todos os documentos. Pressione **L** fora dos campos de edição, arraste para apontar e use **S** para alternar o holofote. **Esc** desliga a ferramenta. O traço desaparece sem entrar no arquivo.
 - **Zoom** mostra a escala do documento. Use as lupas ou **⌘ +** e **⌘ −**. Clique no percentual ou pressione **⌘ 0** para voltar a 100%. Um box pode ter escala própria.
-- **Centralizado**, **Amplo** e **Largura total** controlam a coluna de leitura ou a área de visualização. **Tela cheia** oculta a navegação sem trocar a largura. Use **Esc** para sair depois de fechar menus e laser.
+- **Centralizado**, **Amplo** e **Largura total** controlam a coluna de leitura ou a área de visualização. **Tela cheia** oculta a navegação e preserva a largura escolhida ao sair. Use **Esc** para sair depois de fechar menus e laser.
+- **HTML** usa a largura disponível em **Largura total** e em **Tela cheia**, reduzindo as margens de páginas centralizadas. Páginas anotadas mantêm a disposição do conteúdo sob os traços. Para ampliar só o vídeo, use o controle de tela cheia do player. **Esc** volta ao HTML e outro **Esc** sai da tela cheia do documento.
 - **Formato** na nota Markdown reúne alinhamento, fonte e entrelinha. Essas escolhas ficam no perfil local.
 - **CSV, JSON e TXT** têm prévia somente para leitura em UTF-8. O limite é 256 KiB. A tabela exibe até 200 linhas e 32 colunas, com até 2.048 caracteres por campo. O JSON conserva a representação original. Para acessar o arquivo inteiro, use o botão do Finder.
 

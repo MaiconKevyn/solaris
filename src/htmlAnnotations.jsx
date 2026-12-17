@@ -9,10 +9,10 @@ export function readHtmlMarks(body) {
   const match = record.exec(body);
   if (match) {
     try {
-      const { items, pageWidth, initialZoom } = JSON.parse(decodeURIComponent(match[1]));
+      const { items, pageWidth, initialZoom, expand } = JSON.parse(decodeURIComponent(match[1]));
       if (Array.isArray(items) && items.every(validAnnotation) && pageWidth > 0 && Number.isFinite(pageWidth) && initialZoom > 0 && Number.isFinite(initialZoom)) {
         return { source: body.slice(0, match.index) + body.slice(match.index + match[0].length),
-          items, layout: { pageWidth, initialZoom } };
+          items, layout: { pageWidth, initialZoom, expand } };
       }
     } catch { /* Preserve an unrecognized record as part of the source. */ }
   }

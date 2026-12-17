@@ -1,4 +1,5 @@
-import { DocumentZoom } from "./DocumentShell";
+import { DocumentZoom, runTool, useDocumentFullscreen } from "./DocumentShell";
+import { setPreviewWidth } from "../desktop/htmlPreview.mjs";
 import AnnotationLayer from "./AnnotationLayer";
 import AnnotationToolbar, { useAnnotationTools } from "./AnnotationToolbar";
 import { readHtmlMarks, writeHtmlMarks } from "./htmlAnnotations";
@@ -69,7 +70,13 @@ export function PdfViewer({ vault, file, boards, onPinToBoard }) {
   );
 }
 
+function leaveFullscreen() {
+  if (document.fullscreenElement?.matches(".html-iframe")) document.exitFullscreen();
+  else if (document.querySelector(".universal-tools[data-full=true]")) runTool("fullscreen");
+}
+
 export function HtmlViewer({
+  pageLayout,
   vault,
   vaultName,
   revision,
@@ -85,6 +92,8 @@ export function HtmlViewer({
   const [allowScripts, setAllowScripts] = useState(saved?.allowScripts ?? true);
   const url = vaultFileUrl(vault, file);
   const { source, items, layout } = useMemo(() => readHtmlMarks(body), [body]);
+  const full = useDocumentFullscreen();
+  const expand = layout ? layout.expand === true : full || pageLayout === "full";
   const controls = useAnnotationTools();
   const [annotating, setAnnotating] = useState(false);
   const [history, setHistory] = useState({ undo: [], redo: [] });
@@ -94,7 +103,7 @@ export function HtmlViewer({
     if (busy) return;
     if (record) setHistory(prev => ({ undo: [...prev.undo.slice(-39), items], redo: [] }));
     edit(writeHtmlMarks(source, next, layout || {
-      pageWidth: iframeRef.current.clientWidth, initialZoom: zoom,
+      pageWidth: iframeRef.current.clientWidth, initialZoom: zoom, expand,
     }));
   }
   function restore(from, to) {
@@ -154,6 +163,13 @@ export function HtmlViewer({
     return () => observer.disconnect();
   }, [viewMode]);
   const iframeCleanupRef = useRef(null);
+  const syncWidth = useCallback(() => {
+    const frame = iframeRef.current;
+    if (!frame) return;
+    if (interactive) frame.contentWindow.postMessage({ type: "solaris:preview-width", expand }, "*");
+    else if (frame.contentDocument?.body) setPreviewWidth(frame.contentDocument, expand);
+  }, [interactive, expand]);
+  useLayoutEffect(syncWidth, [syncWidth]);
   useLayoutEffect(() => {
     if (viewMode === "code") {
       iframeCleanupRef.current?.();
@@ -172,6 +188,7 @@ export function HtmlViewer({
     if (!interactive || viewMode === "code") return;
     const onMessage = (event) => {
       if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
+      if (event.data?.type === "solaris:preview-escape") return leaveFullscreen();
       if (event.data?.type === "solaris:document-scroll") {
         const { x, y } = event.data;
         if (Number.isFinite(x) && Number.isFinite(y)) setOffset({ x, y });
@@ -215,6 +232,7 @@ export function HtmlViewer({
   }, [vaultName, file, interactive]);
 
   const handleIframeLoad = () => {
+    syncWidth();
     iframeCleanupRef.current?.();
     iframeCleanupRef.current = null;
     if (interactive) {
@@ -238,9 +256,14 @@ export function HtmlViewer({
         });
       };
       win.addEventListener("scroll", onScroll, { passive: true });
+      const previewEscape = event => {
+        if (event.key === "Escape" && !event.defaultPrevented && !event.repeat && !event.isComposing) leaveFullscreen();
+      };
+      win.addEventListener("keydown", previewEscape);
       const stopZoom = listenForDocumentZoom(win, step, iframeRef.current);
       iframeCleanupRef.current = () => {
         win.removeEventListener("scroll", onScroll);
+        win.removeEventListener("keydown", previewEscape);
         stopZoom();
       };
     } catch {
@@ -347,6 +370,7 @@ export function HtmlViewer({
                 ref={iframeRef}
                 title={file}
                 className="html-iframe"
+                allowFullScreen
                 style={{ zoom: frameScale }}
                 sandbox={interactive ? "allow-scripts" : "allow-same-origin"}
                 src={interactive ? url + "?documentZoom=1&revision=" + encodeURIComponent(frameRevision || "") : undefined}

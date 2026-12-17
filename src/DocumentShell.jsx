@@ -10,6 +10,9 @@ import ZoomControls from "./ZoomControls";
 import "./documentShell.css";
 
 const Slots = createContext(null);
+export function useDocumentFullscreen() {
+  return useContext(Slots).full;
+}
 export function ToolSlot({ name, children }) {
   const target = useContext(Slots)?.[name];
   return target ? createPortal(children, target) : null;
@@ -31,9 +34,10 @@ const SurfaceLaser = React.memo(function SurfaceLaser({ root, drawing }) {
 
 export function DocumentSurface({ descriptor, kind, layout, children, step, identity }) {
   const root = useRef(null);
+  const full = useDocumentFullscreen();
   useDocumentWheelZoom(root, step, !!descriptor.simpleZoom && kind !== "note");
   return <div ref={root} className="workspace-main" data-kind={kind}
-    data-width={descriptor.flow ? "flow" : layout}>
+    data-width={descriptor.flow ? "flow" : kind === "html" && full ? "full" : layout}>
     {children}
     {!descriptor.ownLaser && <SurfaceLaser key={identity} root={root} drawing={kind === "drawing"} />}
   </div>;
@@ -73,6 +77,10 @@ export function DocumentShell({ children, vault, identity, notify }) {
       if (event.key !== "Escape" && !event.metaKey && !event.ctrlKey) return;
       if (event.defaultPrevented || event.isComposing || event.altKey ||
           document.querySelector("dialog[open],[role=dialog],[role=menu],:popover-open,.nb-stage")) return;
+      if (event.key === "Escape" && document.fullscreenElement) {
+        if (document.fullscreenElement.matches(".html-iframe")) document.exitFullscreen();
+        return;
+      }
       if (full && event.key === "Escape" && !laser?.querySelector('[aria-pressed=true]')) {
         event.preventDefault();
         slots.toggle();
