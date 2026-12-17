@@ -21,6 +21,7 @@ const formats = {
   pdf: { export: true, activeExportOnly: true },
   latex: { history:true, compile: true },
   word: {},
+  video: { video: true },
 };
 const fallback = { simpleZoom: true };
 export function describe(kind, name) {

@@ -4,6 +4,7 @@ import {
   ChevronDown,
   MoreHorizontal,
   Paperclip,
+  Film,
   Folder,
   LayoutGrid,
   PenTool,
@@ -33,6 +34,7 @@ export const fileIcons = {
   latex: Sigma,
   pdf: FileSpreadsheet,
   word: FileText,
+  video: Film,
   attachment: Paperclip,
 };
 

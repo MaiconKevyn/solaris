@@ -26,7 +26,7 @@ function cachedSyntax() {
   };
 }
 
-function vaultImageUrl(vaultId, filePath) {
+export function vaultMediaUrl(vaultId, filePath) {
   return (
     "solaris://vault/" +
     encodeURIComponent(vaultId) +
@@ -265,7 +265,7 @@ export const LocalImage = memo(function LocalImage({ vault, name, alt, width }) 
     <img
       style={width ? {width} : undefined}
       data-local-image={name}
-      src={vaultImageUrl(vault, name)}
+      src={vaultMediaUrl(vault, name)}
       alt={alt || name}
       loading="lazy"
       decoding="async"

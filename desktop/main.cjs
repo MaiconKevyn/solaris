@@ -14,6 +14,8 @@ const {
   shell,
 } = require("electron");
 const fs = require("node:fs/promises");
+const { videoMime } = require("./documentFormats.mjs");
+const { videoResponse } = require("./video.cjs");
 const os = require("node:os");
 const path = require("node:path");
 const { execFile } = require("node:child_process");
@@ -34,6 +36,7 @@ protocol.registerSchemesAsPrivileged([
       standard: true,
       secure: true,
       supportFetchAPI: true,
+      stream: true,
       corsEnabled: true,
     },
   },
@@ -658,6 +661,8 @@ else
             const file = await vault.resolve(relPath);
             const stat = await fs.stat(file);
             if (!stat.isFile()) return new Response(null, { status: 404 });
+            const video = videoMime(relPath);
+            if (video) return videoResponse(request, file, stat.size, video);
             const mime =
               MIME_TYPES[path.extname(file).toLowerCase()] ||
               (await vault.fileKind(relPath) === "html" ? "text/html; charset=utf-8" : "application/octet-stream");
@@ -697,7 +702,9 @@ else
       });
       session.defaultSession.setPermissionRequestHandler(
         (wc, permission, callback, details) => callback(permission === "fullscreen" &&
-          wc === win?.webContents && !details.isMainFrame && details.requestingUrl.startsWith("https://www.youtube-nocookie.com/embed/")),
+          wc === win?.webContents && (details.isMainFrame
+            ? details.requestingUrl === "solaris://app/index.html"
+            : details.requestingUrl.startsWith("https://www.youtube-nocookie.com/embed/"))),
       );
       session.defaultSession.webRequest.onBeforeRequest(
         { urls: ["http://*/*", "https://*/*"] },

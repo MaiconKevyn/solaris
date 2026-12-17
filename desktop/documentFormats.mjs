@@ -18,5 +18,15 @@ export function classify(name) {
   if (isHtml(name)) return "html";
   if (isPdf(name)) return "pdf";
   if (isWord(name)) return "word";
+  if (videoMime(name)) return "video";
   return "attachment";
 }
+
+const videos = new Map([
+  ["mp4", "video/mp4"],
+  ["m4v", "video/mp4"],
+  ["webm", "video/webm"],
+  ["mov", "video/quicktime"],
+  ["ogv", "video/ogg"],
+]);
+export const videoMime = name => videos.get(/\.([^.\/]+)$/.exec(name)?.[1].toLowerCase());

@@ -150,6 +150,7 @@ const types = {
   latex: "LaTeX",
   pdf: "Documento PDF",
   word: "Documento do Word",
+  video: "Vídeo",
   attachment: "Anexo",
 };
 
@@ -3076,8 +3077,8 @@ function App() {
                   </Suspense>
                 )}
 
-                {kind === "attachment" && <AttachmentSurface key={file.viewId}
-                  vault={vault.id} name={file.name} zoom={mdZoom} descriptor={descriptor}/>}
+                {(kind === "attachment" || kind === "video") && <AttachmentSurface key={file.viewId}
+                  vault={vault.id} storageKey={vault.storageKey} name={file.name} zoom={mdZoom} descriptor={descriptor}/>}
               </DocumentSurface>
 
               {showInspector && (
