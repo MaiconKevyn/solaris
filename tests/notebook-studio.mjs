@@ -49,7 +49,7 @@ await withApp(async (c) => {
     await p.keyboard.up("l");
     assert.ok(await laser.isVisible());
     assert.equal(await stage.locator(".nb-spot").count(), 0);
-    await p.keyboard.press("l");
+    await p.keyboard.press("L");
     await laser.waitFor({ state: "detached" });
     assert.equal(await stage.locator("output").innerText(), step);
     if (!i) await shot("intro");

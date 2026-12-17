@@ -83,7 +83,13 @@ const setPreviewWidth = ${setPreviewWidth};
 const typing = ${typing};
 const plainShortcut = ${plainShortcut};
 const listenForPreviewLaser = ${listenForPreviewLaser};
-listenForPreviewLaser(window, () => window.parent.postMessage({ type: "solaris:preview-laser" }, "*"));
+let laserActive = false;
+listenForPreviewLaser(window, key => {
+  // Reserve Escape immediately, even before the parent acknowledges the toggle.
+  if (key === "l") laserActive = !laserActive;
+  if (key === "escape") laserActive = false;
+  window.parent.postMessage({ type: "solaris:preview-laser", key }, "*");
+}, () => laserActive);
 window.addEventListener("keydown", event => {
   if (event.key === "Escape" && !event.defaultPrevented && !event.repeat && !event.isComposing)
     window.parent.postMessage({ type: "solaris:preview-escape" }, "*");
@@ -94,6 +100,7 @@ const reportScroll = () => window.parent.postMessage({
 window.addEventListener("scroll", reportScroll, {passive: true});
 window.addEventListener("message", (event) => {
   if (event.source !== window.parent) return;
+  if (event.data?.type === "solaris:laser-state") laserActive = event.data.active === true;
   if (event.data?.type === "solaris:preview-width") setPreviewWidth(document, event.data.expand === true);
   if (event.data?.type === "solaris:read-scroll") reportScroll();
   if (event.data?.type === "solaris:scroll-by" && Number.isFinite(event.data.x) && Number.isFinite(event.data.y)) {

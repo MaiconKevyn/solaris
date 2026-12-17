@@ -31,12 +31,13 @@ export function useDocumentLaser({ root, paused = false, page, onActivate, surfa
 
   useEffect(() => {
     function key(e) {
-      if (!["l","s","k","Escape"].includes(e.key)) return;
+      const name = e.key.toLowerCase();
+      if (!["l","s","k","escape"].includes(name)) return;
       if (paused || !plainShortcut(e) ||
           document.querySelector("dialog[open]:not(.nb-stage), [role=dialog]:not(.nb-stage), [role=menu],:popover-open")) return;
-      if (e.key === "l" || (drawing && e.key === "k")) toggle(!active);
-      else if (active && e.key === "s") focus(!spot);
-      else if (active && e.key === "Escape") toggle(false);
+      if (name === "l" || (drawing && name === "k")) toggle(!active);
+      else if (active && name === "s") focus(!spot);
+      else if (active && name === "escape") toggle(false);
       else return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -56,6 +57,8 @@ export function useDocumentLaser({ root, paused = false, page, onActivate, surfa
     if (!active || !surface || paused) return;
     const host = root.current;
     const overlay = host.querySelector(".surface-laser");
+    const preview = host.querySelector(".html-iframe:not([srcdoc])")?.contentWindow;
+    preview?.postMessage({ type: "solaris:laser-state", active: true }, "*");
     const wheel = (event) => {
       if (event.defaultPrevented) return;
       const targets = document.elementsFromPoint(event.clientX,event.clientY);
@@ -72,7 +75,10 @@ export function useDocumentLaser({ root, paused = false, page, onActivate, surfa
         viewport.scrollBy(event.deltaX,event.deltaY);
     };
     overlay.addEventListener("wheel",wheel,{passive:false});
-    return () => overlay.removeEventListener("wheel",wheel);
+    return () => {
+      preview?.postMessage({ type: "solaris:laser-state", active: false }, "*");
+      overlay.removeEventListener("wheel",wheel);
+    };
   },[surface,active,paused,root]);
 
   function move(e) {
@@ -100,6 +106,7 @@ export function useDocumentLaser({ root, paused = false, page, onActivate, surfa
       </button>
       {active && (
         <button
+          data-command="spot"
           title={t("Holofote (S)")}
           aria-label={t("Holofote (S)")}
           aria-pressed={spot}

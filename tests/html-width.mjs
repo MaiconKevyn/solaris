@@ -15,6 +15,10 @@ await withApp(async c => {
   await c.write("Interactive.html", page + `<script>
     const video = document.querySelector("video");
     video.ondblclick = () => video.requestFullscreen();
+    document.addEventListener("keydown", event => {
+      if (event.key === "ArrowRight") document.querySelector("p").textContent += ">";
+      if (event.key === "Escape") document.querySelector("p").textContent = "Exited";
+    });
   </script>`);
   const p = await c.launch();
   const frame = p.frameLocator(".html-iframe");
@@ -33,13 +37,22 @@ await withApp(async c => {
     await c.open(file);
     await video.waitFor();
     await toggleInsidePage();
+    const slide = frame.locator("p");
+    await p.keyboard.press("L"); // Caps Lock produces an uppercase key without Shift.
+    await laser.waitFor();
+    await p.keyboard.press("ArrowRight");
+    await p.keyboard.press("L");
+    await laser.waitFor({ state: "detached" });
+    await p.keyboard.press("ArrowRight");
+    assert.ok(await slide.evaluate(() => document.hasFocus()));
+    if (file === "Interactive.html") assert.equal(await slide.innerText(), "Sample>>");
     for (const selector of ["input", "textarea", "[contenteditable]"]) {
       const field = frame.locator(selector);
       await field.click();
       await p.keyboard.press("l");
       await p.keyboard.press("Enter");
-      await p.keyboard.press("l");
-      assert.equal(await field.evaluate(el => (el.value ?? el.innerText).split("l").length - 1), 2);
+      await p.keyboard.press("L");
+      assert.match(await field.evaluate(el => el.value ?? el.innerText), /l\s*L$/);
       assert.equal(await laser.count(), 0);
     }
     await c.btn("Dividido").click();
@@ -56,6 +69,7 @@ await withApp(async c => {
     await p.locator('[data-full="true"]').waitFor();
     await expanded();
     await toggleInsidePage("Escape");
+    if (file === "Interactive.html") assert.equal(await slide.innerText(), "Sample>>");
     assert.equal(await full.getAttribute("aria-pressed"), "true");
     if (file === "Interactive.html") await video.dblclick();
     else {
