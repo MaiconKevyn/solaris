@@ -206,7 +206,9 @@ export default function NotebookRoutes({ items, automatic, active, routes, save,
           {selected && (
             <>
               <b>{t("Etapa {0} de {1}", index + 1, steps.length)}</b>
-              {selected.images.length ? (
+              {selected.standalone ? (
+                <img alt={selected.standalone.alt} src={selected.standalone.url} />
+              ) : selected.images.length ? (
                 <img
                   alt={t("Gráfico do notebook")}
                   src={

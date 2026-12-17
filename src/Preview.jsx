@@ -2,7 +2,8 @@ import { youtubeVideo } from "../desktop/youtube.mjs";
 import { useLanguage } from "./useLanguage";
 import { t } from "../desktop/i18n.mjs";
 import React, { memo, useEffect, useRef, useState } from "react";
-import Markdown from "react-markdown";
+import Markdown, { defaultUrlTransform } from "react-markdown";
+import { attachmentUrl } from "./notebookImages.mjs";
 import { resolveHref } from "../desktop/links.mjs";
 import remarkGfm from "remark-gfm";
 import DOMPurify from "dompurify";
@@ -595,6 +596,11 @@ function Heading({ node, children }) {
   return <Tag {...node.properties} id={"h-" + slugify(textFromChildren(children))}>{children}</Tag>;
 }
 
+function notebookUrl(url, key, node) {
+  if (node.tagName === "img" && key === "src" && url.startsWith("attachment:")) return url;
+  return defaultUrlTransform(url);
+}
+
 const Preview = memo(function Preview({
   text,
   dark,
@@ -603,7 +609,7 @@ const Preview = memo(function Preview({
   entries,
   navigate,
   notify,
-  onTask, onMissing, hit, decorate,
+  onTask, onMissing, hit, decorate, attachments,
   compact = false,
   pageLayout = "centered",
   textAlign = "left",
@@ -655,6 +661,7 @@ const Preview = memo(function Preview({
     >
       <LinkContext.Provider value={{ vault, file, entries, notify, navigate, onMissing, compact }}>
       <Markdown
+        urlTransform={attachments ? notebookUrl : defaultUrlTransform}
         remarkPlugins={[remarkGfm, cachedSyntax, wikiLinks, highlights, softLineBreaks]}
         rehypePlugins={[annotate]}
         components={{
@@ -701,6 +708,11 @@ const Preview = memo(function Preview({
             return <InlineCopyCode text={raw} />;
           },
           img({ src, alt, title }) {
+            if (src?.startsWith("attachment:")) {
+              const url = attachmentUrl(attachments, src);
+              return url ? <img src={url} alt={alt || t("Imagem")} title={title} decoding="async" />
+                : <span>{t("Anexo não encontrado:")} {alt}</span>;
+            }
             const resolved = resolveLink(src, file, entries);
             if (src?.startsWith("./__embed__/")) {
               if (!resolved) {

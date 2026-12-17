@@ -1,3 +1,4 @@
+import { standaloneImage } from "./notebookImages.mjs";
 import { sourceText } from "../desktop/notebook.mjs";
 
 // Outputs are immutable. Reuse large data URLs across edits and laser updates.
@@ -37,7 +38,9 @@ export function describeCells(cells, outline) {
         const url = plotSource(output);
         if (url) images.push({ cell: cell.id, position: i, url, heading });
       });
+    const standalone = standaloneImage(cell);
     return {
+      standalone,
       cell,
       index,
       code,
@@ -45,7 +48,7 @@ export function describeCells(cells, outline) {
       heading,
       images,
       entries: outline?.byCell.get(cell.id),
-      title: headings[0] || clean(first),
+      title: standalone?.alt || headings[0] || clean(first),
     };
   });
 }
@@ -56,16 +59,21 @@ export function makeStep(item) {
 
 function figureSteps(items) {
   // A short route with one stop per figure. Keep a usable fallback for text-only books.
-  const stops = items.flatMap((item) =>
-    item.images.map((image) => ({ ...makeStep(item), plot: image.position })),
-  );
-  if (!stops.length)
+  if (!items.some((item) => item.images.length))
     return items.filter((item) => item.source.trim() || item.cell.outputs?.length).map(makeStep);
+  // Keep attached diagrams in document order even when the route is plot-based.
+  const attached = (item) => item.cell.attachments && item.source.includes("attachment:");
+  const stops = items.flatMap((item) =>
+    attached(item)
+      ? [makeStep(item)]
+      : item.images.map((image) => ({ ...makeStep(item), plot: image.position })),
+  );
   const intro = items.find((item) => !item.code && item.source.trim());
-  if (intro && intro.index < items.find((i) => i.images.length).index)
+  if (intro && !attached(intro) && intro.index < items.find((i) => i.images.length).index)
     stops.unshift({ ...makeStep(intro), cover: true });
   const last = items.at(-1);
-  if (last && !last.code && last !== intro && last.source.trim()) stops.push(makeStep(last));
+  if (last && !last.code && !attached(last) && last !== intro && last.source.trim())
+    stops.push(makeStep(last));
   return stops;
 }
 

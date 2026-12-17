@@ -30,7 +30,8 @@ export default function NotebookStage({ steps, name, start = 0, close, theme, pr
   const item = steps[index],
     { cell } = item;
   const image =
-    focused || item.image || (!code && cell.outputs?.length === 1 ? item.images[0] : null);
+    focused || item.image || item.standalone ||
+    (!code && cell.outputs?.length === 1 ? item.images[0] : null);
   const single = !!image && !code;
   const themeKey = theme === "auto" ? "stage" : theme;
   const dark = ["night", "stage"].includes(themeKey);
@@ -171,7 +172,7 @@ export default function NotebookStage({ steps, name, start = 0, close, theme, pr
                     "min(96cqw, " + (99 * img.naturalWidth) / img.naturalHeight + "cqh)";
                 }}
                 draggable={false}
-                alt={t("Gráfico do notebook")}
+                alt={image.alt || t("Gráfico do notebook")}
                 src={image.url}
               />
             </div>
@@ -205,7 +206,7 @@ export default function NotebookStage({ steps, name, start = 0, close, theme, pr
               ) : cell.cell_type === "raw" ? (
                 <pre>{item.source}</pre>
               ) : (
-                <Preview {...preview} dark={dark} text={item.source}
+                <Preview {...preview} dark={dark} text={item.source} attachments={cell.attachments}
                   decorate={useBook && item.entries && bookMarkup(item.entries)} />
               )}
             </article>

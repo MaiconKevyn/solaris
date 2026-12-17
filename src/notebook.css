@@ -139,6 +139,12 @@
 .nb-table thead { color: var(--nb-result); border-bottom: 1px solid var(--line); }
 .nb-table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--fg) 5%, transparent); }
 .nb-table tbody tr:hover { background: var(--tint); }
+.notebook .nb-image {
+  display:block; max-width:100%; margin:auto; padding:0; cursor:zoom-in; background:transparent;
+}
+.nb-image img {
+  display:block; max-width:100%; max-height:85cqh; object-fit:contain; border-radius:5px;
+}
 .nb-plot img { max-width: 100%; display: block; height: auto; margin: auto; background: white; border-radius: 5px; }
 .nb-plot-actions { display: flex; align-items: center; justify-content: end; gap: 5px; color: var(--muted); }
 .nb-plot-actions select { border: none; background: transparent; max-width: 152px; cursor: pointer; }

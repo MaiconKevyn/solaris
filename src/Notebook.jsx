@@ -22,6 +22,7 @@ import {
   Pencil,
   Play,
   FilePlus2,
+  ImagePlus,
   RotateCcw,
   Square,
   Terminal,
@@ -42,6 +43,13 @@ import NotebookHighlights from "./NotebookHighlights";
 import { withHighlights } from "./notebookPassages.mjs";
 import { useDocumentLaser } from "./DocumentLaser";
 import { describeCells, highlights, resolveSteps } from "./notebookStudio.mjs";
+import {
+  emptyImageTarget,
+  imageCell,
+  imageTypes,
+  readNotebookImage,
+  standaloneImage,
+} from "./notebookImages.mjs";
 import PythonEditor from "./PythonEditor";
 import { NotebookOutput, OutputPanel } from "./NotebookOutput";
 import Preview, { extractOutline } from "./Preview";
@@ -231,6 +239,16 @@ export default function Notebook(props) {
     session = useRef(null),
     cancel = useRef(false);
   const model = useRef(book);
+  const imagePicker = useRef(null);
+  // A newly opened notebook can have a selection before any editor has focus.
+  useEffect(() => {
+    function paste(event) {
+      if (event.target === document.body && !document.querySelector("dialog[open]"))
+        actions.current?.transferImages(event);
+    }
+    document.addEventListener("paste", paste);
+    return () => document.removeEventListener("paste", paste);
+  }, []);
   const viewport = useNotebookViewport({
     cells: book?.cells,
     scroll,
@@ -367,6 +385,47 @@ export default function Notebook(props) {
     edit(cell.cell_type === "markdown" ? cell.id : null);
     focusCell(cell.id);
   }
+  async function addImages(files, target) {
+    if (!files.length || locked || reader || dialog || stage) return;
+    const id = target?.closest(".nb-cell")?.dataset.cellId || selected;
+    const original = cells.find((cell) => cell.id === id);
+    const selection =
+      target?.matches("textarea.nb-text") && original?.cell_type === "markdown"
+        ? { start: target.selectionStart, end: target.selectionEnd }
+        : null;
+    const reuse = !!selection || emptyImageTarget(original);
+    try {
+      const images = [];
+      for (const file of files) images.push(await readNotebookImage(file));
+      if (!scroll.current) return;
+      const list = model.current.cells;
+      const position = list.indexOf(original);
+      if ((original && position < 0) || !actions.current.canInsertImage) {
+        notify(t("A célula mudou. Insira a imagem novamente."));
+        return;
+      }
+      const next = list.slice();
+      const added = selection
+        ? [imageCell(original, images, selection)]
+        : images.map((image, i) => imageCell(i === 0 && reuse ? original : null, [image]));
+      if (reuse) sessions.delete(id);
+      next.splice(reuse ? position : position + 1, reuse ? 1 : 0, ...added);
+      save(next);
+      edit(null);
+      select(added[0].id);
+      focusCell(added[0].id);
+    } catch (error) {
+      notify(error.message);
+    }
+  }
+  function transferImages(event) {
+    const data = event.clipboardData || event.dataTransfer;
+    const files = Array.from(data?.files || []).filter((file) => file.type.startsWith("image/"));
+    if (!files.length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    addImages(files, event.target);
+  }
   function move(i, offset) {
     const next = cells.slice();
     next.splice(i + offset, 0, ...next.splice(i, 1));
@@ -477,6 +536,8 @@ export default function Notebook(props) {
   // Stable dispatch ref lets unchanged cells skip renders, while actions
   // such as "move" and "duplicate" always operate on the latest book.
   handlers = {
+    canInsertImage: !locked && !reader && !stage && !dialog,
+    transferImages,
     select,
     edit,
     advance,
@@ -606,6 +667,24 @@ export default function Notebook(props) {
               text="Markdown"
               disabled={locked}
               onClick={() => insert(newCell("markdown"))}
+            />
+            <Tool
+              icon={ImagePlus}
+              label={t("Inserir imagem")}
+              text={t("Imagem")}
+              disabled={locked}
+              onClick={() => imagePicker.current.click()}
+            />
+            <input
+              ref={imagePicker}
+              hidden
+              type="file"
+              accept={imageTypes}
+              multiple
+              onChange={(e) => {
+                addImages(Array.from(e.target.files));
+                e.target.value = "";
+              }}
             />
             <i />
             <Tool
@@ -769,7 +848,19 @@ export default function Notebook(props) {
           <Tool icon={X} label={t("Fechar")} onClick={() => setRemoved(null)} />
         </div>
       )}
-      <div className="nb-scroll" ref={scroll}>
+      <div
+        className="nb-scroll"
+        ref={scroll}
+        onPasteCapture={transferImages}
+        onDragOverCapture={(e) => {
+          if (e.dataTransfer.types.includes("Files")) {
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = reader || locked ? "none" : "copy";
+          }
+        }}
+        onDropCapture={transferImages}
+      >
         {laser.layer}
         <div className="nb-sheet" data-layout={layout} style={{ zoom }}>
           {cells.map((cell, i) => {
@@ -819,6 +910,9 @@ export default function Notebook(props) {
           })}
           {!reader && blank && (
             <div className="nb-start">
+              <div>
+                <ImagePlus size={15} /> <kbd>⌘ + V</kbd> {t("Colar imagem")}
+              </div>
               <div>
                 <Code2 size={15} /> <kbd>Shift + Enter</kbd> {t("Executar e avançar")}
               </div>
@@ -871,6 +965,7 @@ const Cell = memo(function Cell({
   const markdown = type === "markdown";
   const source = sourceText(cell.source);
   const preview = markdown && !editing && source.length > 0;
+  const image = preview && standaloneImage(cell);
   const toggle = () => {
     if (reader || locked) return;
     actions.current.edit(preview ? id : null);
@@ -924,7 +1019,7 @@ const Cell = memo(function Cell({
         </div>
       )}
       <div className="nb-main">
-        {markText && preview && !headings && (
+        {markText && preview && !headings && !image && (
           <div className="nb-kind nb-text-label">
             <BookOpen size={16} aria-hidden="true" />
             {t("Texto")}
@@ -964,9 +1059,20 @@ const Cell = memo(function Cell({
               </div>
             )}
           </>
+        ) : image ? (
+          <button
+            type="button"
+            className="nb-image"
+            aria-label={t("Ampliar imagem")}
+            disabled={locked}
+            onClick={() => actions.current.openStage([{ cell: id }])}
+          >
+            <img src={image.url} alt={image.alt} decoding="async" />
+          </button>
         ) : preview ? (
           <div data-nb-text="markdown" onDoubleClick={highlighting ? undefined : toggle}>
             <Preview
+              attachments={cell.attachments}
               decorate={headings && bookMarkup(headings)}
               text={source}
               dark={isDark}
@@ -982,7 +1088,7 @@ const Cell = memo(function Cell({
           <textarea
             className="nb-text"
             aria-label={markdown ? "Markdown" : "Raw"}
-            placeholder={markdown ? "Markdown" : "Raw"}
+            placeholder={markdown ? t("Markdown ou ⌘V para colar uma imagem") : "Raw"}
             readOnly={locked || reader}
             value={source}
             onChange={(e) => actions.current.patch(id, { source: e.target.value })}
