@@ -12,6 +12,7 @@
   --card: #ffffff;
   --grid-dot: rgba(41, 43, 38, 0.14);
   --markdown-icon: #2563eb;
+  --board-icon: #7c3aed;
   --ui: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
   font: 14px var(--ui);
   color: var(--fg);
@@ -29,6 +30,7 @@
   --card: #272a24;
   --grid-dot: rgba(238, 237, 229, 0.14);
   --markdown-icon: #60a5fa;
+  --board-icon: #b28afc;
 }
 :root[data-preset="obsidian"][data-theme="dark"], .app.focused-map {
   --bg: #1e1e24;
@@ -582,8 +584,22 @@ nav {
 .entry.active svg {
   color: var(--accent);
 }
-.entry.kind-board svg {
-  color: #d97706;
+.vault-sidebar .kind-board .sidebar-file-icon {
+  color: var(--board-icon);
+}
+.vault-sidebar .kind-notebook .sidebar-file-icon {
+  color: #f37726;
+  fill: currentColor;
+}
+/* NotebookPen draws the cover first, then the binding and finally the pen. */
+.kind-notebook .sidebar-file-icon path:not(:first-child) {
+  stroke: var(--side);
+  stroke-width: 1.8;
+}
+.kind-notebook .sidebar-file-icon path:last-child {
+  stroke-width: 1.4;
+  transform: scale(1.14);
+  transform-origin: 16px 8px;
 }
 .entry.kind-pdf svg {
   color: #dc2626;

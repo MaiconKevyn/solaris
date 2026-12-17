@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
+import { newNotebook } from "../desktop/notebook.mjs";
 import { withApp } from "./app-fixture.mjs";
 
 await withApp(async (c) => {
@@ -62,4 +63,37 @@ await withApp(async (c) => {
   await search.fill("");
   await c.open("Projeto/Notas.md");
   console.log("OK · Inter local, ícone preenchido, alinhamento, pastas vazias, 11 níveis, busca e rolagem");
+});
+
+await withApp(async (c) => {
+  await c.write("Projeto/Análise.ipynb", JSON.stringify(newNotebook()));
+  await c.write("Projeto/Fluxo.sboard", JSON.stringify({ layout: "grid", nodes: [] }));
+  const page = await c.launch();
+  async function checkIcons(selector, purple) {
+    const icons = page.locator(selector);
+    const notebook = icons.locator(".kind-notebook .sidebar-file-icon");
+    const board = icons.locator(".kind-board .sidebar-file-icon");
+    assert.equal(await notebook.evaluate(el => getComputedStyle(el).fill), "rgb(243, 119, 38)");
+    assert.equal(await board.evaluate(el => getComputedStyle(el).stroke), purple);
+  }
+  for (const name of ["Projeto/Análise.ipynb", "Projeto/Fluxo.sboard"]) {
+    await c.open(name);
+    await c.btn("Adicionar aos favoritos").click();
+  }
+  const search = page.locator(".search input");
+  for (const [colorScheme, purple] of [
+    ["light", "rgb(124, 58, 237)"],
+    ["dark", "rgb(178, 138, 252)"],
+  ]) {
+    await page.emulateMedia({ colorScheme });
+    await page.locator(`html[data-theme="${colorScheme}"]`).waitFor();
+    await checkIcons(".bookmarks-block", purple);
+    await checkIcons(".vault-sidebar nav", purple);
+    await c.open("Projeto/Análise.ipynb");
+    await search.fill("Projeto");
+    await checkIcons(".file-results", purple);
+    await search.fill("");
+    await c.open("Projeto/Fluxo.sboard");
+  }
+  console.log("OK · caderno laranja e board roxo na árvore, favoritos e busca nos dois temas");
 });
