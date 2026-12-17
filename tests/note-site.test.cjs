@@ -29,6 +29,9 @@ test("prévia HTTPS exige pedido explícito e só permite recursos estáticos da
   );
   assert.equal(consumeNoteRequest(request), true);
   assert.equal(consumeNoteRequest(request), false);
+  const pane = { ...frame.parent, parent: frame.parent };
+  requestNoteSite(request.url);
+  assert.equal(consumeNoteRequest({ ...request, frame: { ...frame, parent: pane } }), true);
   const asset = {
     ...request,
     resourceType: "image",

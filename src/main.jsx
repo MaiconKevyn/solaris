@@ -101,13 +101,14 @@ import VersionHistory from "./VersionHistory";
 import FileTree, { fileIcons, leaf, title } from "./FileTree";
 import { revealLine, toggleTask } from "./noteNavigation";
 import "./style.css";
+import { DropPreview, EditorFrame, PaneDivider, opposite, splitLabel, useTabDrag } from "./WorkspaceSplit";
 import "./study.css";
 import "./freeCanvas.css";
 import { describe, inferKind, layouts, tools, resolveLayout } from "./documentTools.mjs";
 import { DocumentShell, DocumentSurface, DocumentZoom, UniversalToolbar, runTool } from "./DocumentShell";
 
 window.EXCALIDRAW_ASSET_PATH = "solaris://app/";
-const api = window.solaris;
+let api = window.solaris;
 
 const fileStem = (path) => leaf(path).replace(/\.[^.]+$/, "");
 
@@ -250,14 +251,33 @@ function useAction(handler) {
   return React.useCallback((...args) => latest.current(...args), []);
 }
 
-function App() {
+function App({ pane }) {
+  // Only the outer window owns the vault, tab list and sidebar. The second
+  // document has its own renderer, draft, undo history and viewer controls.
+  const deck = useRef(null);
+  const peer = useRef(null);
+  const [split, setSplit] = useState(null);
+  const [peerFocused, setPeerFocused] = useState(false);
+  const [immersed, setImmersed] = useState(false);
+  const [ratio, setRatio] = useState(50);
+  const focusPeer = useAction(() => setPeerFocused(true));
+  const focusMain = useAction(() => setPeerFocused(false));
+  const peerChanged = useAction(name => setSplit(current =>
+    current && current.name !== name ? { ...current, name } : current));
+  function unsplit() {
+    setSplit(null);
+    setImmersed(false);
+    focusMain();
+  }
   const language = useLanguage();
   const sidebarSize = useSidebarWidth();
-  const [vault, setVault] = useState(null),
-    [allEntries, setEntries] = useState([]),
-    [snippets, setSnippets] = useState([]);
+  const [vault, setVault] = useState(pane?.vault ?? null);
+  const entryState = useState([]);
+  const [allEntries, setEntries] = pane?.entryState ?? entryState;
+  const [localSnippets, setSnippets] = useState([]);
+  const snippets = pane?.snippets ?? localSnippets;
   const [file, setFile] = useState(null),
-    [allTabs, setOpenTabs] = useState([]),
+    [allTabs, setLocalTabs] = useState([]),
     [body, setBody] = useState(""),
     [mode, setMode] = useState("read"),
     [pdfEditMode, setPdfEditMode] = useState(false),
@@ -266,8 +286,12 @@ function App() {
     [mdFont, setMdFont] = useState(""),
     [mdZoom, setMdZoom] = useState(1),
     [mdSpacing, setMdSpacing] = useState("normal");
-  const [library, setLibrary] = useState(initialLibrary);
+  const setOpenTabs = pane?.setOpenTabs ?? setLocalTabs;
+  const focusedName = split && peerFocused ? split.name : file?.name;
+  const [localLibrary, setLibrary] = useState(initialLibrary);
+  const library = pane?.library ?? localLibrary;
   const libraryRef = useRef(library);
+  if (pane) libraryRef.current = library;
   const lastByBook = useRef({});
   const [editingBook, setEditingBook] = useState(null);
   const activeBook = library.books.find(book => book.id === library.active);
@@ -288,7 +312,8 @@ function App() {
   const [{ paths: history, index: historyIndex }, setHistory] = useState({ paths: [], index: -1 });
   const [resume, setResume] = useState(true);
   const [readyVault, setReadyVault] = useState(null);
-  const [bookmarks, setBookmarks] = useState([]);
+  const bookmarkState = useState([]);
+  const [bookmarks, setBookmarks] = pane?.bookmarkState ?? bookmarkState;
   const [folderColors, setFolderColors] = useState({});
   const [folderHighlights, setFolderHighlights] = useState({});
   const [folderOrder, setFolderOrder] = useState({});
@@ -327,7 +352,7 @@ function App() {
     observer.observe(strip);
     reveal();
     return () => observer.disconnect();
-  }, [openTabs, file?.name, language]);
+  }, [openTabs, focusedName, language]);
   const [collapsed, collapse] = useState(new Set()),
     [query, search] = useState(""),
     [searchMode, setSearchMode] = useState("name"),
@@ -341,8 +366,8 @@ function App() {
   const [canvasOptions, setCanvasOptions] = useState(null);
   const [freeCanvas, setFreeCanvas] = useState(false);
   const [filesInWorkspace,setFilesInWorkspace] = useState(false);
-  const filesVisible = workspace ? filesInWorkspace : sidebar;
-  const toggleFiles = workspace ? setFilesInWorkspace : showSidebar;
+  const filesVisible = !pane && (workspace && !split ? filesInWorkspace : sidebar);
+  const toggleFiles = workspace && !split ? setFilesInWorkspace : showSidebar;
   const [searchState, setSearchState] = useState(null);
   const [indexVersion, bumpIndex] = useState(0);
   useEffect(()=>api.onFilesChanged((id,names)=>{
@@ -370,11 +395,13 @@ function App() {
     [slashMenu, setSlashMenu] = useState(null),
     [slashIndex, setSlashIndex] = useState(0);
   const [formError, setFormError] = useState(""),
-    [busy, setBusy] = useState(false);
-  const [prefs, setPrefs] = useState(initialPrefs),
+    [localBusy, setBusy] = useState(false);
+  const busy = localBusy || !!pane?.busy;
+  const [localPrefs, setPrefs] = useState(initialPrefs),
     [systemDark, setSystemDark] = useState(
       matchMedia("(prefers-color-scheme: dark)").matches,
     );
+  const prefs = pane?.prefs ?? localPrefs;
   const dark =
     prefs.theme === "dark" || (prefs.theme === "system" && systemDark);
 
@@ -384,7 +411,7 @@ function App() {
   const afterNavigation = useRef(null);
   const firstFocus = useRef(null);
   const lock = useRef(false),
-    scope = useRef(null),
+    scope = useRef(pane?.vault ?? null),
     input = useRef(null),
     editorRef = useRef(null),
     titleRef = useRef(null),
@@ -420,6 +447,14 @@ function App() {
       },
     );
   const draft = session.current;
+  const showOther = useAction((doc, side, focus) => {
+    if (doc.name === companion?.name) closeCompanion();
+    if (peer.current) peer.current.load(doc);
+    setSplit({ name: doc.name, initial: peer.current ? null : doc, side });
+    setPeerFocused(focus);
+    revealParents(doc.name);
+    setOpenTabs(tabs => tabs.includes(doc.name) ? tabs : [...tabs, doc.name]);
+  });
   const [companion, setCompanion] = useState(null);
   const [sourceTarget, setSourceTarget] = useState(null);
   const sideSession = useRef(null);
@@ -447,6 +482,10 @@ function App() {
   }
 
   function openCompanion(path, node = null) {
+    if (path && path === (pane?.primary ?? split?.name)) {
+      notify(t("Este arquivo já está aberto no outro painel."));
+      return;
+    }
     if (path && path === companion?.name && insertSideNode.current) {
       if (node) insertSideNode.current(node);
       return;
@@ -491,14 +530,15 @@ function App() {
       notify(t("Aguarde a execução ou interrompa o kernel para sair do notebook."));
       return;
     }
-    if (lock.current) return;
+    if (lock.current || pane?.ownerLock.current) return;
     lock.current = true;
     // Reading a note has no editable surface to lock. For a fast cache
     // validation skip the intermediate disabled render of the whole window.
-    const reading = navigation.current && mode === "read" && file?.kind === "note" && !draft.dirty();
+    const reading = !split && navigation.current && mode === "read" && file?.kind === "note" && !draft.dirty();
     const pending = reading ? setTimeout(() => setBusy(true), 60) : undefined;
     if (!reading) setBusy(true);
     try {
+      if (peer.current) await peer.current.flush(allowExecution);
       if (sideSession.current) await sideSession.current.flush();
       await draft.flush();
       await flushPdfAutosaves();
@@ -539,6 +579,12 @@ function App() {
   }
 
   function load(next, editMode = false, recordHistory = true, rememberPrevious = true) {
+    if (next && next.name === pane?.primary) {
+      pane.focusMain();
+      return;
+    }
+    if (split && (!next || next.name === split.name)) unsplit();
+    if (split && next?.name !== file?.name) focusMain();
     savePosition();
     const prevDoc = draft.current();
     if (prevDoc?.name !== next?.name) setAlert(prev => prev?.success ? null : prev);
@@ -707,16 +753,31 @@ function App() {
       else if (early) load(null, false, false);
       if (active) notify(t(paths.has(active) ? "Não foi possível abrir o arquivo." : "O arquivo foi movido ou excluído no Finder."));
     }
+    const savedSplit = restored.split;
+    if (savedSplit && early && paths.has(active) && savedSplit.other !== active &&
+        localTabs.includes(savedSplit.other) && paths.has(savedSplit.other)) {
+      const other = await api.openDocument(next.id, savedSplit.other).catch(() => null);
+      if (other && scope.current === next) {
+        setSplit({ name: other.name, initial: other, side: savedSplit.side === "left" ? "left" : "right" });
+        if (Number.isFinite(savedSplit.ratio)) setRatio(Math.max(25, Math.min(75, savedSplit.ratio)));
+      }
+    }
     if (scope.current !== next) return;
     collapse(new Set((restored.collapsed || []).filter(name => dirs.has(name))));
     setReadyVault(next.id);
   }
 
   useEffect(() => {
-    if (!vault || readyVault !== vault.id || scope.current?.id !== vault.id) return;
-    lastByBook.current[library.active] = file?.name;
-    writeSession(vault.storageKey, resume, allTabs, file?.name, collapsed, lastByBook.current);
-  }, [vault, readyVault, resume, allTabs, file?.name, collapsed, library.active]);
+    if (pane || !vault || readyVault !== vault.id || scope.current?.id !== vault.id) return;
+    lastByBook.current[library.active] = focusedName;
+    const layout = split && {
+      other: peerFocused ? file?.name : split.name,
+      side: peerFocused ? opposite(split.side) : split.side,
+      ratio,
+    };
+    writeSession(vault.storageKey, resume, allTabs, focusedName, collapsed, lastByBook.current, layout);
+  }, [vault, readyVault, resume, allTabs, focusedName, collapsed, library.active,
+    split, peerFocused, file?.name, ratio]);
 
   useEffect(() => {
     if (vault && file?.kind !== "folder" && file?.name && /\.(md|markdown)$/i.test(file.name))
@@ -745,7 +806,7 @@ function App() {
   }
 
   useEffect(() => {
-    run(async () => openVault(await api.current()));
+    if (!pane) run(async () => openVault(await api.current()));
   }, []);
 
   // Prefer the recent session over speculative loading on every launch.
@@ -764,7 +825,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem("appearance", JSON.stringify(prefs));
+    if (!pane) localStorage.setItem("appearance", JSON.stringify(prefs));
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     document.documentElement.dataset.preset = prefs.preset || "paper";
   }, [prefs, dark]);
@@ -885,6 +946,7 @@ function App() {
   }
 
   function registerCreated(names, id = library.active) {
+    if (pane) return pane.registerCreated(names, id);
     persistLibrary(assignRoots(libraryRef.current, names, id), true);
   }
 
@@ -931,6 +993,7 @@ function App() {
         }
       }
       persistLibrary(next);
+      if (split && (switching || !belongs(split.name))) unsplit();
       if (leave) load(doc, false, false);
       if (switching) bookHistories.current.set(before.active, { paths: history, index: historyIndex });
       if (switching || leave || next.roots !== before.roots) {
@@ -1061,20 +1124,21 @@ function App() {
     });
   }
 
-  function renameFromTitle(value) {
+  function renameFromTitle(value, target = file) {
+    if (pane) return pane.rename(value, file);
     const base = value.trim();
-    const extension = leaf(file.name).slice(fileStem(file.name).length);
-    if (base === fileStem(file.name)) return;
+    const extension = leaf(target.name).slice(fileStem(target.name).length);
+    if (base === fileStem(target.name)) return;
     run(async () => {
       if (!base || /[/\\]/.test(base) || base.startsWith("."))
         throw new Error(t("Informe um nome de arquivo válido."));
-      if (draft.current()?.name !== file.name)
+      if (draft.current()?.name !== target.name && peer.current?.name() !== target.name)
         throw new Error(t("O arquivo aberto mudou. Confira o título antes de renomear."));
       const renamed = extension && base.toLowerCase().endsWith(extension.toLowerCase())
         ? base.slice(0, -extension.length) + extension
         : base + extension;
-      const folder = parent(file.name);
-      await applyRenameOrMove(file.name, folder ? folder + "/" + renamed : renamed);
+      const folder = parent(target.name);
+      await applyRenameOrMove(target.name, folder ? folder + "/" + renamed : renamed);
     });
   }
 
@@ -1116,6 +1180,10 @@ function App() {
         : p.startsWith(oldPrefix)
           ? targetPath + "/" + p.slice(oldPrefix.length)
           : p;
+    if (split && (remap(split.name) !== split.name || modified.includes(split.name))) {
+      peer.current?.relocate(remap(split.name));
+      if (modified.includes(split.name)) peer.current?.load(await api.read(vault.id, remap(split.name)));
+    }
     if (companion && (remap(companion.name)!==companion.name || modified.includes(companion.name)))
       closeCompanion();
     persistLibrary(relocateRoot(libraryRef.current, oldPath, targetPath), true);
@@ -1190,6 +1258,7 @@ function App() {
         setRetryTrash({ name: targetName, vaultId: vault.id, message: error.message.replace(/^Error invoking remote method [^:]+:[^:]+: Error: /,"") });
         return;
       }
+      if (split && (split.name === targetName || split.name.startsWith(prefix))) unsplit();
       if (companion?.name === targetName || companion?.name.startsWith(prefix)) closeCompanion();
       setRetryTrash(null);
       const updated = await api.list(vault.id);
@@ -1353,6 +1422,7 @@ function App() {
   }
 
   function pinToBoard(boardPath, nodeSpec) {
+    if (pane) return pane.pinToBoard(boardPath, nodeSpec);
     run(async () => {
       const [doc, { parseBoard }] = await Promise.all([api.read(vault.id, boardPath), import("./Board")]);
       const parsed = parseBoard(doc.content);
@@ -1397,16 +1467,56 @@ function App() {
     });
   }
 
+  const placeTab = useAction((name, side) => {
+    if (!file || !openTabs.includes(name)) return;
+    const primary = name === file.name;
+    if (split && (primary || name === split.name)) {
+      setSplit({ ...split, side: primary ? opposite(side) : side });
+      setPeerFocused(!primary);
+      return;
+    }
+    const other = primary
+      ? history.slice(0, historyIndex).findLast(path => path !== name && openTabs.includes(path))
+        ?? openTabs.findLast(path => path !== name)
+      : name;
+    if (!other) {
+      notify(t("Abra outra aba para dividir a tela."));
+      return;
+    }
+    run(async () => {
+      const next = await readDocument(other);
+      if (!next) return;
+      if (split && side !== split.side) load(next);
+      else showOther(next, primary ? opposite(side) : side, !primary);
+    });
+  });
+  const drag = useTabDrag(deck, placeTab);
+  const mergePanes = useAction(() => run(async () => {
+    if (peerFocused && split) await openFile(split.name);
+    else unsplit();
+  }));
+  const tabMenu = useAction((event, name) => {
+    event.preventDefault();
+    const items = ["left", "right"].map(side => ({
+      label: splitLabel(side), icon: Columns2, onClick: () => placeTab(name, side),
+    }));
+    if (split) items.push({ label: t("Unir painéis"), icon: PanelLeft, onClick: mergePanes });
+    setCtxMenu({ x: event.clientX, y: event.clientY, items });
+  });
+
   const closeTab = useAction(tabName => {
+    if (pane) return pane.closeTab(tabName);
     if (navigation.current) {
       afterNavigation.current = () => closeTab(tabName);
       return;
     }
     run(async () => {
       const nextTabs = openTabs.filter((t) => t !== tabName);
+      if (split?.name === tabName) unsplit();
       if (file?.name === tabName) {
         if (nextTabs.length) {
-          await openFile(nextTabs[nextTabs.length - 1], false, false);
+          const other = nextTabs.findLast(name => name !== split?.name);
+          await openFile(other ?? nextTabs.at(-1), false, false);
         } else {
           load(null, false, false);
         }
@@ -1416,6 +1526,22 @@ function App() {
   });
 
   const navigate = useAction((targetName, historyTarget = null) => {
+    if (pane && targetName === pane.primary) return pane.focusMain();
+    if (split && (targetName === split.name || targetName === file?.name)) {
+      const secondary = targetName === split.name;
+      setPeerFocused(secondary);
+      if (secondary) peer.current?.focus();
+      else window.focus();
+      if (historyTarget != null) setHistory(prev => ({ ...prev, index: historyTarget }));
+      return;
+    }
+    if (split && peerFocused && historyTarget === null && peer.current) {
+      if (!inBook(targetName)) return;
+      return run(async () => {
+        const next = await readDocument(targetName);
+        if (next) showOther(next, split.side, true);
+      });
+    }
     if (executing.current || (lock.current && !navigation.current)) {
       if (executing.current) notify(t("Aguarde a execução ou interrompa o kernel para sair do notebook."));
       return;
@@ -1443,6 +1569,20 @@ function App() {
     navigate(targetName, nextIdx);
   }
 
+  async function refreshActive(active) {
+    const next = await api.openDocument(vault.id, active.name, active.revision);
+    if (!next.unchanged && (next.revision !== active.revision || next.stamp !== active.stamp)) {
+      if (next.kind === "pdf") {
+        const known = cachedPdfRevision(vault.id, active.name);
+        if (known && (await api.readPdfForMarkup(vault.id, active.name, known)).revision === known) {
+          active.stamp = next.stamp;
+          return;
+        }
+      }
+      load(next, mode === "edit", false);
+    }
+  }
+
   function refresh(verify = true) {
     run(async () => {
       const [files] = await Promise.all([
@@ -1460,19 +1600,13 @@ function App() {
       });
       const paths = new Set(files.map(entry => entry.name));
       setOpenTabs(tabs => tabs.every(name => paths.has(name)) ? tabs : tabs.filter(name => paths.has(name)));
+      if (split) {
+        if (!paths.has(split.name)) unsplit();
+        else await peer.current?.refresh();
+      }
       const active = draft.current();
       if (active && paths.has(active.name)) {
-        const next = await api.openDocument(vault.id, active.name, active.revision);
-        if (!next.unchanged && (next.revision !== active.revision || next.stamp !== active.stamp)) {
-          if (next.kind === "pdf") {
-            const known = cachedPdfRevision(vault.id, active.name);
-            if (known && (await api.readPdfForMarkup(vault.id, active.name, known)).revision === known) {
-              active.stamp = next.stamp;
-              return;
-            }
-          }
-          load(next, mode === "edit", false);
-        }
+        await refreshActive(active);
       } else if (active) {
         forgetDocument(active.name);
         load(null, false, false, false);
@@ -1823,7 +1957,7 @@ function App() {
   }
 
   function edit(text) {
-    if (!lock.current && scope.current?.id === vault?.id && draft.current()?.name === file?.name) {
+    if (!lock.current && !pane?.ownerLock.current && scope.current?.id === vault?.id && draft.current()?.name === file?.name) {
       setHit(null);
       setTaskUndo(null);
       draft.change(text);
@@ -1919,7 +2053,7 @@ function App() {
     }
     if (cmd === "save") {
       // Do not lock the editor while an explicit save waits for the disk.
-      Promise.all([draft.flush(), sideSession.current?.flush(), flushPdfAutosaves()])
+      Promise.all([draft.flush(), sideSession.current?.flush(), flushPdfAutosaves(), peer.current?.flush(true)])
         .catch(error => notify(t("Falha ao salvar: ") + error.message));
       return;
     }
@@ -1928,6 +2062,8 @@ function App() {
       return;
     }
     if (modal || lock.current || !vault) return;
+    if (peerFocused && peer.current && ["note","latex","html","drawing","notebook","board","export"].includes(cmd))
+      return peer.current.command(cmd);
     if (cmd === "refresh" && !executing.current) refresh();
     if (cmd === "focusRefresh" && !executing.current) refresh(false);
     if (cmd === "newBook") editBook();
@@ -1944,7 +2080,45 @@ function App() {
       requestAnimationFrame(() => input.current?.focus());
     }
   };
-  useEffect(() => api.onCommand((cmd) => commands.current(cmd)), []);
+  useEffect(() => {
+    if (!pane) return api.onCommand(cmd => commands.current(cmd));
+  }, []);
+  useLayoutEffect(() => {
+    if (!pane) return;
+    load(pane.initial, false, false);
+    const activate = () => pane.activate();
+    window.addEventListener("focus", activate);
+    window.addEventListener("pointerdown", activate, true);
+    return () => {
+      window.removeEventListener("focus", activate);
+      window.removeEventListener("pointerdown", activate, true);
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (pane && file) pane.changed(file.name);
+  }, [file?.name]);
+  React.useImperativeHandle(pane?.controller, () => ({
+    name: () => draft.current()?.name,
+    focus: () => window.focus(),
+    command: cmd => commands.current(cmd),
+    load: doc => load(doc, false, false),
+    relocate(name) {
+      draft.relocate(name);
+      setFile(prev => ({ ...prev, name }));
+    },
+    async refresh() {
+      const active = draft.current();
+      if (active) await refreshActive(active);
+    },
+    async flush(allowExecution) {
+      if (lock.current) throw new Error(t("Aguarde a conclusão da operação no outro painel."));
+      if (!allowExecution && executing.current)
+        throw new Error(t("Aguarde a execução ou interrompa o kernel para sair do notebook."));
+      savePosition();
+      await Promise.all([draft.flush(), sideSession.current?.flush(), flushPdfAutosaves()]);
+      flushViewState();
+    },
+  }));
   const kind = inferKind(kinds, file?.name);
   useEffect(() => {
     const failure = () => notify(t("Não foi possível salvar as preferências de visualização."));
@@ -2310,18 +2484,30 @@ function App() {
   const renameActive = useAction(renameFromTitle);
   const titleField = useMemo(() => file && <FileTitle key={file.name} path={file.name} disabled={busy}
     rename={renameActive} inputRef={titleRef} />, [file, busy, renameActive, language]);
+  const registerInWindow = useAction(registerCreated);
+  const pinInWindow = useAction(pinToBoard);
+  const paneProps = useMemo(() => split && ({
+    controller: peer, ownerLock: lock, initial: split.initial, vault, library,
+    entryState: [allEntries, setEntries], bookmarkState: [bookmarks, setBookmarks],
+    setOpenTabs, snippets, prefs, language, busy, primary: file?.name,
+    activate: focusPeer, focusMain, changed: peerChanged, rename: renameActive,
+    registerCreated: registerInWindow, pinToBoard: pinInWindow, setImmersed, closeTab,
+  }), [split, vault, library, allEntries, bookmarks, snippets, prefs, language, busy, file?.name]);
   const tabStrip = useMemo(() => (
     <div ref={tabsRef} className="tab-strip" role="tablist" aria-label={t("Abas abertas")}>
       {openTabs.map((tabName) => {
         const tabKind = inferKind(kinds, tabName);
         const TabIcon = fileIcons[tabKind] || FileText;
-        const active = file?.name === tabName;
+        const active = focusedName === tabName;
         return (
           <div
             key={tabName}
+            data-side={split && (tabName === split.name ? split.side : tabName === file?.name ? opposite(split.side) : undefined)}
+            data-dragging={drag.preview?.name === tabName || undefined}
+            onContextMenu={event => tabMenu(event, tabName)}
             className={"tab-item" + (active ? " active" : "")}
           >
-            {active && canvasActive && filesVisible ?
+            {active && canvasActive && filesVisible && !split ?
               <div className="tab-trigger" role="tab" aria-selected="true"
                 aria-label={title(tabName)} title={tabName}><TabIcon size={14}/>{titleField}</div>
             : <button
@@ -2330,7 +2516,7 @@ function App() {
               aria-selected={active}
               className="tab-trigger"
               title={tabName}
-              onClick={() => active && !navigation.current ? titleRef.current?.focus() : navigate(tabName)}
+              onClick={() => active && !split && !navigation.current ? titleRef.current?.focus() : navigate(tabName)}
             >
               <TabIcon size={13} />
               <span>
@@ -2351,7 +2537,8 @@ function App() {
         );
       })}
     </div>
-  ), [openTabs, kinds, file, canvasActive, filesVisible, titleField, navigate, closeTab, language]);
+  ), [openTabs, kinds, file, canvasActive, filesVisible, titleField, navigate, closeTab,
+    language, split, focusedName, drag.preview?.name, tabMenu]);
   function canvasMenu(event, items) {
     const rect = event.currentTarget.getBoundingClientRect();
     setCtxMenu({ x: rect.left, y: rect.bottom + 4, items });
@@ -2359,7 +2546,7 @@ function App() {
 
   return (
     <div
-      className={"app" + (canvasActive ? " free-canvas" : "") + (!filesVisible ? " folded" : "") + (workspace ? " focused-"+workspace : "")}
+      className={"app" + (pane ? " pane-window" : "") + (canvasActive ? " free-canvas" : "") + (!filesVisible ? " folded" : "") + (workspace ? " focused-"+workspace : "")}
       style={{
         "--accent": workspace==="map" ? "#9b7bff" : prefs.accent,
         "--sidebar-width": sidebarSize.width + "px",
@@ -2376,10 +2563,10 @@ function App() {
       }}
     >
       <style>{activeSnippetsCss + "\n" + (prefs.css || "")}</style>
-      <div className="titlebar">
-        <div className="chrome-left">{(workspace || canvasActive) && <SolarisLogo size={23}/>}Solaris</div>
-        <div className="titlebar-right">
-          <IconButton
+      {(!pane || canvasActive) && <div className="titlebar" data-split={split ? true : undefined}>
+        {!pane && <div className="chrome-left">{(workspace || canvasActive) && <SolarisLogo size={23}/>}Solaris</div>}
+        <div className="titlebar-right" {...drag.handlers}>
+          {!pane && <><IconButton
             label={t("Alternar barra lateral")}
             onClick={() => toggleFiles(!filesVisible)}
           >
@@ -2403,7 +2590,8 @@ function App() {
             </IconButton>
           </div>
 
-          {canvasActive && !filesVisible && <div className="canvas-path">
+          </>}
+          {canvasActive && !filesVisible && !pane && !split && <div className="canvas-path">
             <span>{leaf(parent(file.name)) || activeBook.name}</span>
             <span>/</span>{titleField}
             <IconButton label={t("Visualização e abas")} popovertarget="canvas-views">
@@ -2422,7 +2610,7 @@ function App() {
               </button>)}
             </div>
           </div>}
-          {openTabs.length > 0 ? (
+          {!pane && (openTabs.length > 0 ? (
             tabStrip
           ) : (
             <div className="breadcrumb">
@@ -2434,8 +2622,11 @@ function App() {
                 </>
               )}
             </div>
-          )}
-
+          ))}
+          {split && <button className="merge-panes" type="button" onClick={mergePanes}
+            aria-label={t("Unir painéis")} title={t("Unir painéis")}>
+            <Columns2 size={15} /><span>{t("Unir painéis")}</span>
+          </button>}
           <div ref={setCanvasHeader} className="canvas-header" />
           {canvasActive ? <>
             <button className="canvas-save" aria-label={t("Histórico local")} title={t(status)}
@@ -2459,7 +2650,7 @@ function App() {
             <Command />
           </IconButton>}
         </div>
-      </div>
+      </div>}
 
       {filesVisible && (
         <aside id="vault-sidebar" className="vault-sidebar" data-vault-id={readyVault}>
@@ -2514,7 +2705,7 @@ function App() {
                     key={"bm:" + bm}
                     type="button"
                     className={
-                      "bookmark-entry kind-" + bmKind + (file?.name === bm ? " active" : "")
+                      "bookmark-entry kind-" + bmKind + (focusedName === bm ? " active" : "")
                     }
                     title={bm}
                     onClick={() => navigate(bm)}
@@ -2584,7 +2775,7 @@ function App() {
               </div>
             ) : (
               <>
-                <FileTree key={library.active} expandableFolders={expandableFolders} visible={visible} active={file?.name} query={query.trim()} selectedFolder={selectedFolder}
+                <FileTree key={library.active} expandableFolders={expandableFolders} visible={visible} active={focusedName} query={query.trim()} selectedFolder={selectedFolder}
                   folderColors={folderColors} folderHighlights={folderHighlights} accent={prefs.accent} dark={dark}
                   draggedPath={draggedEntry?.name} dragOverTarget={dragOverTarget} busy={busy && !navigation.current} collapsed={collapsed}
                   navigate={navigate} openEntryContextMenu={openEntryContextMenu} language={language}
@@ -2613,7 +2804,11 @@ function App() {
         </aside>
       )}
 
-      <main>
+      <div className="editor-deck" ref={deck} data-side={split?.side}
+        data-dragging={drag.preview ? true : undefined} data-immersed={immersed || undefined}
+        data-focus={split ? (peerFocused ? split.side : opposite(split.side)) : undefined}
+        style={{ "--ratio": ratio + "%" }}>
+      <main onPointerDownCapture={focusMain} onFocusCapture={focusMain}>
         {retryTrash?.vaultId === vault?.id && retryTrash && (
           <div className="notice" role="alert">
             <span>{retryTrash.message}</span>
@@ -3210,6 +3405,12 @@ function App() {
           </div>
         )}
       </main>
+      {split && <>
+        <PaneDivider ratio={ratio} resize={setRatio} />
+        <EditorFrame pane={paneProps} />
+      </>}
+      <DropPreview preview={drag.preview} />
+      </div>
 
       {ctxMenu && (
         <ContextMenu
@@ -3515,4 +3716,33 @@ function App() {
     </div>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+const root = createRoot(document.getElementById("root"));
+if (window === window.top) {
+  root.render(<App />);
+} else if (window.parent === window.top && window.frameElement?.matches("iframe.editor-frame")) {
+  // Only the application's own same-origin document is mounted as an editor.
+  // IPC remains confined to the trusted top-level preload.
+  window.renderPane = pane => {
+    if (!api) {
+      const desktop = window.parent.solaris;
+      api = window.solaris = {
+        ...desktop,
+        // pdf-lib checks the typed array constructor in the editor's own realm.
+        async readPdfForMarkup(...args) {
+          const result = await desktop.readPdfForMarkup(...args);
+          const bytes = result.bytes;
+          return bytes ? { ...result, bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) } : result;
+        },
+        async notebookFullscreen(...args) {
+          const enabled = await desktop.notebookFullscreen(...args);
+          pane.setImmersed(enabled);
+          return enabled;
+        },
+      };
+    }
+    setLanguage(pane.language);
+    document.documentElement.lang = pane.language;
+    root.render(<App pane={pane} />);
+  };
+  window.addEventListener("pagehide", () => root.unmount(), { once: true });
+}

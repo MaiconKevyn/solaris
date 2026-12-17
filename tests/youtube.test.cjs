@@ -18,6 +18,11 @@ test("somente o player do quadro acessa os recursos de vídeo", async () => {
   const embed = { url: "https://www.youtube-nocookie.com/embed/M7lc1UVf-VE", initiatorOrigin: "solaris://app",
     frame: { parent: { url: "solaris://app/index.html" } }, resourceType: "subFrame" };
   assert.equal(allowVideoRequest(embed), true);
+  const editor = embed.frame.parent;
+  const peer = { ...editor, parent: editor };
+  assert.equal(allowVideoRequest({ ...embed, frame: { parent: peer } }), true);
+  for (const parent of [peer, { url: "about:srcdoc" }, { url: "solaris://vault/abc/file.html" }])
+    assert.equal(allowVideoRequest({ ...embed, frame: { parent: { ...editor, parent } } }), false);
   assert.equal(allowVideoRequest({ ...embed, frame: { parent: { url: "about:srcdoc" } } }), false);
   const media = { url: "https://r2.googlevideo.com/videoplayback", initiatorOrigin: "https://www.youtube-nocookie.com", resourceType: "media" };
   assert.equal(allowVideoRequest(media), true);

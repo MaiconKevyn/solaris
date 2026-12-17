@@ -1,4 +1,12 @@
 {
+  "Dividir à esquerda": "Split left",
+  "Dividir à direita": "Split right",
+  "Unir painéis": "Merge panes",
+  "Segundo painel": "Second pane",
+  "Redimensionar painéis": "Resize panes",
+  "Abra outra aba para dividir a tela.": "Open another tab to split the workspace.",
+  "Este arquivo já está aberto no outro painel.": "This file is already open in the other pane.",
+  "Aguarde a conclusão da operação no outro painel.": "Wait for the operation in the other pane to finish.",
   "Livro · capítulos e seções na leitura e na apresentação": "Book · chapters and sections in reading and presentation modes",
   "Capítulo": "Chapter",
   "Capítulos": "Chapters",

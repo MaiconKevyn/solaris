@@ -1,4 +1,6 @@
-// Note sites are direct children of the app. The frame sandbox disables scripts,
+import { isEditorFrame } from "./editorFrame.mjs";
+
+// Note sites are direct children of an editor. The frame sandbox disables scripts,
 // forms, popups and top navigation. Only same-origin static assets may follow.
 export function allowNoteSite({
   url,
@@ -9,8 +11,7 @@ export function allowNoteSite({
 }) {
   if (
     method !== "GET" ||
-    frame?.parent?.url !== "solaris://app/index.html" ||
-    frame.parent.parent
+    !isEditorFrame(frame?.parent)
   )
     return false;
   const target = new URL(url);

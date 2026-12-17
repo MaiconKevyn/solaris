@@ -209,13 +209,13 @@ export function readSession(key) {
   return {};
 }
 
-export function writeSession(key, enabled, tabs, active, collapsed, lastByBook) {
+export function writeSession(key, enabled, tabs, active, collapsed, lastByBook, split) {
   try {
     localStorage.setItem(
       "solaris:session:" + key,
       JSON.stringify(
         enabled
-          ? { enabled, tabs, active, collapsed: [...collapsed], lastByBook }
+          ? { enabled, tabs, active, collapsed: [...collapsed], lastByBook, split }
           : { enabled },
       ),
     );

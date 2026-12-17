@@ -1,0 +1,76 @@
+.editor-deck {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+.editor-deck[data-side] {
+  --left-pane: clamp(min(310px, 45%), var(--ratio), max(55%, 100% - 310px));
+  grid-template-columns: minmax(0, calc(var(--left-pane) - 3px)) 6px minmax(0, 1fr);
+}
+.editor-deck > main, .editor-frame, .pane-divider { grid-row: 1 }
+.editor-frame { border: 0; width: 100%; height: 100%; min-width: 0; background: var(--bg) }
+.editor-deck[data-side=left] > main, .editor-deck[data-side=right] > .editor-frame { grid-column: 3 }
+.editor-deck[data-side=right] > main, .editor-deck[data-side=left] > .editor-frame { grid-column: 1 }
+.pane-divider {
+  grid-column: 2; position: relative; cursor: col-resize; touch-action: none;
+  background: var(--side); border-inline: 1px solid var(--line);
+}
+.pane-divider::after {
+  content: ""; position: absolute; inset: 0 -3px;
+}
+.pane-divider:is(:hover,:focus-visible,[data-resizing]) {
+  background: var(--accent); border-color: var(--accent);
+}
+.editor-deck:has(.pane-divider[data-resizing]) { user-select: none }
+.editor-deck:has(.pane-divider[data-resizing]) iframe,
+.editor-deck[data-dragging] iframe { pointer-events: none }
+.editor-deck[data-side] > main, .pane-window main { overflow: clip }
+.editor-deck[data-side] > main > .toolbar, .pane-window main > .toolbar {
+  overflow-x: auto; scrollbar-width: thin; flex-shrink: 0;
+}
+.editor-deck[data-side]::after {
+  content: ""; position: absolute; top: 0; height: 2px; background: var(--accent);
+  pointer-events: none; z-index: 10; left: 0; width: calc(var(--left-pane) - 3px);
+}
+.editor-deck[data-focus=right]::after { left: calc(var(--left-pane) + 3px); width: calc(100% - var(--left-pane) - 3px) }
+.tab-item[data-side] .tab-trigger::before {
+  content: ""; width: 10px; height: 10px; border-radius: 2px;
+  border: 1px solid currentColor; flex: none;
+  background: linear-gradient(to right, currentColor 45%, transparent 45%);
+}
+.tab-item[data-side=right] .tab-trigger::before { transform: scaleX(-1) }
+.tab-item[data-side].active .tab-trigger::before { color: var(--accent) }
+.tab-trigger { touch-action: none }
+.tab-item[data-dragging] { opacity: .55 }
+.split-preview {
+  position: absolute; pointer-events: none; z-index: 200;
+  inset: 5px 50% 5px 5px; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  border: 2px solid var(--accent); border-radius: 10px;
+}
+.split-preview[data-side=right] { inset-inline: 50% 5px }
+.split-preview span {
+  padding: 8px 12px; border-radius: 8px; display: flex; align-items: center;
+  gap: 7px; font-size: 13px; font-weight: 550;
+  background: var(--card); box-shadow: 0 2px 12px #0002;
+}
+.app.pane-window { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) }
+.app.pane-window.free-canvas { grid-template-rows: auto minmax(0,1fr) }
+.pane-window .titlebar { -webkit-app-region: no-drag; overflow-x: auto; min-height: 42px }
+.pane-window .titlebar-right { min-width: max-content }
+.app:has(.universal-tools[data-full=true]) > .editor-deck { grid-area: 1/1; grid-template-columns: 1fr }
+.app:has(.universal-tools[data-full=true]) > .editor-deck > main { grid-column: 1 }
+.app:has(.universal-tools[data-full=true]) .editor-deck > :is(.pane-divider,.editor-frame),
+.app:has(.universal-tools[data-full=true]) .editor-deck::after { display: none }
+.editor-deck[data-immersed] > .editor-frame { position: fixed; inset: 0; z-index: 1000 }
+.free-canvas.folded .titlebar[data-split] .tab-strip { display: flex }
+.merge-panes {
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px; flex: none;
+  font-size: 12px; color: var(--fg); background: var(--bg); border: 1px solid var(--line);
+}
+@media (max-width: 1040px) {
+  .merge-panes span { display: none }
+}

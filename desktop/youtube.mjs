@@ -1,3 +1,5 @@
+import { isEditorFrame } from "./editorFrame.mjs";
+
 const playerOrigin = "https://www.youtube-nocookie.com";
 const videoId = /^[A-Za-z0-9_-]{11}$/;
 
@@ -29,7 +31,7 @@ export function youtubeVideo(link) {
 
 export function isBoardPlayerRequest({ resourceType, initiatorOrigin, frame, url }) {
   return resourceType === "subFrame" && initiatorOrigin === "solaris://app" &&
-    frame?.parent?.url === "solaris://app/index.html" && !frame.parent.parent &&
+    isEditorFrame(frame?.parent) &&
     /^https:\/\/www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]{11}(?:\?start=\d+)?$/.test(url);
 }
 
