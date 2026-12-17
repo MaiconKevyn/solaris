@@ -51,13 +51,14 @@
 .nb-laser { position: sticky; top: 0; height: 0; z-index: 10; }
 .nb-laser canvas { height: 100cqh; }
 .nb-sheet {
-  width: min(100%, calc(var(--page-width) + 112px));
+  --nb-column: calc(var(--page-width) + 112px);
+  width: min(100%, var(--nb-column));
   margin: 0 auto;
   padding: 29px 52px 120px 60px;
 }
 /* Keep the intermediate width between the reading column and the usable pane. */
 .nb-sheet[data-layout="wide"] {
-  width: min(100%, max(82%, calc(50% + var(--page-width) / 2 + 56px)));
+  width: min(100%, max(82%, calc(50% + var(--nb-column) / 2)));
   padding-inline: 56px 36px;
 }
 .nb-sheet[data-layout="full"] {
@@ -122,21 +123,21 @@
 }
 .nb-markdown .nb-tools { top: -24px; }
 .nb-cell:is(:hover,:focus-within) .nb-tools { opacity: 1; pointer-events: auto; }
-.nb-output { margin-top: 14px; overflow: auto; max-height: 70vh; }
+.nb-output { overflow: auto; max-height: 70vh; }
 .nb-output pre {
   margin: 4px 0;
   font: 13px/1.55 ui-monospace, Menlo, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.nb-error { color: #ab3832; }
-:root[data-theme=dark] .nb-error { color: #ff9993; }
+.nb-error { color: light-dark(#a52327, #ffaaa4); }
 .nb-table { overflow-x: auto; }
 .nb-table table { border-collapse: collapse; min-width: 52%; font-size: 13px; font-variant-numeric: tabular-nums; }
 .nb-table :is(td,th) { text-align: right; padding: 7px 14px; white-space: nowrap; }
-.nb-table th { font-weight: 550; }
-.nb-table thead { color: var(--muted); border-bottom: 1px solid var(--line); }
-.nb-table tbody tr:nth-child(even) { background: var(--side); }
+.nb-table th { font-weight: 600; }
+.nb-table th:first-child { text-align: left; }
+.nb-table thead { color: var(--nb-result); border-bottom: 1px solid var(--line); }
+.nb-table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--fg) 5%, transparent); }
 .nb-table tbody tr:hover { background: var(--tint); }
 .nb-plot img { max-width: 100%; display: block; height: auto; margin: auto; background: white; border-radius: 5px; }
 .nb-plot-actions { display: flex; align-items: center; justify-content: end; gap: 5px; color: var(--muted); }

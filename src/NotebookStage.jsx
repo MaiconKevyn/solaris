@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
-import { NotebookOutput } from "./NotebookOutput";
+import { NotebookOutput, OutputPanel } from "./NotebookOutput";
 import Preview from "./Preview";
 import PythonEditor from "./PythonEditor";
 import { useDocumentLaser } from "./DocumentLaser";
@@ -183,21 +183,23 @@ export default function NotebookStage({ steps, name, start = 0, close, theme, pr
                   {(code || !cell.outputs.length) && (
                     <PythonEditor disabled source={item.source} dark={dark} />
                   )}
-                  <div className="nb-output">
-                    {cell.outputs.map((output, j) => {
-                      if (item.image && item.image.position !== j) return null;
-                      return (
-                        <NotebookOutput
-                          key={j}
-                          output={output}
-                          onExpand={() => {
-                            focus(item.images.find((img) => img.position === j));
-                            reveal(false);
-                          }}
-                        />
-                      );
-                    })}
-                  </div>
+                  {!!cell.outputs.length && (
+                    <OutputPanel>
+                      {cell.outputs.map((output, j) => {
+                        if (item.image && item.image.position !== j) return null;
+                        return (
+                          <NotebookOutput
+                            key={j}
+                            output={output}
+                            onExpand={() => {
+                              focus(item.images.find((img) => img.position === j));
+                              reveal(false);
+                            }}
+                          />
+                        );
+                      })}
+                    </OutputPanel>
+                  )}
                 </>
               ) : cell.cell_type === "raw" ? (
                 <pre>{item.source}</pre>

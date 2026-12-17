@@ -1,6 +1,6 @@
 import React, { memo } from "react";
 import { plotSource } from "./notebookStudio.mjs";
-import { Expand, Copy, Pin } from "lucide-react";
+import { Expand, Copy, Pin, Terminal } from "lucide-react";
 import DOMPurify from "dompurify";
 import { sourceText } from "../desktop/notebook.mjs";
 import { t } from "../desktop/i18n.mjs";
@@ -13,6 +13,21 @@ function safeTable(html) {
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
   });
+}
+
+// Keep the caption outside the scrollable, selectable output and its highlight anchors.
+export function OutputPanel({ scrollRef, children }) {
+  return (
+    <div className="nb-result" role="group" aria-label={t("Saída")}>
+      <div className="nb-kind" aria-hidden="true">
+        <Terminal size={17} />
+        {t("Saída")}
+      </div>
+      <div ref={scrollRef} className="nb-output">
+        {children}
+      </div>
+    </div>
+  );
 }
 
 export const NotebookOutput = memo(function NotebookOutput({

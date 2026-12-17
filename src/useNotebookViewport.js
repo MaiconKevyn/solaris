@@ -40,9 +40,14 @@ function windowFor(sheet, pane) {
 }
 
 function anchorAt(sheet, pane) {
-  const top = pane.getBoundingClientRect().top;
-  const i = lowerBound(sheet.children, top);
-  const cell = sheet.children[i];
+  const { top, bottom } = pane.getBoundingClientRect();
+  // A search hit gets focus before nearby placeholders acquire their real
+  // heights. Keep it in place while visible, even if a table above it grows.
+  const focused = document.activeElement;
+  const rect = focused?.parentElement === sheet && focused.getBoundingClientRect();
+  const cell = rect && rect.top < bottom && rect.bottom > top
+    ? focused
+    : sheet.children[lowerBound(sheet.children, top)];
   return (
     cell?.dataset.cellId && {
       id: cell.dataset.cellId,

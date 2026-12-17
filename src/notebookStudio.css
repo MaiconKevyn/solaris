@@ -3,6 +3,9 @@
   --nb-book: "Iowan Old Style", "Palatino", Georgia, serif;
   --nb-mono: "SFMono-Regular", Menlo, monospace;
   --nb-title: var(--heading-font, Georgia, serif);
+  --nb-result: light-dark(#116457, #87dfce);
+  --nb-note: light-dark(#755218, #e6c58d);
+  --nb-inset: 19px;
   --nb-family: var(--reading-font, var(--ui));
   color: var(--fg);
   background: var(--bg);
@@ -34,7 +37,6 @@
   --line:#363645; --muted:#b5b3c7; --accent:#c0adff; --side:#20202c; --hover:#333344; --tint:#403755;
   --nb-title:var(--ui);
 }
-[data-theme-nb]:is([data-theme-nb=night],[data-theme-nb=stage]) .nb-error { color:#ffaaa4; }
 .notebook .prose,.notebook .nb-text,.nb-specimen p {
   font-size:var(--nb-text-size,var(--reading-size));
   font-family:var(--nb-text-font,var(--nb-family));
@@ -73,7 +75,7 @@
 }
 .nb-frame .nb-expand:hover {background:#d7edf3}
 .notebook[data-reader=true] .nb-sheet {padding-top:44px}
-.notebook[data-reader=true] .nb-output {max-height:none;margin-top:6px}
+.notebook[data-reader=true] .nb-output {max-height:none}
 .notebook[data-reader=true] .nb-cell {margin-bottom:19px}
 .notebook[data-reader=true] .nb-markdown:not(:first-child) {margin-top:32px}
 .notebook[data-reader=true] .nb-cell .prose {
@@ -92,8 +94,52 @@
 .notebook[data-reader=true] .nb-cell .nb-fold {font-size:12px;letter-spacing:.025em}
 .notebook[data-reader=true] .nb-table table {width:100%}
 .notebook[data-reader=true] .nb-table :is(td,th) {padding:10px 14px}
-.notebook[data-reader=true] .nb-table thead {color:var(--accent)}
-.notebook[data-reader=true] .nb-plot {margin-block:12px 23px}
+/* The marker sits outside the Markdown text range, even in a narrow pane. */
+.nb-kind {
+  display:flex; align-items:center; gap:7px;
+  font:600 13px/18px var(--ui); user-select:none;
+}
+.nb-text-label {color:var(--nb-note); margin-bottom:8px}
+.nb-markdown .nb-main:has(> .nb-text-label) {
+  border-left:2px solid color-mix(in srgb,var(--nb-note) 58%,var(--line));
+  padding-left:calc(var(--nb-inset) - 2px);
+}
+@container notebook (min-width:870px) {
+  .notebook[data-reader=true] .nb-sheet {
+    --nb-column:calc(var(--page-width) + 156px);
+    padding-left:104px;
+  }
+  .notebook[data-reader=true] .nb-text-label {position:absolute; left:-83px; top:5px; margin:0}
+}
+@container notebook (width < 870px) {
+  .notebook[data-reader=true] .nb-sheet {padding-inline:20px; padding-top:26px}
+}
+@container notebook (width < 640px) {
+  .nb-sheet {--nb-inset:13px}
+}
+
+/* One panel per execution, including mixed text, tables and plots. */
+.nb-result {
+  padding-block:14px 15px;
+  border-radius:min(10px,var(--box-radius,10px));
+  background:color-mix(in srgb,var(--nb-result) 8%,var(--bg));
+  box-shadow:inset 3px 0 color-mix(in srgb,var(--nb-result) 65%,var(--line)),
+    inset 0 0 0 1px color-mix(in srgb,var(--nb-result) 21%,transparent);
+}
+.nb-result .nb-kind, .nb-output {padding-inline:var(--nb-inset)}
+.nb-result .nb-kind {color:var(--nb-result);margin-bottom:12px}
+.nb-code[data-folded=false] .nb-result, .nb-stage .nb-input + .nb-result {margin-top:14px}
+.nb-code[data-folded=true] .nb-main:has(> .nb-result) > .nb-fold {
+  position:absolute; right:calc(var(--nb-inset) - 6px); top:11px; padding:4px 7px;
+  font:500 12px/16px var(--ui); color:color-mix(in srgb,var(--fg) 40%,var(--muted));
+}
+.nb-code[data-folded=true] .nb-main > .nb-fold:hover {background:var(--hover);color:var(--fg)}
+.nb-code[data-folded=true] .nb-tools {top:-24px}
+.nb-output pre:not(.nb-error) {color:color-mix(in srgb,var(--fg) 86%,var(--nb-result))}
+.nb-output > :is(pre,.nb-table,.nb-plot) + :is(pre,.nb-table,.nb-plot) {
+  margin-top:12px; padding-top:8px;
+  border-top:1px solid color-mix(in srgb,var(--fg) 14%,transparent);
+}
 .notebook[data-reader=true] .nb-frame {box-shadow:0 0 0 1px var(--line);border-radius:6px;overflow:hidden}
 @container document (width < 1190px) { .toolbar .notebook-width span {display:none} }
 @container document (width < 875px) { .toolbar .nb-modes span {display:none} }
@@ -177,6 +223,7 @@
 .nb-stage .prose>:first-child {margin-top:0}
 .nb-stage .nb-input .cm-editor {font-size:var(--nb-code-size,17px)}
 .nb-stage .nb-output {max-height:none}
+.nb-stage .nb-kind {font-size:15px}
 .nb-stage .nb-output :is(pre,table) {font-size:var(--nb-output-size,17px)}
 .nb-projection {display:grid;place-items:center;container-type:size;touch-action:none;user-select:none}
 .nb-stage-image {position:relative}

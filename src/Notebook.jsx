@@ -39,7 +39,7 @@ import { withHighlights } from "./notebookPassages.mjs";
 import { useDocumentLaser } from "./DocumentLaser";
 import { describeCells, highlights, resolveSteps } from "./notebookStudio.mjs";
 import PythonEditor from "./PythonEditor";
-import { NotebookOutput } from "./NotebookOutput";
+import { NotebookOutput, OutputPanel } from "./NotebookOutput";
 import Preview, { extractOutline } from "./Preview";
 import { createLru } from "./renderCache";
 import { useLanguage } from "./useLanguage";
@@ -747,6 +747,7 @@ export default function Notebook(props) {
                 progress={running === id ? progress : ""}
                 dirty={dirty.has(id)}
                 folded={folded}
+                markText={reader || all}
                 {...{
                   reader,
                   locked,
@@ -797,6 +798,7 @@ const Cell = memo(function Cell({
   progress,
   dirty,
   folded,
+  markText,
   reader,
   locked,
   python,
@@ -869,6 +871,12 @@ const Cell = memo(function Cell({
         </div>
       )}
       <div className="nb-main">
+        {markText && preview && (
+          <div className="nb-kind nb-text-label">
+            <BookOpen size={16} aria-hidden="true" />
+            {t("Texto")}
+          </div>
+        )}
         {code ? (
           <>
             <Tool
@@ -1000,7 +1008,7 @@ const CellOutputs = memo(function CellOutputs({
     return () => outputScroll.set(outputs, el.scrollTop);
   }, [outputs, outputScroll]);
   return (
-    <div ref={root} className="nb-output">
+    <OutputPanel scrollRef={root}>
       {dirty && <small>{t("Código alterado desde a última execução.")}</small>}
       {outputs.map((output, j) => (
         <NotebookOutput
@@ -1016,6 +1024,6 @@ const CellOutputs = memo(function CellOutputs({
           }
         />
       ))}
-    </div>
+    </OutputPanel>
   );
 });
