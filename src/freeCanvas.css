@@ -1,32 +1,17 @@
-/* The standalone canvas shares the window title bar. The PDF companion keeps its own controls. */
+/* Canvas controls belong to the document toolbar in either pane. */
 .canvas-header:empty { display: none; }
 .free-canvas {
   --canvas-line: color-mix(in srgb, var(--fg) 14%, transparent);
   --canvas-shadow: 0 3px 12px #00000012, 0 1px 3px #0000000a;
-  grid-template-rows: 46px minmax(0, 1fr);
 }
-.free-canvas .titlebar { background: var(--card); color: var(--fg); }
-.app.free-canvas .chrome-left {
-  display: flex;
-  align-items: center;
-  width: auto;
-  gap: 8px;
-  padding: 0 16px 0 92px;
-  color: var(--fg);
-  font-size: 17px;
-  font-weight: 650;
-  letter-spacing: -.4px;
-  background: transparent;
+.document-toolbar .type.canvas-path { min-width: 0; }
+.canvas-path > svg { flex: none; }
+.canvas-path > span { flex: none; max-width: 35%; overflow: hidden; text-overflow: ellipsis; }
+.canvas-actions { font-size: 12px; }
+.canvas-save .save-pending { color: var(--muted); }
+@container document (width < 1000px) {
+  .canvas-save:has(svg) span { display: none; }
 }
-.free-canvas .titlebar-right { gap: 6px; }
-.free-canvas .tab-item.active { max-width: min(260px,100%); }
-.free-canvas .tab-item.active .tab-trigger { flex: 1; }
-.free-canvas .file-title { width: auto; field-sizing: content; max-width: 100%; font-size: 14px; }
-.free-canvas.folded :is(.history-nav, .tab-strip) { display: none; }
-.canvas-path { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; font-size: 15px; }
-.canvas-path > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 35%; }
-.canvas-path .file-title { font-size: 15px; }
-.canvas-path > span:nth-child(2) { color: var(--muted); }
 .canvas-save { display: flex; gap: 6px; align-items: center; padding: 5px 8px; }
 .canvas-save svg { color: #26945b; }
 .canvas-save span { max-width: 12ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -38,7 +23,9 @@
   gap: 2px;
   box-shadow: none;
 }
-.canvas-subbar { -webkit-app-region: no-drag; }
+@container document (width < 560px) {
+  .canvas-header, .canvas-subbar { flex-wrap: wrap; min-width: 0; }
+}
 .canvas-subbar :is(.segment button, .chip-btn, .icon) {
   color: var(--fg);
   border: none;
@@ -57,9 +44,6 @@
 .canvas-subbar .bg-popover { color: var(--fg); max-height: calc(100vh - 64px); overflow-y: auto; }
 .canvas-subbar .chip-btn.separate-boxes { font-size: 12px; }
 @media (max-width: 1080px) {
-  .free-canvas .history-nav, .canvas-save:has(svg) span { display: none; }
-  .free-canvas .titlebar-right { padding-inline: 6px; gap: 2px; }
-  .app.free-canvas .chrome-left { font-size: 0; gap: 0; padding: 0 9px 0 84px; }
   .canvas-header > .zoom-group { padding-inline: 2px; margin-inline: 2px; }
   .canvas-subbar :is(.segment button, .chip-btn, .icon) { min-width: 24px; padding: 4px; }
 }

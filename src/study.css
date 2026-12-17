@@ -522,16 +522,6 @@
   color-scheme: dark;
   color: var(--fg);
 }
-.app:is(.focused-map, .focused-study) .chrome-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 16px;
-  font-weight: 600;
-  padding-block: 0;
-  color: var(--fg);
-  width: 207px;
-}
 .app:is(.focused-map, .focused-study) .toolbar {
   min-height: 39px;
   padding: 4px 12px;

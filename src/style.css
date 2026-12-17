@@ -135,9 +135,16 @@ button svg {
   background: var(--side);
 }
 .chrome-left {
+  max-width: max(200px, 100% - 580px);
   width: var(--sidebar-width, 262px);
   flex-shrink: 0;
-  padding: 15px 20px 0 94px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 94px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--fg);
   background: var(--side);
   border-right: 1px solid var(--line);
 }
@@ -177,6 +184,7 @@ button svg {
   -webkit-app-region: no-drag;
 }
 .tab-item {
+  height: 30px;
   border: 1px solid transparent;
   display: flex;
   align-items: center;
@@ -186,7 +194,6 @@ button svg {
   flex-shrink: 0;
 }
 .tab-item.active {
-  min-height: 30px;
   background: var(--accent);
   color: contrast-color(var(--accent));
   box-shadow: 0 1px 3px #0003;
@@ -201,13 +208,12 @@ button svg {
   color: var(--muted);
   min-width: 0;
 }
-.tab-item.active :is(.tab-trigger, .tab-close, svg[data-file-kind]),
-.tab-item.active .file-title:not(:hover, :focus) {
+.tab-item.active :is(.tab-trigger, .tab-close, svg[data-file-kind]) {
   color: inherit;
 }
-.tab-item.active .tab-trigger,
-.tab-item.active .file-title {
-  font-weight: 680;
+/* Emphasize the title without changing its measured width. */
+.tab-item.active .tab-trigger {
+  text-shadow: .3px 0 currentColor;
 }
 .tab-item.active .tab-trigger:hover {
   background: transparent;

@@ -46,7 +46,7 @@ await withApp(async (c) => {
   const purple = await boardColor(c.nav(file));
   const activeTab = p.locator(".tab-item.active");
   assert.equal(await boardColor(activeTab),
-    await activeTab.locator(".file-title").evaluate(el => getComputedStyle(el).color));
+    await activeTab.locator(".tab-trigger").evaluate(el => getComputedStyle(el).color));
   await c.btn("Alternar barra lateral").click();
   const toolbar = p.locator(".canvas-format");
   const saved = async () => JSON.parse(await c.read(file));

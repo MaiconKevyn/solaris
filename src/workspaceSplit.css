@@ -31,6 +31,19 @@
 .editor-deck[data-side] > main > .toolbar, .pane-window main > .toolbar {
   overflow-x: auto; scrollbar-width: thin; flex-shrink: 0;
 }
+@container document (width < 360px) {
+  .document-toolbar .universal-tools {
+    flex-wrap: wrap;
+    justify-self: stretch;
+    justify-content: flex-start;
+  }
+  .universal-tools .scale-slot[data-board=true] .zoom-group button:nth-child(4) {
+    position: static;
+    margin: 0;
+  }
+  .universal-tools .scale-slot[data-board=true] { width: auto; }
+  .document-toolbar .type { min-width: 0; }
+}
 .editor-deck[data-side]::after {
   content: ""; position: absolute; top: 0; height: 2px; background: var(--accent);
   pointer-events: none; z-index: 10; left: 0; width: calc(var(--left-pane) - 3px);
@@ -57,37 +70,33 @@
   background: var(--card); box-shadow: 0 2px 12px #0002;
 }
 .app.pane-window { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) }
-.app.pane-window.free-canvas { grid-template-rows: auto minmax(0,1fr) }
-.pane-window .titlebar { -webkit-app-region: no-drag; overflow-x: auto; min-height: 42px }
-.pane-window .titlebar-right { min-width: max-content }
 .app:has(.universal-tools[data-full=true]) > .editor-deck { grid-area: 1/1; grid-template-columns: 1fr }
 .app:has(.universal-tools[data-full=true]) > .editor-deck > main { grid-column: 1 }
 .app:has(.universal-tools[data-full=true]) .editor-deck > :is(.pane-divider,.editor-frame),
 .app:has(.universal-tools[data-full=true]) .editor-deck::after { display: none }
 .editor-deck[data-immersed] > .editor-frame { position: fixed; inset: 0; z-index: 1000 }
-.free-canvas.folded .titlebar[data-split] .tab-strip { display: flex }
-/* Keep the tab targets stationary while a pasted box is being saved. */
-.titlebar[data-split] .canvas-save:has(svg) span { display: none }
-.titlebar[data-split] .canvas-save .save-pending { color: var(--muted) }
+/* Keep the original tab order. Only pin the two visible documents at the
+   scroll edges when the row runs out of space. */
 .titlebar[data-split] .tab-strip {
-  overflow: clip;
   container: split-tabs / inline-size;
 }
-.titlebar[data-split] .tab-item[data-side] {
-  min-width: 0;
-  max-width: min(210px, 35%);
+.titlebar[data-split] .tab-item {
+  --compact-tab: min(110px, 31cqi);
+  flex: 1 1 160px;
+  min-width: var(--compact-tab);
 }
-.tab-strip:not(:has(.other-tabs)) .tab-item[data-side] { max-width: min(210px, 49%) }
-.other-tabs {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 1;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
+.titlebar[data-split] .tab-trigger { flex: 1; }
+.tab-item[data-side] {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  right: calc(var(--compact-tab) + 4px);
 }
-.other-tabs .tab-item { max-width: min(210px, 100%) }
+.tab-item[data-side]:not(.active) { background: var(--side); }
+.tab-item[data-side] ~ .tab-item[data-side] {
+  left: calc(var(--compact-tab) + 4px);
+  right: 0;
+}
 @container split-tabs (width < 380px) {
   .tab-item .tab-trigger { padding-inline: 4px; gap: 3px }
   .tab-item .tab-trigger svg { display: none }

@@ -2543,10 +2543,7 @@ function App({ pane }) {
           onContextMenu={event => tabMenu(event, tabName)}
           className={"tab-item" + (active ? " active" : "")}
         >
-          {active && canvasActive && filesVisible && !split ?
-            <div className="tab-trigger" role="tab" aria-selected="true"
-              aria-label={title(tabName)} title={tabName}>{icon}{titleField}</div>
-          : <button
+          <button
             type="button"
             role="tab"
             aria-selected={active}
@@ -2560,7 +2557,7 @@ function App({ pane }) {
                 ? title(tabName)
                 : leaf(tabName)}
             </span>
-          </button>}
+          </button>
           <button
             type="button"
             className="tab-close"
@@ -2572,14 +2569,10 @@ function App({ pane }) {
         </div>
       );
     }
-    // Keep both documents reachable even when their original tabs are far apart.
-    const panes = split && file && (split.side === "left" ? [split.name, file.name] : [file.name, split.name]);
-    const others = panes && openTabs.filter(name => !panes.includes(name));
     return <div ref={tabsRef} className="tab-strip" role="tablist" aria-label={t("Abas abertas")}>
-      {(panes || openTabs).map(renderTab)}
-      {others?.length > 0 && <div className="other-tabs">{others.map(renderTab)}</div>}
+      {openTabs.map(renderTab)}
     </div>;
-  }, [openTabs, kinds, file, canvasActive, filesVisible, titleField, navigate, closeTab,
+  }, [openTabs, kinds, file, navigate, closeTab,
     language, split, focusedName, drag.preview?.name, tabMenu]);
   function openToolbarMenu(event, items) {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -2605,10 +2598,10 @@ function App({ pane }) {
       }}
     >
       <style>{activeSnippetsCss + "\n" + (prefs.css || "")}</style>
-      {(!pane || canvasActive) && <div className="titlebar" data-split={split ? true : undefined}>
-        {!pane && <div className="chrome-left">{(workspace || canvasActive) && <SolarisLogo size={23}/>}Solaris</div>}
+      {!pane && <div className="titlebar" data-split={split ? true : undefined}>
+        <div className="chrome-left"><SolarisLogo size={22}/>Solaris</div>
         <div className="titlebar-right" {...drag.handlers}>
-          {!pane && <><IconButton
+          <IconButton
             label={t("Alternar barra lateral")}
             onClick={() => toggleFiles(!filesVisible)}
           >
@@ -2632,28 +2625,7 @@ function App({ pane }) {
             </IconButton>
           </div>
 
-          </>}
-          {canvasActive && !filesVisible && !pane && !split && <div className="canvas-path">
-            <span>{leaf(parent(file.name)) || activeBook.name}</span>
-            <span>/</span>{titleField}
-            <IconButton label={t("Visualização e abas")} popovertarget="canvas-views">
-              <ChevronDown size={15}/>
-            </IconButton>
-            <div id="canvas-views" popover="auto" className="canvas-views">
-              {!workspace && <div ref={setCanvasOptions}/>}
-              <strong>{t("Abas abertas")}</strong>
-              {openTabs.map(name => <button key={name} type="button" title={name}
-                aria-current={name === file.name} onClick={e=>{
-                  e.currentTarget.parentElement.hidePopover();
-                  if (name !== file.name) navigate(name);
-                }}>
-                <FileIcon kind={inferKind(kinds, name)} />
-                <span>{name}</span>
-                {name === file.name && <Check size={14} />}
-              </button>)}
-            </div>
-          </div>}
-          {!pane && (openTabs.length > 0 ? (
+          {openTabs.length > 0 ? (
             tabStrip
           ) : (
             <div className="breadcrumb">
@@ -2665,7 +2637,7 @@ function App({ pane }) {
                 </>
               )}
             </div>
-          ))}
+          )}
           {split && openTabs.length > 2 && <IconButton label={t("Abas abertas")} aria-haspopup="menu"
             onClick={event => openToolbarMenu(event, openTabs.map(name => ({
               label: name, icon: fileIcons[inferKind(kinds, name)], onClick: () => navigate(name),
@@ -2676,29 +2648,12 @@ function App({ pane }) {
             aria-label={t("Unir painéis")} title={t("Unir painéis")}>
             <Columns2 size={15} /><span>{t("Unir painéis")}</span>
           </button>}
-          <div ref={setCanvasHeader} className="canvas-header" />
-          {canvasActive ? <>
-            <button className="canvas-save" aria-label={t("Histórico local")} title={t(status)}
-              onClick={showVersions} disabled={busy}>
-              {status === "Salvo no Mac" && <Check size={16}/>}
-              {split && status === "Alterações pendentes" && <Clock className="save-pending" size={16}/>}
-              <span>{t(status === "Salvo no Mac" ? "Salvo" : status)}</span>
-            </button>
-            <IconButton label={t("Exportar")} onClick={()=>openExportModal(file)}><Upload size={18}/></IconButton>
-            <IconButton label={t("Mais opções do canvas")} onClick={e=>openToolbarMenu(e,[
-              {label:t("Título do arquivo"),icon:Pencil,onClick:()=>titleRef.current?.focus()},
-              {label:t(isBookmarked ? "Remover dos favoritos" : "Adicionar aos favoritos"),icon:Star,onClick:()=>toggleBookmark(file.name)},
-              {label:t("Alternar índice e backlinks"),icon:ListTree,onClick:()=>setShowInspector(v=>!v)},
-              {label:t("Mostrar arquivo no Finder"),icon:FolderOpen,onClick:()=>run(()=>api.reveal(vault.id,file.name))},
-              {label:t("Paleta de comandos (⌘P)"),icon:Command,onClick:()=>setPaletteOpen(true)},
-              {label:t("Fechar aba ")+leaf(file.name),icon:X,onClick:()=>closeTab(file.name)},
-            ])}><MoreHorizontal size={19}/></IconButton>
-          </> : <IconButton
+          <IconButton
             label={t("Paleta de comandos (⌘P)")}
             onClick={() => setPaletteOpen(true)}
           >
             <Command />
-          </IconButton>}
+          </IconButton>
         </div>
       </div>}
 
@@ -2896,7 +2851,49 @@ function App({ pane }) {
               <UniversalToolbar layout={mdLayout} change={changeLayout}
                 board={kind === "board" && !legacyCanvas}/>
               {descriptor.simpleZoom && <DocumentZoom zoom={mdZoom} onStep={adjustMdZoom} onReset={resetZoom}/>}
-              {!canvasActive && <>
+              {canvasActive ? <>
+                <div className="type canvas-path">
+                  <FileIcon kind={kind} />
+                  {!filesVisible && !pane && !split && <span>{leaf(parent(file.name)) || activeBook.name} /</span>}
+                  {titleField}
+                  {!filesVisible && !pane && !split && <>
+                    <IconButton label={t("Visualização e abas")} popovertarget="canvas-views">
+                      <ChevronDown size={15}/>
+                    </IconButton>
+                    <div id="canvas-views" popover="auto" className="canvas-views">
+                      {!workspace && <div ref={setCanvasOptions}/>}
+                      <strong>{t("Abas abertas")}</strong>
+                      {openTabs.map(name => <button key={name} type="button" title={name}
+                        aria-current={name === file.name} onClick={e=>{
+                          e.currentTarget.parentElement.hidePopover();
+                          if (name !== file.name) navigate(name);
+                        }}>
+                        <FileIcon kind={inferKind(kinds, name)} />
+                        <span>{name}</span>
+                        {name === file.name && <Check size={14} />}
+                      </button>)}
+                    </div>
+                  </>}
+                </div>
+                <div className="actions canvas-actions">
+                  <div ref={setCanvasHeader} className="canvas-header" />
+                  <button className="canvas-save" aria-label={t("Histórico local")} title={t(status)}
+                    onClick={showVersions} disabled={busy}>
+                    {status === "Salvo no Mac" && <Check size={16}/>}
+                    {split && status === "Alterações pendentes" && <Clock className="save-pending" size={16}/>}
+                    <span>{t(status === "Salvo no Mac" ? "Salvo" : status)}</span>
+                  </button>
+                  <IconButton label={t("Exportar")} onClick={()=>openExportModal(file)}><Upload size={18}/></IconButton>
+                  <IconButton label={t("Mais opções do canvas")} onClick={e=>openToolbarMenu(e,[
+                    {label:t("Título do arquivo"),icon:Pencil,onClick:()=>titleRef.current?.focus()},
+                    {label:t(isBookmarked ? "Remover dos favoritos" : "Adicionar aos favoritos"),icon:Star,onClick:()=>toggleBookmark(file.name)},
+                    {label:t("Alternar índice e backlinks"),icon:ListTree,onClick:()=>setShowInspector(v=>!v)},
+                    {label:t("Mostrar arquivo no Finder"),icon:FolderOpen,onClick:()=>run(()=>api.reveal(vault.id,file.name))},
+                    ...(pane ? [{label:t("Paleta de comandos (⌘P)"),icon:Command,onClick:()=>setPaletteOpen(true)}] : []),
+                    {label:t("Fechar aba ")+leaf(file.name),icon:X,onClick:()=>closeTab(file.name)},
+                  ])}><MoreHorizontal size={19}/></IconButton>
+                </div>
+              </> : <>
               <div className="type">
                 {React.createElement(fileIcons[kind] || Paperclip, { size: 15 })}
                 <span>{t(types[kind] || "Anexo")}</span>
