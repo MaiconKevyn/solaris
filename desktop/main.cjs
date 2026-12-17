@@ -48,21 +48,30 @@ let vault,
   win,
   allowClose = false;
 const { History } = require("./history.cjs");
-function openNotebook(root) {
+const { cloudDrive, cloudQuota, savedStorage, migrate } = require("./storage.cjs");
+let migrating = false;
+function drivePath() {
+  // Isolated profiles never touch the user's account.
+  if (process.env.SOLARIS_PROFILE) return path.join(app.getPath("userData"), "iCloud Drive");
+  return cloudDrive(app.getPath("home"));
+}
+function openNotebook({ root, identity = root, storage = "local" }) {
   const notebook = new Vault(root, app.getPath("userData"));
-  notebook.history = new History(app.getPath("userData"),root);
+  notebook.identity = identity;
+  notebook.storage = storage;
+  notebook.history = new History(app.getPath("userData"), identity);
   notebook.index.onChange = names => {
     if (win && !win.isDestroyed() && notebook === vault) win.webContents.send("solaris:index",notebook.id,names);
   };
   return notebook;
 }
-const configPath = () => path.join(app.getPath("userData"), "vault.json");
 const languagePath = () => path.join(app.getPath("userData"), "language");
 const descriptor = () => ({
   id: vault.id,
   name: path.basename(vault.root),
   language: getLanguage(),
-  storageKey: createHash("sha256").update(vault.root).digest("hex"),
+  storage: vault.storage,
+  storageKey: createHash("sha256").update(vault.identity).digest("hex"),
 });
 const send = (command) => win?.webContents.send("solaris:command", command);
 
@@ -119,14 +128,8 @@ const MIME_TYPES = {
 };
 
 async function startVault() {
-  let saved;
-  try {
-    saved = JSON.parse(await fs.readFile(configPath(), "utf8")).root;
-    if ((await fs.stat(saved)).isDirectory())
-      return openNotebook(await fs.realpath(saved));
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-  }
+  const saved = await savedStorage(app.getPath("userData"));
+  if (saved) return openNotebook(saved);
   const root = path.join(app.getPath("userData"), "Meu caderno");
   try {
     await fs.mkdir(root);
@@ -138,7 +141,7 @@ async function startVault() {
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
   }
-  return openNotebook(await fs.realpath(root));
+  return openNotebook({ root: await fs.realpath(root) });
 }
 
 async function renderHtmlToPdfBuffer(htmlDocument) {
@@ -170,6 +173,7 @@ async function renderHtmlToPdfBuffer(htmlDocument) {
 }
 
 function registerIPC() {
+  const pending = new Set();
   function handle(action, fn, scoped = true) {
     ipcMain.handle("solaris:" + action, async (event, ...args) => {
       if (
@@ -179,7 +183,15 @@ function registerIPC() {
         throw new Error(t("Janela inválida."));
       if (scoped && args.shift() !== vault.id)
         throw new Error(t("Sessão encerrada."));
-      return fn(...args);
+      if (migrating) throw new Error(t("Aguarde a conclusão da cópia."));
+      if (action === "changeStorage") return fn(...args);
+      const task = Promise.resolve(fn(...args));
+      pending.add(task);
+      try {
+        return await task;
+      } finally {
+        pending.delete(task);
+      }
     });
   }
   closeKernels = require("./jupyter.cjs").notebookService({
@@ -213,6 +225,31 @@ function registerIPC() {
     clipboard.writeImage(image);
   });
   handle("current", descriptor, false);
+  handle("changeStorage", async (target, snapshot) => {
+    if (target !== (vault.storage === "icloud" ? "local" : "icloud"))
+      throw new Error(t("Sessão encerrada."));
+    migrating = true;
+    try {
+      await Promise.all([...pending]);
+      await vault.queue;
+      const drive = target === "icloud" ? await drivePath() : null;
+      const config = await migrate({
+        profile: app.getPath("userData"), source: vault.root, identity: vault.identity,
+        drive, snapshot, quota: process.env.SOLARIS_PROFILE ? null : cloudQuota,
+        progress(done, total) {
+          if (!win.isDestroyed()) win.webContents.send("solaris:storageProgress", done, total);
+        },
+      });
+      vault.index.stop();
+      closeKernels();
+      vault = openNotebook(config);
+      // Renderer-initiated navigations are blocked. Recreate both panes from
+      // the committed session so no editor retains the previous vault id.
+      win.webContents.reload();
+    } finally {
+      migrating = false;
+    }
+  });
   handle("setLanguage", async (language) => {
     if (!languages.includes(language)) throw new Error(t("Idioma inválido."));
     const settings = languagePath();
@@ -355,7 +392,7 @@ function registerIPC() {
     }
   });
   const rememberNotebook = (target, source) =>
-    require("./notebook-project.cjs").rememberImport(app.getPath("userData"), target, source);
+    require("./notebook-project.cjs").rememberImport(app.getPath("userData"), vault.profilePath(target), source);
   async function importItems(folder, sources) {
     const copied = [];
     const errors = await vault.importFiles(folder, sources, rememberNotebook, copied);
@@ -622,6 +659,7 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event) => event.preventDefault());
   win.on("close", (event) => {
+    if (migrating) return event.preventDefault();
     if (
       !allowClose &&
       !win.webContents.isCrashed() &&

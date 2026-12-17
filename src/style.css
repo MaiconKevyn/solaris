@@ -3240,13 +3240,24 @@ nav.drag-over-root {
 .html-preview-pane { overflow: hidden; }
 .html-page-stage > .annotation-layer { z-index: 1; }
 dialog[open]:has(.studio-tabs) {
+  width: min(710px, 94vw);
   display: flex;
   flex-direction: column;
   height: min(550px, 90dvh);
   overflow: hidden;
 }
-.studio-tabs { flex: none; display: grid; grid-template-columns: 1fr 1.25fr 1fr auto auto; }
+.studio-tabs { flex: none; display: grid; grid-template-columns: 1fr 1.25fr 1fr auto auto auto; }
 .studio-tabs button { font-weight: 550; padding-inline: 5px; }
+.storage-settings { font-size: 14px; line-height: 1.5; }
+.storage-settings p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.storage-location { display: flex; gap: 14px; align-items: center; }
+.storage-location > svg { color: var(--accent); }
+.storage-location > div { flex: 1; overflow-wrap: anywhere; }
+.storage-location button { display: inline-flex; gap: 6px; align-items: center; }
+.storage-settings section { border-top: 1px solid var(--line); padding-top: 18px; display: grid; gap: 10px; }
+.storage-settings .primary { justify-self: start; margin-top: 4px; }
+.storage-settings progress { display: block; width: 100%; accent-color: var(--accent); }
+.storage-settings [role="alert"] { color: var(--fg); }
 .notebook-settings section { min-width: 0; padding: 8px 0 16px; }
 .notebook-settings section + section { border-top: 1px solid var(--line); padding-top: 20px; }
 .notebook-settings p { color: var(--muted); overflow-wrap: anywhere; margin: 5px 0 12px; }

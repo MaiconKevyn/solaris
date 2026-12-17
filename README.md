@@ -11,7 +11,13 @@ O Solaris reúne os arquivos atuais no Book **Geral**. Você pode renomeá-lo pa
 - **Criar e organizar.** Clique em **Novo Book** na barra lateral ou pressione **⌥ ⌘ N**. Digite o nome, escolha uma cor e marque as pastas e arquivos que deseja reunir. Pressione **Enter** para criar. Use **Editar Book** para alterar nome e cor ou trazer mais itens.
 - **Trocar.** Clique no Book ou use **⌘ 1** a **⌘ 9**, na ordem da barra lateral. A paleta **⌘ P** também aceita o nome do Book. Cada Book mostra suas abas, favoritos e resultados de busca.
 - **Mover.** Arraste uma pasta ou arquivo da raiz para outro Book ou use o menu de contexto. Cada pasta leva todo o seu conteúdo. Para separar um item interno, use **Renomear / Mover** e escolha a raiz antes de arrastá-lo para outro Book.
-- **Armazenamento.** Todos os Books compartilham a mesma pasta no Mac. A associação ao Book fica no perfil local e mantém os caminhos no Finder. Os nomes da raiz precisam ser únicos entre Books. Itens novos na raiz pelo Finder aparecem no primeiro Book. Renomeie pelo Solaris para preservar a associação. Ao remover um Book, seus itens passam para o primeiro Book restante.
+- **Armazenamento.** Todos os Books compartilham a mesma pasta, local ou no iCloud Drive. A associação ao Book fica no perfil local e mantém os caminhos no Finder. Os nomes da raiz precisam ser únicos entre Books. Itens novos na raiz pelo Finder aparecem no primeiro Book. Renomeie pelo Solaris para preservar a associação. Ao remover um Book, seus itens passam para o primeiro Book restante.
+
+## Armazenamento no iCloud Drive
+
+Em **Configurações → Armazenamento**, escolha **Copiar e usar no iCloud Drive**. O Solaris salva as edições pendentes, verifica cada arquivo com SHA-256 e reabre a nova pasta. A primeira cópia usa `iCloud Drive/Solaris`. Se o nome estiver ocupado, o app acrescenta um número e preserva as pastas existentes. Use **Abrir no Finder** para localizar a pasta ativa. **Copiar e usar neste Mac** faz a operação inversa e mantém a cópia anterior no iCloud.
+
+O macOS sincroniza adições, edições e exclusões. Confira o andamento do envio no Finder e selecione **Manter Downloads** na pasta para trabalhar offline. O histórico de versões, as preferências ativas e a organização dos Books continuam no perfil deste Mac. A migração também grava uma cópia dos Books e ajustes daquele momento em `.solaris/settings-*.json`. Essa cópia não é atualizada a cada edição nem aplicada automaticamente em outro Mac.
 
 ## Arquivos e edição
 

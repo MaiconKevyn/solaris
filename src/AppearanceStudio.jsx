@@ -1,7 +1,7 @@
 import { ColorField } from "./StyleControls";
 import { t } from "../desktop/i18n.mjs";
 import React, { useState } from "react";
-import { Plus, Trash2, Upload, X } from "lucide-react";
+import { Cloud, HardDrive, FolderOpen, Plus, Trash2, Upload, X } from "lucide-react";
 
 export const PRESETS = [
   { id: "paper", label: "Solaris Papel", accent: "#b25b32", swatch: "#fdfcf9" },
@@ -27,6 +27,7 @@ export const defaultAppearance = {
 
 export default function AppearanceStudio({
   bookName, destination, busy, importFiles,
+  storage, folder, revealFolder, changeStorage,
   language,
   changeLanguage,
   resume, setResume, claimLegacy,
@@ -39,6 +40,23 @@ export default function AppearanceStudio({
   Modal,
 }) {
   const [tab, setTab] = useState("visual");
+  const cloud = storage === "icloud";
+  const [moving, setMoving] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [storageError, setStorageError] = useState("");
+  async function move() {
+    setMoving(true);
+    setProgress(0);
+    setStorageError("");
+    try {
+      await changeStorage(cloud ? "local" : "icloud", (done, total) =>
+        setProgress(total ? Math.floor(done / total * 100) : 0));
+    } catch (error) {
+      setStorageError(error.message.replace(/^Error invoking remote method .*?: Error: /, ""));
+    } finally {
+      setMoving(false);
+    }
+  }
   const [newSnippetName, setNewSnippetName] = useState("");
   const [editingSnippet, setEditingSnippet] = useState(null);
   const [snippetDraft, setSnippetDraft] = useState("");
@@ -93,8 +111,8 @@ export default function AppearanceStudio({
   };
 
   return (
-    <Modal heading={t("Configurações")} close={close} wide>
-      <div className="studio-tabs" role="tablist">
+    <Modal heading={t("Configurações")} close={close} wide locked={moving}>
+      <div className="studio-tabs" role="tablist" inert={moving ? "" : undefined}>
         <button
           type="button"
           role="tab"
@@ -131,7 +149,43 @@ export default function AppearanceStudio({
           onClick={() => setTab("import")}>
           {t("Importação")}
         </button>
+        <button type="button" role="tab" aria-selected={tab === "storage"}
+          onClick={() => setTab("storage")}>
+          {t("Armazenamento")}
+        </button>
       </div>
+
+      {tab === "storage" && (
+        <div className="fields storage-settings">
+          <div className="storage-location">
+            {cloud ? <Cloud /> : <HardDrive />}
+            <div>
+              <strong>{cloud ? "iCloud Drive" : t("Neste Mac")}</strong>
+              <div>{folder}</div>
+            </div>
+            <button className="secondary-btn" disabled={busy || moving}
+              onClick={() => revealFolder().catch(error => setStorageError(error.message))}>
+              <FolderOpen size={16} /> {t("Abrir no Finder")}
+            </button>
+          </div>
+          <p>{cloud
+            ? t("O iCloud sincroniza os arquivos e as exclusões. No Finder, use Manter Downloads para trabalhar offline.")
+            : t("Os arquivos ficam neste Mac. No iCloud Drive, adições, edições e exclusões serão sincronizadas.")}</p>
+          <section>
+            <strong>{cloud ? t("Voltar ao Mac") : t("Usar o iCloud Drive")}</strong>
+            <p>{t("O Solaris vai verificar a cópia em uma nova pasta e reabrir o acervo. A pasta anterior será mantida. O histórico de versões continua neste Mac.")}</p>
+            {!cloud && <p>{t("Uma cópia dos Books e ajustes atuais também será salva no iCloud.")}</p>}
+            {moving ? <div role="status">
+              {t("Copiando e verificando arquivos… {0}%", progress)}
+              <progress max="100" value={progress} />
+            </div> : <button className="primary" disabled={busy} onClick={move}>
+              {cloud ? <HardDrive size={16} /> : <Cloud size={16} />}
+              {cloud ? t("Copiar e usar neste Mac") : t("Copiar e usar no iCloud Drive")}
+            </button>}
+            {storageError && <p role="alert">{storageError}</p>}
+          </section>
+        </div>
+      )}
 
       {tab === "import" && (
         <div className="fields notebook-settings">

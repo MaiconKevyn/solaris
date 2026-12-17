@@ -72,8 +72,8 @@ async function findOriginal(home, file, cells) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-async function notebookProject(base, home, vault, file, cells) {
-  const state = stateFor(base, file);
+async function notebookProject(base, home, vault, file, cells, profileFile = file) {
+  const state = stateFor(base, profileFile);
   const saved = await readState(state);
   const local = path.dirname(file);
   const root = await projectRoot(local, vault);

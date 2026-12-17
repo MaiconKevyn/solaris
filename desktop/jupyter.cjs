@@ -149,7 +149,7 @@ function notebookService({ app, dialog, getWindow, getVault, handle }) {
       const file = await owner.resolve(name);
       const env = await environment();
       const current = sessions.get(name);
-      const project = await notebookProject(base, app.getPath("home"), owner.root, file, cells);
+      const project = await notebookProject(base, app.getPath("home"), owner.root, file, cells, owner.profilePath(file));
       const { cwd, root, state, trust } = project;
       const plan = env.standard ? await environmentPlan(base, project, cells, signal) : null;
       if (!plan)

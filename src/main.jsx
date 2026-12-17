@@ -201,7 +201,7 @@ function IconButton({ label, children, ...props }) {
   );
 }
 
-function Modal({ heading, close, wide = false, children }) {
+function Modal({ heading, close, wide = false, locked = false, children }) {
   const ref = useRef(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -209,12 +209,12 @@ function Modal({ heading, close, wide = false, children }) {
     return () => dialog.close();
   }, []);
   return (
-    <dialog ref={ref} className={wide ? "wide" : ""} onCancel={close}>
+    <dialog ref={ref} className={wide ? "wide" : ""} onCancel={event => locked ? event.preventDefault() : close()}>
       <header>
         <h2>{heading}</h2>
-        <IconButton label={t("Fechar")} onClick={close}>
+        {!locked && <IconButton label={t("Fechar")} onClick={close}>
           <X />
-        </IconButton>
+        </IconButton>}
       </header>
       {children}
     </dialog>
@@ -526,7 +526,7 @@ function App({ pane }) {
     });
   }
 
-  async function run(action, allowExecution = false) {
+  async function run(action, allowExecution = false, propagate = false) {
     if (executing.current && !allowExecution) {
       notify(t("Aguarde a execução ou interrompa o kernel para sair do notebook."));
       return;
@@ -545,6 +545,7 @@ function App({ pane }) {
       await flushPdfAutosaves();
       await action();
     } catch (error) {
+      if (propagate) throw error;
       notify(error.message);
       setFormError(error.message);
     } finally {
@@ -807,7 +808,14 @@ function App({ pane }) {
   }
 
   useEffect(() => {
-    if (!pane) run(async () => openVault(await api.current()));
+    if (!pane) run(async () => {
+      const current = await api.current();
+      await openVault(current);
+      if (sessionStorage.getItem("storageChanged") === current.storage) {
+        sessionStorage.removeItem("storageChanged");
+        notify(t("Pasta alterada e arquivos verificados."), true);
+      }
+    });
   }, []);
 
   // Prefer the recent session over speculative loading on every launch.
@@ -1686,6 +1694,34 @@ function App({ pane }) {
       if (position === "inside") moveByDrag(draggedPath, dest);
       else changeFolderOrder(reorderFolders(tree, folderOrder, draggedPath, dest, position));
       setDraggedEntry(null);
+    }
+  }
+
+  async function changeStorage(target, progress) {
+    if (executing.current) throw new Error(t("Aguarde a execução ou interrompa o kernel para sair do notebook."));
+    const unsubscribe = api.onStorageProgress(progress);
+    try {
+      await run(async () => {
+        savePosition();
+        if (flushViewState() === false) throw new Error(t("Não foi possível salvar as preferências de visualização."));
+        // Only snapshot this library. Never export the Chromium profile,
+        // credentials, Python trust decisions or settings of other libraries.
+        const snapshot = target === "icloud" ? {
+          version: 1, created: new Date().toISOString(), language, library, bookmarks,
+          folderOrder, folderColors, folderHighlights, appearance: prefs,
+          session: readSession(vault.storageKey),
+          views: JSON.parse(localStorage.getItem("solaris:view-state:v1") || "{}")[vault.storageKey],
+          sidebarWidth: localStorage.getItem("solaris:sidebar-width"),
+          drawing: Object.fromEntries(["defaults.v1", "panel", "guides"].map(key => [key, localStorage.getItem("solaris.drawing." + key)])),
+        } : null;
+        sessionStorage.setItem("storageChanged", target);
+        await api.changeStorage(vault.id, target, snapshot);
+      }, false, true);
+    } catch (error) {
+      sessionStorage.removeItem("storageChanged");
+      throw error;
+    } finally {
+      unsubscribe();
     }
   }
 
@@ -3449,6 +3485,10 @@ function App({ pane }) {
 
       {modal === "settings" && (
         <AppearanceStudio
+          storage={vault?.storage}
+          folder={vault?.name}
+          revealFolder={() => api.reveal(vault.id)}
+          changeStorage={changeStorage}
           bookName={activeBook.name}
           destination={defaultTargetFolder()}
           busy={busy || !readyVault}

@@ -107,9 +107,14 @@ function validateSnippetName(name) {
 class Vault {
   constructor(root, profile) {
     this.root = root;
+    this.identity = root;
     this.id = randomUUID();
     this.queue = Promise.resolve();
     this.index = new SearchIndex(this, profile);
+  }
+
+  profilePath(file) {
+    return path.join(this.identity, path.relative(this.root, file));
   }
 
   // Walk each existing component. A symlink inside a vault must never grant access outside it.

@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 const api = {};
 for (const action of [
-  "current",
+  "current", "changeStorage",
   "pythonInfo", "choosePython", "startPython", "runPython",
   "interruptPython", "stopPython", "copyPlot", "notebookFullscreen",
   "setLanguage",
@@ -53,6 +53,11 @@ for (const action of [
 api.importDroppedFiles = (vaultId, folder, files) => {
   const paths = Array.from(files, file => webUtils.getPathForFile(file));
   return ipcRenderer.invoke("solaris:importDroppedFiles", vaultId, folder, paths);
+};
+api.onStorageProgress = callback => {
+  const listener = (_, done, total) => callback(done, total);
+  ipcRenderer.on("solaris:storageProgress", listener);
+  return () => ipcRenderer.removeListener("solaris:storageProgress", listener);
 };
 api.onPythonProgress = callback => {
   const listener = (_, id, text) => callback(id, text);
