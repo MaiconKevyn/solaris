@@ -71,8 +71,8 @@ await withApp(async (c) => {
   const page = await c.launch();
   async function checkIcons(selector, purple) {
     const icons = page.locator(selector);
-    const notebook = icons.locator(".kind-notebook .sidebar-file-icon");
-    const board = icons.locator(".kind-board .sidebar-file-icon");
+    const notebook = icons.locator('svg[data-file-kind="notebook"]');
+    const board = icons.locator('svg[data-file-kind="board"]');
     assert.equal(await notebook.evaluate(el => getComputedStyle(el).fill), "rgb(243, 119, 38)");
     assert.equal(await board.evaluate(el => getComputedStyle(el).stroke), purple);
   }
@@ -89,11 +89,13 @@ await withApp(async (c) => {
     await page.locator(`html[data-theme="${colorScheme}"]`).waitFor();
     await checkIcons(".bookmarks-block", purple);
     await checkIcons(".vault-sidebar nav", purple);
+    await checkIcons(".tab-strip", purple);
     await c.open("Projeto/Análise.ipynb");
+    await checkIcons(".tab-strip", purple);
     await search.fill("Projeto");
     await checkIcons(".file-results", purple);
     await search.fill("");
     await c.open("Projeto/Fluxo.sboard");
   }
-  console.log("OK · caderno laranja e board roxo na árvore, favoritos e busca nos dois temas");
+  console.log("OK · caderno laranja e board roxo na árvore, favoritos, busca e abas ativas e inativas nos dois temas");
 });

@@ -41,6 +41,10 @@ await withApp(async (c) => {
   assert.equal(await controls.count(), 5);
   const note = p.locator('[data-node-id="idea"]');
   const paper = p.locator('[data-node-id="postit"]');
+  const boardColor = locator => locator.locator('svg[data-file-kind="board"]')
+    .evaluate(el => getComputedStyle(el).stroke);
+  const purple = await boardColor(c.nav(file));
+  assert.equal(await boardColor(p.locator(".tab-item.active")), purple);
   await c.btn("Alternar barra lateral").click();
   const toolbar = p.locator(".canvas-format");
   const saved = async () => JSON.parse(await c.read(file));
@@ -73,6 +77,7 @@ await withApp(async (c) => {
   await p.locator(".board-world-ink.tool-eraser").waitFor();
   await c.btn("Selecionar").click();
   await c.btn("Visualização e abas").click();
+  assert.equal(await boardColor(p.locator('#canvas-views > button[aria-current="true"]')), purple);
   await c.btn("Grade Bento").click();
   await p.locator(".board-bento").waitFor();
   assert.equal(await rail.count(), 0);

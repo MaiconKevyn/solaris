@@ -581,36 +581,39 @@ nav {
 .entry.active {
   font-weight: 600;
 }
-.entry.active svg {
+.entry:where(.active) svg {
   color: var(--accent);
 }
-.vault-sidebar .kind-board .sidebar-file-icon {
+svg[data-file-kind] {
+  flex-shrink: 0;
+}
+svg[data-file-kind="board"] {
   color: var(--board-icon);
 }
-.vault-sidebar .kind-notebook .sidebar-file-icon {
+svg[data-file-kind="notebook"] {
   color: #f37726;
   fill: currentColor;
 }
 /* NotebookPen draws the cover first, then the binding and finally the pen. */
-.kind-notebook .sidebar-file-icon path:not(:first-child) {
+svg[data-file-kind="notebook"] path:not(:first-child) {
   stroke: var(--side);
   stroke-width: 1.8;
 }
-.kind-notebook .sidebar-file-icon path:last-child {
+svg[data-file-kind="notebook"] path:last-child {
   stroke-width: 1.4;
   transform: scale(1.14);
   transform-origin: 16px 8px;
 }
-.entry.kind-pdf svg {
+svg[data-file-kind="pdf"] {
   color: #dc2626;
 }
-.entry.kind-html svg {
+svg[data-file-kind="html"] {
   color: #059669;
 }
-.entry.kind-drawing svg {
+svg[data-file-kind="drawing"] {
   color: #7c3aed;
 }
-.vault-sidebar .kind-note .sidebar-file-icon {
+svg[data-file-kind="note"] {
   color: var(--markdown-icon);
 }
 .entry-more {

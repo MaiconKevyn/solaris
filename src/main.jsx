@@ -98,7 +98,7 @@ import {
 } from "./sidebarPreferences";
 import { insertFile, orderTree, parent, relocateFolderOrder, reorderFolders } from "./folderOrder.mjs";
 import VersionHistory from "./VersionHistory";
-import FileTree, { fileIcons, leaf, title } from "./FileTree";
+import FileTree, { FileIcon, fileIcons, leaf, title } from "./FileTree";
 import { revealLine, toggleTask } from "./noteNavigation";
 import "./style.css";
 import { DropPreview, EditorFrame, PaneDivider, opposite, splitLabel, useTabDrag } from "./WorkspaceSplit";
@@ -2497,7 +2497,7 @@ function App({ pane }) {
     <div ref={tabsRef} className="tab-strip" role="tablist" aria-label={t("Abas abertas")}>
       {openTabs.map((tabName) => {
         const tabKind = inferKind(kinds, tabName);
-        const TabIcon = fileIcons[tabKind] || FileText;
+        const icon = <FileIcon kind={tabKind} />;
         const active = focusedName === tabName;
         return (
           <div
@@ -2509,7 +2509,7 @@ function App({ pane }) {
           >
             {active && canvasActive && filesVisible && !split ?
               <div className="tab-trigger" role="tab" aria-selected="true"
-                aria-label={title(tabName)} title={tabName}><TabIcon size={14}/>{titleField}</div>
+                aria-label={title(tabName)} title={tabName}>{icon}{titleField}</div>
             : <button
               type="button"
               role="tab"
@@ -2518,7 +2518,7 @@ function App({ pane }) {
               title={tabName}
               onClick={() => active && !split && !navigation.current ? titleRef.current?.focus() : navigate(tabName)}
             >
-              <TabIcon size={13} />
+              {icon}
               <span>
                 {["note", "drawing", "board", "notebook"].includes(tabKind) && !/\.canvas$/i.test(tabName)
                   ? title(tabName)
@@ -2605,8 +2605,9 @@ function App({ pane }) {
                   e.currentTarget.parentElement.hidePopover();
                   if (name !== file.name) navigate(name);
                 }}>
-                {name===file.name ? <Check size={14}/> : <FileText size={14}/>}
+                <FileIcon kind={inferKind(kinds, name)} />
                 <span>{name}</span>
+                {name === file.name && <Check size={14} />}
               </button>)}
             </div>
           </div>}
@@ -2699,7 +2700,6 @@ function App({ pane }) {
               </div>
               {validBookmarks.map((bm) => {
                 const bmKind = inferKind(kinds, bm);
-                const BmIcon = fileIcons[bmKind] || FileText;
                 return (
                   <button
                     key={"bm:" + bm}
@@ -2711,7 +2711,7 @@ function App({ pane }) {
                     onClick={() => navigate(bm)}
                   >
                     <Star size={12} className="star-filled" />
-                    <BmIcon className="sidebar-file-icon" size={13} />
+                    <FileIcon kind={bmKind} className="sidebar-file-icon" size={13} />
                     <span>
                       {["note", "drawing", "board", "notebook"].includes(bmKind)
                         ? title(bm)
@@ -2748,7 +2748,6 @@ function App({ pane }) {
               <div className="content-search-results">
                 {pending && <p role="status" className="hint">{t("Buscando…")}</p>}
                 {!pending && contentMatches.map((m,i) => {
-                  const Icon = fileIcons[m.kind] || FileText;
                   return (
                     <button
                       key={m.name + ":" + m.line}
@@ -2758,7 +2757,7 @@ function App({ pane }) {
                       onClick={() => chooseHit(m)}
                     >
                       <div className="search-hit-title">
-                        <Icon className="sidebar-file-icon" size={13} />
+                        <FileIcon kind={m.kind} className="sidebar-file-icon" size={13} />
                         <span>{m.name}</span>
                         <small>L{m.line}</small>
                       </div>

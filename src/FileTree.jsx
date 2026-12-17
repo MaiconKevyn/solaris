@@ -39,6 +39,11 @@ export const fileIcons = {
   attachment: Paperclip,
 };
 
+export function FileIcon({ kind, size = 15, className }) {
+  const Icon = fileIcons[kind] || Paperclip;
+  return <Icon data-file-kind={kind} className={className} size={size} />;
+}
+
 const ROW = 24;
 const INDENT = 19;
 const BUFFER = 8;
@@ -62,8 +67,7 @@ const Entry = memo(function Entry({
   setSelectedFolder,
   collapse,
 }) {
-  const Icon = fileIcons[entry.kind] || Paperclip,
-    dir = entry.kind === "folder";
+  const dir = entry.kind === "folder";
   const displayLabel = query
     ? entry.name
     : dir ||
@@ -175,7 +179,7 @@ const Entry = memo(function Entry({
           {dir ? (
             <SidebarFolderIcon color={iconColor} />
           ) : (
-            <Icon className="sidebar-file-icon" size={16} />
+            <FileIcon kind={entry.kind} className="sidebar-file-icon" size={16} />
           )}
           <span>{displayLabel}</span>
         </span>
