@@ -127,3 +127,74 @@ await withApp(async c => {
   assert.equal(await page.locator(".editor-frame").count(), 0);
   console.log("OK · menu, PDF, zoom independente e notebook");
 });
+
+// A click inside the sandboxed page goes directly to the nested frame. Exercise
+// both placements of the editor frame, including the layout restored on launch.
+for (const boardInFrame of [false, true]) await withApp(async c => {
+  const board = "Quadro.sboard", html = "Capítulos.html";
+  const notes = Array.from({length: 5}, (_, i) => `Anotações do capítulo ${i}.md`);
+  await c.write(board, JSON.stringify({layout: "canvas", nodes: [], edges: []}));
+  await c.write(html, "<html><body><h1>Capítulos</h1><script>void 0</script></body></html>");
+  for (const note of notes) await c.write(note, "# " + note);
+  const page = await c.launch();
+  await c.size(1280, 800);
+  await c.open(board);
+  for (const note of notes) await c.open(note);
+  await c.open(html);
+  if (!boardInFrame) await c.open(board);
+  const tab = name => page.locator(`.tab-trigger[title="${name}"]`);
+  await tab(boardInFrame ? board : html).click({button: "right"});
+  await page.getByRole("menuitem", {name: boardInFrame ? "Dividir à direita" : "Dividir à esquerda"}).click();
+  const other = page.frameLocator(".editor-frame");
+  const left = boardInFrame ? page : other;
+  const right = boardInFrame ? other : page;
+  const heading = left.frameLocator(".html-iframe").getByRole("heading", {name: "Capítulos"});
+  await heading.waitFor();
+  await c.btn("Alternar barra lateral").click();
+  const viewport = right.locator(".board-viewport");
+  await viewport.click({position: {x: 10, y: 10}});
+  const bounds = await viewport.boundingBox();
+  await viewport.evaluate(el => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", "flowchart LR\n A[Dados] --> B[Previsão]");
+    el.dispatchEvent(new ClipboardEvent("paste", {clipboardData, bubbles: true, cancelable: true}));
+  });
+  await right.locator(".excalidraw-svg-host svg").waitFor();
+  assert.equal(await right.getByRole("alert").count(), 0);
+  await viewport.evaluate(async el => {
+    const clipboardData = new DataTransfer();
+    const png = await new Promise(resolve => document.createElement("canvas").toBlob(resolve));
+    clipboardData.items.add(new File([png], "image.png", {type: "image/png"}));
+    el.dispatchEvent(new ClipboardEvent("paste", {clipboardData, bubbles: true, cancelable: true}));
+  });
+  const image = right.locator(".box-image-stage img");
+  await image.waitFor();
+  await image.evaluate(img => img.decode());
+  assert.equal(await right.getByRole("alert").count(), 0);
+  assert.deepEqual(await viewport.boundingBox(), bounds);
+  await c.size(780, 600);
+  for (const [name, side] of [[html, "left"], [board, "right"]]) {
+    // Check hit testing before Playwright can scroll a hidden tab into view.
+    assert.ok(await tab(name).evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.width > 20 && el.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+    }));
+    await tab(name).click();
+    await page.locator(`.editor-deck[data-focus="${side}"]`).waitFor();
+  }
+  await viewport.click({position: {x: 5, y: 5}});
+  await heading.click();
+  await page.locator('.editor-deck[data-focus="left"]').waitFor();
+  await c.btn("Abas abertas").click();
+  await page.getByRole("menuitem", {name: notes[3]}).click();
+  await left.locator(".paper h1").filter({hasText: notes[3]}).waitFor();
+  await image.waitFor();
+  await tab(board).click();
+  await c.close();
+  assert.deepEqual(JSON.parse(await c.read(board)).nodes.map(n => n.type), ["excalidraw", "image"]);
+  const restored = await c.launch();
+  await restored.frameLocator(".editor-frame").locator(".paper h1").filter({hasText: notes[3]}).waitFor();
+  await restored.locator(".box-image-stage img").waitFor();
+  assert.equal(await restored.locator('.tab-item[data-side]').count(), 2);
+  console.log("OK · colagem silenciosa, abas visíveis, foco no HTML e restauração", {boardInFrame});
+});

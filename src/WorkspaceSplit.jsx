@@ -111,6 +111,25 @@ export function EditorFrame({ pane }) {
   useLayoutEffect(() => {
     if (ready) frame.current.contentWindow.renderPane(pane);
   }, [ready, pane]);
+  useEffect(() => {
+    if (!ready) return;
+    // Clicking inside a preview can skip the enclosing editor entirely.
+    // The window losing focus can still see which frame now owns it.
+    const editor = frame.current;
+    const other = editor.contentWindow;
+    function focusPreview() {
+      if (!document.hasFocus()) return;
+      const target = document.activeElement;
+      if (target === editor) pane.activate();
+      else if (target?.matches("main iframe")) pane.focusMain();
+    }
+    window.addEventListener("blur", focusPreview);
+    other.addEventListener("blur", focusPreview);
+    return () => {
+      window.removeEventListener("blur", focusPreview);
+      other.removeEventListener("blur", focusPreview);
+    };
+  }, [ready, pane.activate, pane.focusMain]);
   return <iframe className="editor-frame" title={t("Segundo painel")}
     src="solaris://app/index.html" allow="fullscreen"
     onLoad={() => setReady(true)} ref={frame} />;

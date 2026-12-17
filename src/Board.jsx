@@ -1097,7 +1097,7 @@ export default function Board({
   useLayoutEffect(() => {
     if (!newBoxRef.current) return;
     viewportRef.current?.querySelector(".board-box.selected")?.scrollIntoView({
-      block: "nearest", inline: "nearest",
+      block: "nearest", inline: "nearest", container: "nearest",
     });
     newBoxRef.current = null;
   }, [selectedIds]);
@@ -1628,13 +1628,6 @@ export default function Board({
     newBoxRef.current = id;
     setSelectedIds(new Set([id]));
     setEditingId(null);
-    const labelMap = {
-      excalidraw: t("Desenho Excalidraw colado no quadro!"),
-      html: t("Bloco HTML colado no quadro!"),
-      image: t("Imagem colada no quadro!"),
-      markdown: t("Nota colada no quadro!"),
-    };
-    notify?.(labelMap[content.type] || t("Bloco colado no quadro!"), true);
   };
 
   const connectNodes = (from, to, fromSide, toSide) => {

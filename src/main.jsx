@@ -23,6 +23,7 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  Clock,
   Columns2,
   Command,
   Copy,
@@ -341,7 +342,7 @@ function App({ pane }) {
   const tabsRef = useRef();
   useLayoutEffect(() => {
     const strip = tabsRef.current;
-    if (!strip) return;
+    if (!strip || split) return;
     function reveal() {
       const tab = strip.querySelector(".tab-item.active");
       if (!tab) return;
@@ -352,7 +353,7 @@ function App({ pane }) {
     observer.observe(strip);
     reveal();
     return () => observer.disconnect();
-  }, [openTabs, focusedName, language]);
+  }, [openTabs, focusedName, language, split]);
   const [collapsed, collapse] = useState(new Set()),
     [query, search] = useState(""),
     [searchMode, setSearchMode] = useState("name"),
@@ -2493,53 +2494,58 @@ function App({ pane }) {
     activate: focusPeer, focusMain, changed: peerChanged, rename: renameActive,
     registerCreated: registerInWindow, pinToBoard: pinInWindow, setImmersed, closeTab,
   }), [split, vault, library, allEntries, bookmarks, snippets, prefs, language, busy, file?.name]);
-  const tabStrip = useMemo(() => (
-    <div ref={tabsRef} className="tab-strip" role="tablist" aria-label={t("Abas abertas")}>
-      {openTabs.map((tabName) => {
-        const tabKind = inferKind(kinds, tabName);
-        const icon = <FileIcon kind={tabKind} />;
-        const active = focusedName === tabName;
-        return (
-          <div
-            key={tabName}
-            data-side={split && (tabName === split.name ? split.side : tabName === file?.name ? opposite(split.side) : undefined)}
-            data-dragging={drag.preview?.name === tabName || undefined}
-            onContextMenu={event => tabMenu(event, tabName)}
-            className={"tab-item" + (active ? " active" : "")}
+  const tabStrip = useMemo(() => {
+    function renderTab(tabName) {
+      const tabKind = inferKind(kinds, tabName);
+      const icon = <FileIcon kind={tabKind} />;
+      const active = focusedName === tabName;
+      return (
+        <div
+          key={tabName}
+          data-side={split && (tabName === split.name ? split.side : tabName === file?.name ? opposite(split.side) : undefined)}
+          data-dragging={drag.preview?.name === tabName || undefined}
+          onContextMenu={event => tabMenu(event, tabName)}
+          className={"tab-item" + (active ? " active" : "")}
+        >
+          {active && canvasActive && filesVisible && !split ?
+            <div className="tab-trigger" role="tab" aria-selected="true"
+              aria-label={title(tabName)} title={tabName}>{icon}{titleField}</div>
+          : <button
+            type="button"
+            role="tab"
+            aria-selected={active}
+            className="tab-trigger"
+            title={tabName}
+            onClick={() => active && !split && !navigation.current ? titleRef.current?.focus() : navigate(tabName)}
           >
-            {active && canvasActive && filesVisible && !split ?
-              <div className="tab-trigger" role="tab" aria-selected="true"
-                aria-label={title(tabName)} title={tabName}>{icon}{titleField}</div>
-            : <button
-              type="button"
-              role="tab"
-              aria-selected={active}
-              className="tab-trigger"
-              title={tabName}
-              onClick={() => active && !split && !navigation.current ? titleRef.current?.focus() : navigate(tabName)}
-            >
-              {icon}
-              <span>
-                {["note", "drawing", "board", "notebook"].includes(tabKind) && !/\.canvas$/i.test(tabName)
-                  ? title(tabName)
-                  : leaf(tabName)}
-              </span>
-            </button>}
-            <button
-              type="button"
-              className="tab-close"
-              aria-label={t("Fechar aba ") + leaf(tabName)}
-              onClick={() => closeTab(tabName)}
-            >
-              <X size={11} />
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  ), [openTabs, kinds, file, canvasActive, filesVisible, titleField, navigate, closeTab,
+            {icon}
+            <span>
+              {["note", "drawing", "board", "notebook"].includes(tabKind) && !/\.canvas$/i.test(tabName)
+                ? title(tabName)
+                : leaf(tabName)}
+            </span>
+          </button>}
+          <button
+            type="button"
+            className="tab-close"
+            aria-label={t("Fechar aba ") + leaf(tabName)}
+            onClick={() => closeTab(tabName)}
+          >
+            <X size={11} />
+          </button>
+        </div>
+      );
+    }
+    // Keep both documents reachable even when their original tabs are far apart.
+    const panes = split && file && (split.side === "left" ? [split.name, file.name] : [file.name, split.name]);
+    const others = panes && openTabs.filter(name => !panes.includes(name));
+    return <div ref={tabsRef} className="tab-strip" role="tablist" aria-label={t("Abas abertas")}>
+      {(panes || openTabs).map(renderTab)}
+      {others?.length > 0 && <div className="other-tabs">{others.map(renderTab)}</div>}
+    </div>;
+  }, [openTabs, kinds, file, canvasActive, filesVisible, titleField, navigate, closeTab,
     language, split, focusedName, drag.preview?.name, tabMenu]);
-  function canvasMenu(event, items) {
+  function openToolbarMenu(event, items) {
     const rect = event.currentTarget.getBoundingClientRect();
     setCtxMenu({ x: rect.left, y: rect.bottom + 4, items });
   }
@@ -2624,6 +2630,12 @@ function App({ pane }) {
               )}
             </div>
           ))}
+          {split && openTabs.length > 2 && <IconButton label={t("Abas abertas")} aria-haspopup="menu"
+            onClick={event => openToolbarMenu(event, openTabs.map(name => ({
+              label: name, icon: fileIcons[inferKind(kinds, name)], onClick: () => navigate(name),
+            })))}>
+            <ChevronDown size={15} />
+          </IconButton>}
           {split && <button className="merge-panes" type="button" onClick={mergePanes}
             aria-label={t("Unir painéis")} title={t("Unir painéis")}>
             <Columns2 size={15} /><span>{t("Unir painéis")}</span>
@@ -2633,10 +2645,11 @@ function App({ pane }) {
             <button className="canvas-save" aria-label={t("Histórico local")} title={t(status)}
               onClick={showVersions} disabled={busy}>
               {status === "Salvo no Mac" && <Check size={16}/>}
+              {split && status === "Alterações pendentes" && <Clock className="save-pending" size={16}/>}
               <span>{t(status === "Salvo no Mac" ? "Salvo" : status)}</span>
             </button>
             <IconButton label={t("Exportar")} onClick={()=>openExportModal(file)}><Upload size={18}/></IconButton>
-            <IconButton label={t("Mais opções do canvas")} onClick={e=>canvasMenu(e,[
+            <IconButton label={t("Mais opções do canvas")} onClick={e=>openToolbarMenu(e,[
               {label:t("Título do arquivo"),icon:Pencil,onClick:()=>titleRef.current?.focus()},
               {label:t(isBookmarked ? "Remover dos favoritos" : "Adicionar aos favoritos"),icon:Star,onClick:()=>toggleBookmark(file.name)},
               {label:t("Alternar índice e backlinks"),icon:ListTree,onClick:()=>setShowInspector(v=>!v)},
