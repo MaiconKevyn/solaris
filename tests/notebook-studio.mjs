@@ -41,6 +41,17 @@ await withApp(async (c) => {
     if (!i) await shot("ler");
     await button("Apresentar").click();
     await visible(stage);
+    const step = await stage.locator("output").innerText();
+    const laser = stage.locator("canvas.board-laser-overlay.active");
+    await p.keyboard.down("l");
+    await visible(laser);
+    await p.keyboard.down("l"); // Holding the key must not toggle it back off.
+    await p.keyboard.up("l");
+    assert.ok(await laser.isVisible());
+    assert.equal(await stage.locator(".nb-spot").count(), 0);
+    await p.keyboard.press("l");
+    await laser.waitFor({ state: "detached" });
+    assert.equal(await stage.locator("output").innerText(), step);
     if (!i) await shot("intro");
     // Distant outputs can be unmounted, but presentation must still include all plots.
     const count = JSON.parse(books.get(name)).cells.reduce(

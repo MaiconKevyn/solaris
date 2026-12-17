@@ -29,6 +29,8 @@ for (const layout of ["canvas", "pages", "grid"]) {
     await p.keyboard.type("Etapa inicial");
     await p.keyboard.press("Enter");
     await p.keyboard.type("Coleta de dados");
+    assert.equal(await editor.inputValue(), "Etapa inicial\nColeta de dados");
+    assert.equal(await c.btn("Laser").getAttribute("aria-pressed"), "false");
     await p.keyboard.press("Escape");
     await bar.getByLabel("Tamanho da fonte").selectOption("32");
     await bar.getByLabel("Fonte", { exact: true }).selectOption("georgia");

@@ -37,7 +37,7 @@ export function resolveLayout(value, descriptor) {
   return layouts.some(([id]) => value === id) ? value : descriptor.flow ? "centered" : "full";
 }
 export function typing(target) {
-  return target.isContentEditable || target.closest?.("input,textarea,select,dialog:not(.nb-stage),[role=dialog],[role=menu]");
+  return target.isContentEditable || target.closest?.("input,textarea,select,[role=textbox],[role=searchbox],dialog:not(.nb-stage),[role=dialog],[role=menu]");
 }
 
 export function inferKind(kinds, name) {

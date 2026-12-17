@@ -44,8 +44,11 @@ export function useDocumentLaser({ root, paused = false, page, onActivate, surfa
         typing(e.target) || document.querySelector("dialog[open]:not(.nb-stage), [role=dialog]:not(.nb-stage), [role=menu],:popover-open")
       )
         return;
-      if (e.key.toLowerCase() === "l" || (drawing && e.key.toLowerCase() === "k")) toggle(!active);
-      else if (active && e.key.toLowerCase() === "s") focus(!spot);
+      if (e.key === "l" || (drawing && e.key === "k")) {
+        // Editor-only views can lose focus to their toolbar while the user is writing.
+        if (!active && root.current?.querySelector(".note-split.mode-edit, .html-workspace.mode-code")) return;
+        toggle(!active);
+      } else if (active && e.key === "s") focus(!spot);
       else if (active && e.key === "Escape") toggle(false);
       else return;
       e.preventDefault();
@@ -99,7 +102,7 @@ export function useDocumentLaser({ root, paused = false, page, onActivate, surfa
     <>
       <button
         className="laser-tool-btn" data-command="laser"
-        title={t("Laser temporário · Arraste para apontar (L) · Esc para sair")}
+        title={t("Laser temporário · L para ligar ou desligar fora da edição · Esc para sair")}
         aria-label={t("Laser")}
         aria-keyshortcuts="L"
         aria-pressed={active}

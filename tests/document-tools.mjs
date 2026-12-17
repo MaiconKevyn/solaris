@@ -141,6 +141,33 @@ await withApp(async c => {
   await p.locator('[data-full="false"]').waitFor();
   for (const name of ["A.md","B.ipynb","D.html","G.canvas","I.json","H.csv","E.tex","L.xyz"])
     assert.equal(await c.read(name),samples[name]);
+  for (const [name,mode,reader,field] of [
+    ["A.md", "Editar", "Ler", "Editor Markdown"],
+    ["D.html", "Código", "Visualizar", "Editor HTML"],
+  ]) {
+    await open(name);
+    await c.btn(mode).click();
+    const editor = p.getByRole("textbox", { name: field, exact: true });
+    await editor.click();
+    await p.keyboard.press("Meta+ArrowDown");
+    await p.keyboard.press("l");
+    await p.keyboard.press("Enter");
+    await p.keyboard.press("l");
+    assert.equal(await editor.inputValue(), samples[name] + "l\nl");
+    assert.equal(await pointer.getAttribute("aria-pressed"), "false");
+    await reset.focus();
+    await p.keyboard.press("l");
+    assert.equal(await pointer.getAttribute("aria-pressed"), "false");
+    await pointer.click();
+    assert.equal(await pointer.getAttribute("aria-pressed"), "true");
+    await p.keyboard.press("l");
+    assert.equal(await pointer.getAttribute("aria-pressed"), "false");
+    await c.btn(reader).click();
+    for (const pressed of ["true", "false"]) {
+      await p.keyboard.press("l");
+      assert.equal(await pointer.getAttribute("aria-pressed"), pressed);
+    }
+  }
   if (process.env.SOLARIS_FULL_QA) {
     for (let cycle=0;cycle<100;cycle++) {
       for (const name of ["A.md","B.ipynb","C.pdf","D.html","K.docx","E.tex","F.excalidraw","grid.sboard","H.csv","I.json"]) {
