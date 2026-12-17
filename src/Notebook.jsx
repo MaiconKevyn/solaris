@@ -33,7 +33,7 @@ import { newCell, parseNotebook, sourceText } from "../desktop/notebook.mjs";
 import { t } from "../desktop/i18n.mjs";
 import { createPortal } from "react-dom";
 import { getViewState, patchViewState } from "./viewState";
-import NotebookDesign, { designStyle } from "./NotebookDesign";
+import NotebookDesign, { designStyle, Panel } from "./NotebookDesign";
 import NotebookChapters from "./NotebookChapters";
 import { bookOutline, writeChapter } from "./notebookBook.mjs";
 import { bookMarkup } from "./notebookBookMarkup";
@@ -234,6 +234,7 @@ export default function Notebook(props) {
   }
   const [settings, showSettings] = useState(false);
   const [error, warn] = useState("");
+  const [conversion, setConversion] = useState(null);
   const [removed, setRemoved] = useState(null);
   const scroll = useRef(null),
     session = useRef(null),
@@ -355,6 +356,7 @@ export default function Notebook(props) {
     const result = { ...model.current, cells: next };
     model.current = result;
     setBook(result);
+    setConversion((undo) => undo && next.includes(undo.after) ? undo : null);
     change(() => JSON.stringify(result, null, 1) + "\n");
   }
   function jumpChapter(heading) {
@@ -563,21 +565,35 @@ export default function Notebook(props) {
       });
     },
     convert(cell) {
-      const id = cell.id;
-      const code = cell.cell_type === "code";
-      sessions.delete(id);
-      const converted = {
-        ...newCell(code ? "markdown" : "code"),
-        id,
-        source: sourceText(cell.source),
-        metadata: withHighlights(cell.metadata, []),
-      };
-      save(cells.map((c) => (c === cell ? converted : c)));
-      select(id);
-      edit(code ? id : null);
-      focusCell(id);
+      if (locked || reader) return;
+      if (cell.outputs?.length) panel({ convert: cell });
+      else convertCell(cell);
     },
   };
+
+  function replaceCell(before, after) {
+    // Never apply an old confirmation or undo over a later edit.
+    const current = model.current.cells;
+    if (locked || reader || !current.includes(before)) return false;
+    sessions.delete(before.id);
+    save(current.map((item) => item === before ? after : item));
+    select(after.id);
+    edit(after.cell_type === "markdown" && !sourceText(after.source).trim() ? after.id : null);
+    focusCell(after.id);
+    return true;
+  }
+
+  function convertCell(cell) {
+    const next = {
+      ...newCell(cell.cell_type === "code" ? "markdown" : "code"),
+      id: cell.id,
+      source: cell.source,
+      metadata: withHighlights(cell.metadata, []),
+    };
+    if (replaceCell(cell, next))
+      setConversion({ before: cell, after: next });
+  }
+
   return (
     <div
       className="notebook"
@@ -615,6 +631,20 @@ export default function Notebook(props) {
           </div>,
           tools,
         )}
+      {dialog?.convert && (
+        <Panel title={t("Converter em Markdown")} close={() => panel(null)}>
+          <div className="nb-panel-body">
+            {t("O texto será mantido. A conversão remove as saídas e a contagem de execução apenas desta célula.")}
+          </div>
+          <div className="nb-foot">
+            <button type="button" onClick={() => panel(null)}>{t("Cancelar")}</button>
+            <button type="button" className="nb-primary" disabled={locked} onClick={() => {
+              convertCell(dialog.convert);
+              panel(null);
+            }}>{t("Converter esta célula")}</button>
+          </div>
+        </Panel>
+      )}
       {dialog === "design" && (
         <NotebookDesign
           style={style}
@@ -831,6 +861,15 @@ export default function Notebook(props) {
         <div role="alert" className="nb-message nb-error">
           {error}
           <Tool icon={X} label={t("Fechar")} onClick={() => warn("")} />
+        </div>
+      )}
+      {!reader && conversion && cells.includes(conversion.after) && (
+        <div className="nb-message" role="status">
+          {conversion.after.cell_type === "markdown" ? t("Célula convertida em Markdown.") : t("Célula convertida em código.")}
+          <button type="button" disabled={locked} onClick={() => {
+            if (replaceCell(conversion.after, conversion.before)) setConversion(null);
+          }}>{t("Desfazer conversão")}</button>
+          <Tool icon={X} label={t("Fechar")} onClick={() => setConversion(null)} />
         </div>
       )}
       {!reader && removed && (
@@ -1100,7 +1139,8 @@ const Cell = memo(function Cell({
               <Tool
                 icon={code ? FileText : Code2}
                 label={code ? t("Converter em Markdown") : t("Converter em código")}
-                disabled={locked || !!cell.outputs?.length}
+                disabled={locked}
+                aria-haspopup={cell.outputs?.length ? "dialog" : undefined}
                 onClick={() => actions.current.convert(cell)}
               />
             )}
