@@ -16,6 +16,7 @@ import { vaultFileUrl } from "./Board";
 import { getViewState, patchViewState } from "./viewState";
 import { useViewerZoom } from "./useViewerZoom";
 import { documentWheelStep, listenForDocumentZoom, useDocumentWheelZoom } from "./documentWheelZoom";
+import { watchVideoCatalog } from "./watchVideoCatalog";
 
 export function PdfViewer({ vault, file, boards, onPinToBoard }) {
   const [targetBoard, setTargetBoard] = useState(boards[0]?.name || "");
@@ -153,6 +154,12 @@ export function HtmlViewer({
     return () => observer.disconnect();
   }, [viewMode]);
   const iframeCleanupRef = useRef(null);
+  useLayoutEffect(() => {
+    if (viewMode === "code") {
+      iframeCleanupRef.current?.();
+      iframeCleanupRef.current = null;
+    }
+  }, [viewMode]);
   const { zoom, step, reset } = useViewerZoom(vaultName, file);
   // Reflow would move words underneath existing ink. Keep the annotated document’s
   // layout width and scale the paper when switching panes or changing zoom.
@@ -212,6 +219,8 @@ export function HtmlViewer({
     iframeCleanupRef.current = null;
     if (interactive) {
       iframeRef.current?.contentWindow?.postMessage({ type: "solaris:read-scroll" }, "*");
+      if (source.includes('<meta name="solaris-video-catalog" content="1">'))
+        iframeCleanupRef.current = watchVideoCatalog(iframeRef.current, vault, file);
       return;
     }
     try {

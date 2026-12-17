@@ -1,0 +1,42 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const os = require("node:os");
+const { Vault } = require("../desktop/vault.cjs");
+const { videoCatalog } = require("../desktop/videoCatalog.cjs");
+
+test("catalog scopes MP4s to movies, orders folders and detects sidecar and file changes", async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "solaris-videos-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const vault = new Vault(root);
+  const catalog = "Study/movies/index.html";
+  const put = async (name, text = "video") => {
+    const file = path.join(root, name);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, text);
+  };
+  await put(catalog, "");
+  await put("Study/other/private.mp4");
+  await put("Study/movies/.hidden/hidden.mp4");
+  await put("Study/movies/10/B.mp4");
+  await put("Study/movies/10/B.mp4.txt");
+  await put("Study/movies/10/A.mp4");
+  await put("Study/movies/10/B.srt", "B");
+  await put("Study/movies/2/# 50%.MP4");
+  await fs.symlink(path.join(root, "Study/other"), path.join(root, "Study/movies/link"));
+  assert.equal(await videoCatalog(vault, "Study/index.html"), null);
+  const first = await videoCatalog(vault, catalog);
+  assert.deepEqual(first.items.map(v => v.src), ["2/%23%2050%25.MP4", "10/A.mp4", "10/B.mp4"]);
+  assert.equal(first.items[1].cc, undefined);
+  assert.equal(first.items[2].cc, "WEBVTT\n\nB");
+  assert.equal(await videoCatalog(vault, catalog, first.revision), null);
+  await put("Study/movies/2/legenda.SRT", "\uFEFF1\r\n00:00:01,200 --> 00:00:02,330\r\nOlá");
+  const second = await videoCatalog(vault, catalog, first.revision);
+  assert.equal(second.items[0].cc, "WEBVTT\n\n1\n00:00:01.200 --> 00:00:02.330\nOlá");
+  await put("Study/movies/2/# 50%.MP4", "replacement");
+  const third = await videoCatalog(vault, catalog, second.revision);
+  assert.notEqual(third.items[0].stamp, second.items[0].stamp);
+  await fs.rm(path.join(root, "Study/movies/10/B.mp4"));
+  assert.equal((await videoCatalog(vault, catalog, third.revision)).items.length, 2);
+});

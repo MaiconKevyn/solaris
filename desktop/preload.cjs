@@ -8,6 +8,7 @@ for (const action of [
   "list",
   "read",
   "openDocument", "previewText",
+  "videoCatalog",
   "createDocument",
   "save",
   "create",

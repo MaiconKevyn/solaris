@@ -111,6 +111,12 @@ O ambiente fica fora do app e é preservado nas atualizações. O teste `npm run
 
 Veja os [testes, limites e resultados da barra](docs/ferramentas.md).
 
+## Catálogos de vídeos locais
+
+Com o catálogo aberto no Solaris e **Permitir JS local** ativo, adicione uma pasta com um ou mais MP4 dentro de `movies`. A lista se atualiza durante a reprodução. Para incluir legendas, use um arquivo `.srt` com o mesmo nome do MP4. Se houver um vídeo e uma legenda na pasta, os nomes podem ser diferentes.
+
+O HTML do catálogo deve ficar diretamente em `movies` e incluir `<meta name="solaris-video-catalog" content="1">`. A prévia recebe mensagens de `solaris://app` com `type: "solaris:video-catalog"` e `items` em ordem numérica de caminho. Cada item contém `src` relativo e codificado, `title`, `stamp` para detectar substituições e, quando disponível, `cc` em WebVTT (SRT UTF-8 de até 2 MiB). O player combina a lista com seus dados editoriais. O Solaris não regrava o HTML ao atualizar a lista. Fora do Solaris, o navegador só dispõe dos dados salvos no documento.
+
 ## Executar ou gerar o aplicativo
 
 Use **⌘ + rolagem para cima** para ampliar e **⌘ + rolagem para baixo** para reduzir o zoom em Markdown, PDF, HTML e na prévia de arquivos Word (`.doc` e `.docx`). A prévia do Word é somente para leitura.

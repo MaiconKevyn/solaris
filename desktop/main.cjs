@@ -16,6 +16,7 @@ const {
 const fs = require("node:fs/promises");
 const { videoMime } = require("./documentFormats.mjs");
 const { videoResponse } = require("./video.cjs");
+const { videoCatalog } = require("./videoCatalog.cjs");
 const os = require("node:os");
 const path = require("node:path");
 const { execFile } = require("node:child_process");
@@ -221,6 +222,7 @@ function registerIPC() {
   });
   handle("read", (name) => vault.read(name));
   handle("previewText", name => vault.previewText(name));
+  handle("videoCatalog", (name, revision) => videoCatalog(vault, name, revision));
   handle("openDocument", (name, knownRevision) => vault.openDocument(name, knownRevision));
   handle("createDocument", (folder, kind, layout) => vault.createDocument(folder, kind, layout));
   handle("save", (...args) => vault.save(...args));
