@@ -1,3 +1,5 @@
+@import "@fontsource-variable/inter";
+
 :root {
   color-scheme: light;
   --bg: #fdfcf9;
@@ -227,6 +229,13 @@ textarea {
   position: relative;
   min-width: 0;
 }
+.vault-sidebar,
+.folder-color-preview {
+  font-family: "Inter Variable", var(--ui);
+}
+.vault-sidebar nav {
+  margin-inline: -5px;
+}
 .vault-sidebar .tree-head {
   flex-wrap: wrap;
 }
@@ -379,7 +388,7 @@ aside {
   width: 100%;
   height: 34px;
 }
-.entry span {
+.entry-content > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -474,7 +483,20 @@ nav {
   overflow: auto;
   flex: 1;
 }
+/* Virtual rows share one grid cell so the widest visible path sets the scroll range. */
+.file-tree,
+.file-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.file-tree {
+  width: max-content;
+  min-width: 100%;
+}
 .entry-row {
+  grid-column: 1;
+  height: var(--entry-height);
   display: flex;
   align-items: center;
   border-radius: 6px;
@@ -489,7 +511,6 @@ nav {
 .entry-row.folder-hl-solid {
   background: var(--folder-hl-bg);
   color: var(--folder-hl-fg);
-  margin: 2px 0;
 }
 .entry-row.folder-hl-solid:hover {
   background: var(--folder-hl-bg);
@@ -506,7 +527,6 @@ nav {
 }
 .entry-row.folder-hl-grouped {
   background: var(--folder-hl-bg);
-  margin: 2px 0;
 }
 .entry-row.folder-hl-grouped:hover {
   background: color-mix(in srgb, var(--folder-hl-color) 24%, var(--side));
@@ -525,13 +545,33 @@ nav {
 .entry {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
+  flex: 1 0 auto;
   text-align: left;
-  min-height: 31px;
-  padding: 4px 6px;
+  height: 100%;
+  padding: 0 3px 0 var(--entry-indent);
   font-size: 13px;
+}
+.entry-content {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding-left: var(--tree-step);
+}
+/* Keep the ancestors in view when panning to a deep descendant. */
+.file-tree .entry-content {
+  position: sticky;
+  left: min(var(--entry-indent) / 4, 48px);
+  flex: none;
+}
+.file-results .entry,
+.file-results .entry-content {
+  min-width: 0;
+  flex: 1;
+}
+.entry-chevron {
+  margin-left: calc(-1 * var(--tree-step));
+  transform: translateX(-2px);
+  opacity: 0.8;
 }
 .entry:hover:not(:disabled) {
   background: transparent;
@@ -558,6 +598,9 @@ nav {
   color: var(--markdown-icon);
 }
 .entry-more {
+  position: sticky;
+  right: 0;
+  background: var(--hover);
   opacity: 0;
   width: 24px;
   height: 24px;
@@ -566,6 +609,9 @@ nav {
   color: var(--muted);
   margin-right: 3px;
   flex-shrink: 0;
+}
+.entry-row.folder-hl-solid .entry-more {
+  background: var(--folder-hl-bg);
 }
 .entry-row:hover .entry-more,
 .entry-more:focus-visible {

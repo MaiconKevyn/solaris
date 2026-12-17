@@ -19,15 +19,16 @@ await withApp(async (c) => {
     );
     assert.deepEqual(actual, expected);
   });
-  async function drag(from, to, y) {
-    await c.nav(from).dragTo(c.nav(to), { targetPosition: { x: 40, y } });
+  async function drag(from, to, fraction) {
+    const { height } = await c.nav(to).boundingBox();
+    await c.nav(from).dragTo(c.nav(to), { targetPosition: { x: 40, y: height * fraction } });
   }
-  await drag("C", "A", 3);
+  await drag("C", "A", 0.1);
   await order("C", "A", "A/X", "A/Y", "B");
-  await drag("A/X", "A/Y", 28);
+  await drag("A/X", "A/Y", 0.9);
   await order("C", "A", "A/Y", "A/X", "B");
   await c.nav("A").click();
-  await drag("A", "B", 28);
+  await drag("A", "B", 0.9);
   await order("C", "B", "A");
   await c.nav("A").click();
   await order("C", "B", "A", "A/Y", "A/X");
@@ -102,7 +103,7 @@ await withApp(async (c) => {
   await zoom().click();
   assert.ok(parseInt(await zoom().innerText()) <= 100);
   await c.btn("Anotações").click();
-  await drag("B", "C", 15);
+  await drag("B", "C", 0.5);
   await c.nav("C/B/Nota.md").waitFor();
   assert.equal(await c.read("C/B/Nota.md"), "# B");
   console.log("OK · ordenar e mover pastas, guia sem fundo, PDF a 500%, reabertura e leitura dividida");

@@ -1,6 +1,7 @@
 import { ColorField } from "./StyleControls";
 import React from "react";
-import { ChevronDown, Folder } from "lucide-react";
+import { ChevronDown } from "lucide-react";
+import SidebarFolderIcon from "./SidebarFolderIcon";
 import { t } from "../desktop/i18n.mjs";
 import { hexToRgba, isLightHexColor } from "./sidebarPreferences";
 
@@ -54,7 +55,7 @@ export default function FolderColorControls({
         style={previewStyle}
       >
         <ChevronDown size={13} />
-        <Folder size={17} style={{ color: previewIconColor }} />
+        <SidebarFolderIcon color={previewIconColor} />
         <span>{name}</span>
       </div>
 

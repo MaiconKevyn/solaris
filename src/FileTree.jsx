@@ -14,6 +14,7 @@ import {
   NotebookPen,
   Sigma,
 } from "lucide-react";
+import SidebarFolderIcon from "./SidebarFolderIcon";
 import { t } from "../desktop/i18n.mjs";
 import {
   findAncestorProjectGuide,
@@ -38,7 +39,8 @@ export const fileIcons = {
   attachment: Paperclip,
 };
 
-const ROW = 31;
+const ROW = 24;
+const INDENT = 19;
 const BUFFER = 8;
 const Entry = memo(function Entry({
   entry,
@@ -48,6 +50,7 @@ const Entry = memo(function Entry({
   active,
   dragOver,
   collapsed,
+  hasChildren,
   busy,
   dark,
   folderColors,
@@ -94,13 +97,11 @@ const Entry = memo(function Entry({
             : undefined,
         }
     : undefined;
-  const iconStyle = dir
-    ? folderHl?.style === "solid"
-      ? { color: folderHl.foreground }
-      : Object.hasOwn(folderColors, entry.name)
-        ? { color: folderColors[entry.name] }
-        : undefined
-    : undefined;
+  const iconColor = folderHl?.style === "solid"
+    ? folderHl.foreground
+    : Object.hasOwn(folderColors, entry.name) ? folderColors[entry.name] : undefined;
+  const depth = query ? 0 : entry.name.split("/").length - 1;
+  const Chevron = collapsed ? ChevronRight : ChevronDown;
   return (
     <div
       key={entry.name}
@@ -122,16 +123,11 @@ const Entry = memo(function Entry({
       data-drop={dragOver}
       data-folder-highlight={folderHl ? folderHl.style : undefined}
       data-project-guide={projectGuide ? "true" : undefined}
-      style={
-        index == null
-          ? rowStyle
-          : {
-              ...rowStyle,
-              position: "absolute",
-              top: index * ROW,
-              width: "100%",
-            }
-      }
+      style={{
+        ...rowStyle,
+        "--entry-indent": depth * INDENT + "px",
+        ...(index == null ? {} : { gridRow: 1, marginTop: index * ROW }),
+      }}
       data-path={entry.name}
       className={
         "entry-row" +
@@ -147,7 +143,7 @@ const Entry = memo(function Entry({
           className="entry-project-guide"
           aria-hidden="true"
           style={{
-            left: 14 + Math.min(8, projectGuide.depth) * 12,
+            left: 7 + projectGuide.depth * INDENT,
             backgroundColor: hexToRgba(projectGuide.color, dark ? 0.62 : 0.5),
           }}
         />
@@ -156,15 +152,12 @@ const Entry = memo(function Entry({
         aria-disabled={busy}
         title={entry.name}
         className={"entry kind-" + entry.kind + (active ? " active" : "")}
-        style={{
-          paddingLeft:
-            10 +
-            (query ? 0 : Math.min(8, entry.name.split("/").length - 1)) * 12,
-        }}
+        aria-expanded={hasChildren ? !collapsed : undefined}
         onClick={() => {
           if (busy) return;
           if (dir) {
             setSelectedFolder(entry.name);
+            if (!hasChildren) return;
             collapse((old) => {
               const next = new Set(old);
               if (!next.delete(entry.name)) next.add(entry.name);
@@ -175,10 +168,17 @@ const Entry = memo(function Entry({
           }
         }}
       >
-        {dir &&
-          (collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />)}
-        <Icon className="sidebar-file-icon" size={15} style={iconStyle} />
-        <span>{displayLabel}</span>
+        <span className="entry-content">
+          {hasChildren && (
+            <Chevron className="entry-chevron" size={16} strokeWidth={1.6} />
+          )}
+          {dir ? (
+            <SidebarFolderIcon color={iconColor} />
+          ) : (
+            <Icon className="sidebar-file-icon" size={16} />
+          )}
+          <span>{displayLabel}</span>
+        </span>
       </button>
       <button
         type="button"
@@ -194,6 +194,7 @@ const Entry = memo(function Entry({
 });
 
 export default function FileTree({
+  expandableFolders,
   visible,
   active,
   selectedFolder,
@@ -213,7 +214,7 @@ export default function FileTree({
   const large = visible.length > 100;
   useLayoutEffect(() => {
     const nav = list.current.parentElement;
-    nav.scrollTop = 0;
+    nav.scrollTo(0, 0);
   }, [query]);
   useLayoutEffect(() => {
     if (!large) return;
@@ -249,11 +250,12 @@ export default function FileTree({
   return (
     <div
       ref={list}
-      style={
-        large
-          ? { position: "relative", height: visible.length * ROW }
-          : undefined
-      }
+      className={query ? "file-results" : "file-tree"}
+      style={{
+        "--entry-height": ROW + "px",
+        "--tree-step": INDENT + "px",
+        ...(large ? { height: visible.length * ROW } : {}),
+      }}
       onFocus={(e) => setFocused(e.target.closest("[data-path]")?.dataset.path)}
       onBlur={() => setFocused(null)}
     >
@@ -270,6 +272,7 @@ export default function FileTree({
             dragOver={dragOverTarget?.name === name ? dragOverTarget.position : undefined}
             actions={actions}
             collapsed={collapsed.has(name)}
+            hasChildren={expandableFolders.has(name)}
             query={query}
             {...common}
           />

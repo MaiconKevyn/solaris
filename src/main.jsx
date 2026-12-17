@@ -274,6 +274,14 @@ function App() {
   const groups = useMemo(() => partitionEntries(library.books, library.roots, allEntries),
     [library.books, library.roots, allEntries]);
   const entries = groups.get(library.active);
+  const expandableFolders = useMemo(() => {
+    const folders = new Set();
+    for (const entry of entries) {
+      const dir = parent(entry.name);
+      if (dir) folders.add(dir);
+    }
+    return folders;
+  }, [entries]);
   const bookHistories = useRef(new Map());
   const openTabs = useMemo(() => allTabs.filter(name => ownerOf(library, name) === library.active), [library, allTabs]);
   const kinds = useMemo(() => new Map(entries.map(e => [e.name, e.kind])), [entries]);
@@ -1260,10 +1268,9 @@ function App() {
   function collapseFolders(hide) {
     collapse(old => {
       const next = new Set(old);
-      for (const entry of entries) {
-        if (entry.kind !== "folder") continue;
-        if (hide) next.add(entry.name);
-        else next.delete(entry.name);
+      for (const name of expandableFolders) {
+        if (hide) next.add(name);
+        else next.delete(name);
       }
       return next;
     });
@@ -1276,11 +1283,8 @@ function App() {
   }
 
   function toggleAllFolders() {
-    const allFolders = entries
-      .filter((e) => e.kind === "folder")
-      .map((e) => e.name);
-    if (!allFolders.length) return;
-    const allCollapsed = allFolders.every((f) => collapsed.has(f));
+    if (!expandableFolders.size) return;
+    const allCollapsed = [...expandableFolders].every((name) => collapsed.has(name));
     collapseFolders(!allCollapsed);
   }
 
@@ -1688,7 +1692,7 @@ function App() {
             onClick: () => importFiles(entry.name),
           },
           { type: "separator" },
-          {
+          ...(expandableFolders.has(entry.name) ? [{
             label: isCollapsed ? t("Expandir pasta") : t("Recolher pasta"),
             icon: isCollapsed ? ChevronDown : ChevronRight,
             onClick: () =>
@@ -1697,7 +1701,7 @@ function App() {
                 if (!next.delete(entry.name)) next.add(entry.name);
                 return next;
               }),
-          },
+          }] : []),
           {
             label: t("Renomear / Mover…"),
             icon: FolderInput,
@@ -2284,7 +2288,7 @@ function App() {
         run: () => selectBook(book.id),
       })),
     ],
-    [canExport, kind, file, dark, entries, collapsed, language, toggleFiles, library, selectBook],
+    [canExport, kind, file, dark, expandableFolders, collapsed, language, toggleFiles, library, selectBook],
   );
 
   const paletteFiles = useMemo(
@@ -2580,7 +2584,7 @@ function App() {
               </div>
             ) : (
               <>
-                <FileTree key={library.active} visible={visible} active={file?.name} query={query} selectedFolder={selectedFolder}
+                <FileTree key={library.active} expandableFolders={expandableFolders} visible={visible} active={file?.name} query={query.trim()} selectedFolder={selectedFolder}
                   folderColors={folderColors} folderHighlights={folderHighlights} accent={prefs.accent} dark={dark}
                   draggedPath={draggedEntry?.name} dragOverTarget={dragOverTarget} busy={busy && !navigation.current} collapsed={collapsed}
                   navigate={navigate} openEntryContextMenu={openEntryContextMenu} language={language}
