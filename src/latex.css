@@ -20,21 +20,9 @@
   --tex-string: #80deb3;
   --tex-bracket: #f1a6cf;
 }
-.tex-panes[data-mode="split"] {
-  grid-template-columns: minmax(0, calc(var(--tex-split) - 3px)) 6px minmax(0, 1fr);
-}
 .tex-panes > section:not([hidden]) { display: flex; flex-direction: column; min-width: 0; }
 .tex-source { background: var(--field); }
 .tex-output .tex-pages { position: relative; overflow-anchor: none; }
-.tex-panes .pane-divider { z-index: 1; }
-.tex-panes .pane-divider::before {
-  content: "";
-  position: absolute;
-  inset: calc(50% - 16px) 1px;
-  border-radius: 2px;
-  background: var(--muted);
-}
-.tex-panes .pane-divider:is(:hover,:focus-visible,[data-resizing])::before { background: var(--bg); }
 .tex-tools {
   display: flex;
   flex: 0 0 44px;

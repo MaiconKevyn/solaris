@@ -102,7 +102,7 @@ import VersionHistory from "./VersionHistory";
 import FileTree, { FileIcon, fileIcons, leaf, title } from "./FileTree";
 import { revealLine, toggleTask } from "./noteNavigation";
 import "./style.css";
-import { DropPreview, EditorFrame, PaneDivider, opposite, splitLabel, useTabDrag } from "./WorkspaceSplit";
+import { DropPreview, EditorDivider, EditorFrame, PaneDivider, opposite, splitLabel, useTabDrag } from "./WorkspaceSplit";
 import "./study.css";
 import "./freeCanvas.css";
 import { describe, inferKind, layouts, tools, resolveLayout } from "./documentTools.mjs";
@@ -3169,6 +3169,11 @@ function App({ pane }) {
                         />
                       </NoteEditor>
                     )}
+                    {mode === "split" && (
+                      <EditorDivider key={file.viewId + "-divider"}
+                        storageKey={vault.storageKey} file={file.name} field="mdRatio" initial={50}
+                        label={t("Redimensionar editor e visualização")} />
+                    )}
                     {(mode === "read" || mode === "split") && (
                       <div
                         className="paper"
@@ -3294,7 +3299,7 @@ function App({ pane }) {
 
                 {kind === "latex" && (
                   <Suspense fallback={<p className="hint">LaTeX…</p>}>
-                    <LatexEditor storageKey={vault.storageKey} key={file.viewId} vault={vault.id} name={file.name}
+                    <LatexEditor layout={mdLayout} storageKey={vault.storageKey} key={file.viewId} vault={vault.id} name={file.name}
                       source={body} change={edit} busy={busy} notify={notify} onExport={refreshCreated} />
                   </Suspense>
                 )}

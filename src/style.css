@@ -779,9 +779,6 @@ footer span,
   display: flex;
   flex-direction: column;
 }
-.note-split.mode-split .editor-pane {
-  border-right: 1px solid var(--line);
-}
 .note-split .editor,
 .note-split .paper > .prose {
   zoom: var(--note-zoom, 1);

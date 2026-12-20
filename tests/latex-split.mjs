@@ -37,7 +37,8 @@ Primeira página.
     await p.mouse.up();
     await checkSplit(fraction);
   }
-  await pages.locator("canvas").first().waitFor({ timeout: 310000 });
+  await pages.locator("canvas").first().or(p.locator(".tex-error")).waitFor({ timeout: 310000 });
+  assert.equal(await p.locator(".tex-error").count(), 0);
   await checkSplit(.46);
   await drag(.77);
   await drag(.24);
@@ -50,19 +51,52 @@ Primeira página.
   await drag(.36);
   await p.mouse.move(4, 4);
   await c.shot("tex-dividido");
-  await pages.evaluate(el => { el.scrollTop = el.children[1].offsetTop + 60; });
+  await pages.evaluate(el => new Promise(resolve => {
+    el.addEventListener("scroll", () => resolve(), { once: true });
+    el.scrollTop = el.children[1].offsetTop + 60;
+  }));
   const checkPage = () => eventually(async () => {
     const offset = await pages.evaluate(el => (el.scrollTop - el.children[1].offsetTop) / el.children[1].offsetWidth);
     assert.ok(offset > .05 && offset < .13, String(offset));
   });
   await checkPage();
+  await pages.evaluate(el => el.dispatchEvent(new WheelEvent("wheel", {
+    metaKey: true, deltaY: -100, bubbles: true, cancelable: true,
+  })));
+  const zoom = p.locator(".universal-tools [data-command=reset]");
+  await eventually(async () => assert.equal(await zoom.innerText(), "115%"));
   await c.btn("PDF").click();
   assert.ok(await field.isHidden());
   assert.equal(await divider.count(), 0);
   assert.equal(await width(pages), await width(panes));
   await pages.locator(".tex-sheet").nth(1).locator("canvas").waitFor();
   await checkPage();
+  const checkWidth = () => eventually(async () => {
+    assert.equal(await zoom.innerText(), "100%");
+    assert.ok(await pages.evaluate(el => el.scrollWidth === el.clientWidth && !el.scrollLeft));
+  });
+  await checkWidth();
   await c.shot("tex-pdf");
+  for (const layout of ["Amplo", "Centralizado", "Largura total"]) {
+    await c.btn("Aumentar zoom").click();
+    await eventually(async () => assert.ok(await pages.evaluate(el => el.scrollWidth > el.clientWidth)));
+    await c.btn(layout).click();
+    await checkWidth();
+  }
+  await c.btn("Ajustar à página").click();
+  const checkWholePage = () => eventually(async () => {
+    assert.ok(await pages.evaluate(el => {
+      const page = el.children[1];
+      const y = page.offsetTop - el.scrollTop;
+      return y >= -1 && y + page.offsetHeight <= el.clientHeight + 1 && el.scrollWidth === el.clientWidth;
+    }));
+  });
+  await checkWholePage();
+  await c.size(1280, 680);
+  await checkWholePage();
+  await c.size(1420, 860);
+  await c.btn("Ajustar à largura").click();
+  await checkWidth();
   await c.btn("Código").click();
   assert.equal(await c.btn("Aumentar zoom").count(), 0);
   assert.ok(await pages.isHidden());

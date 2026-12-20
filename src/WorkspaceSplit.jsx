@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Columns2 } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
+import { getViewState, patchViewState } from "./viewState";
 import "./workspaceSplit.css";
 
 export const opposite = side => side === "left" ? "right" : "left";
@@ -76,9 +77,9 @@ export function DropPreview({ preview }) {
   </div>;
 }
 
-export function PaneDivider({ ratio, resize, min = 25, label = t("Redimensionar painéis") }) {
+export function PaneDivider({ dividerRef, ratio, resize, min = 25, label = t("Redimensionar painéis") }) {
   const update = value => resize(Math.min(100 - min, Math.max(min, value)));
-  return <div className="pane-divider" role="separator" aria-orientation="vertical"
+  return <div ref={dividerRef} className="pane-divider" role="separator" aria-orientation="vertical"
     aria-label={label} title={label} tabIndex={0}
     aria-valuemin={min} aria-valuemax={100 - min} aria-valuenow={Math.round(ratio)}
     onPointerDown={e => {
@@ -101,6 +102,38 @@ export function PaneDivider({ ratio, resize, min = 25, label = t("Redimensionar 
       e.preventDefault();
     }}
   />;
+}
+
+// Only the divider re-renders while dragging. Leave the editor, selection
+// and preview mounted, and keep the preferred ratio when space is tight.
+export function EditorDivider({ storageKey, file, field, initial, label }) {
+  const divider = useRef(null);
+  const [ratio, setRatio] = useState(() => {
+    const saved = getViewState(storageKey, file)?.[field];
+    return Number.isFinite(saved) ? saved : initial;
+  });
+  const [min, setMin] = useState(10);
+  const visible = Math.max(min, Math.min(100 - min, ratio));
+  useLayoutEffect(() => {
+    const root = divider.current.parentElement;
+    const minPaneWidth = 130;
+    const observer = new ResizeObserver(([entry]) => {
+      setMin(Math.min(42, Math.max(10, Math.ceil(100 * minPaneWidth / entry.contentRect.width))));
+    });
+    observer.observe(root);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--editor-split");
+    };
+  }, []);
+  useLayoutEffect(() => {
+    divider.current.parentElement.style.setProperty("--editor-split", visible + "%");
+  }, [visible]);
+  function resize(value) {
+    setRatio(value);
+    patchViewState(storageKey, file, { [field]: value });
+  }
+  return <PaneDivider dividerRef={divider} ratio={visible} resize={resize} min={min} label={label} />;
 }
 
 // Reuse the packaged editor in its own document. Its keyboard handlers, selections,

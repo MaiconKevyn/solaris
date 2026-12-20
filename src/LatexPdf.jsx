@@ -143,29 +143,37 @@ function PdfPage({ pdf, number, width, onError }) {
 
 // Keep a page-relative reading position. Pages outside the viewport start with
 // an estimated aspect ratio, so absolute scrollTop can point at the wrong page.
-function useBoxPosition(preview, pdf, zoom, { vaultName, viewKey, boxId, file } = {}) {
+function usePagePosition(preview, pdf, zoom, { vaultName, viewKey, boxId, file } = {}, wholePage) {
+  // Board boxes restore only the matching magnification. In the editor keep
+  // the same anchor while zooming and changing between split and PDF views.
+  const boxZoom = boxId == null ? null : zoom;
   useLayoutEffect(() => {
     if (!viewKey || !pdf) return;
     const pages = preview.current;
     const sheets = pages.children;
-    const key = "latex:" + boxId;
+    const key = "latex:" + (boxId ?? "editor");
     const saved = getViewState(vaultName, viewKey)?.[key];
-    let position = saved?.file === file && saved.zoom === zoom ? saved : null;
-    let appliedLeft, appliedTop;
+    let position = saved?.file === file && (boxZoom == null || saved.zoom === boxZoom) ? saved : null;
+    if (wholePage && position) position = { ...position, x: 0, y: 0 };
+    let appliedLeft, appliedTop, measuredWidth;
 
     function remember() {
       const width = sheets[0]?.offsetWidth;
-      if (!width || (pages.scrollLeft === appliedLeft && pages.scrollTop === appliedTop)) return;
+      // Layout can clamp scrollTop before the resize observer restores it.
+      if (!width || width !== measuredWidth ||
+          (pages.scrollLeft === appliedLeft && pages.scrollTop === appliedTop)) return;
       const top = pages.scrollTop;
+      // A small strip of the preceding sheet can remain above the page in view.
+      const anchor = boxId == null && top > 0 ? top + pages.clientHeight / 2 : top;
       let page = 0, end = sheets.length;
       while (page + 1 < end) {
         const mid = Math.floor((page + end) / 2);
-        if (sheets[mid].offsetTop <= top) page = mid;
+        if (sheets[mid].offsetTop <= anchor) page = mid;
         else end = mid;
       }
       const x = pages.scrollLeft / width;
       const y = (top - (page ? sheets[page].offsetTop : 0)) / width;
-      position = { file, zoom, page, x, y };
+      position = { file, zoom: boxZoom, page, x, y };
       appliedLeft = pages.scrollLeft;
       appliedTop = top;
       patchViewState(vaultName, viewKey, { [key]: position });
@@ -175,6 +183,7 @@ function useBoxPosition(preview, pdf, zoom, { vaultName, viewKey, boxId, file } 
     const observer = new ResizeObserver(() => {
       const width = sheets[0]?.offsetWidth;
       if (!width) return;
+      measuredWidth = width;
       if (!position) return remember();
       const { page, x, y } = position;
       const sheet = sheets[Math.min(page, sheets.length - 1)];
@@ -190,12 +199,29 @@ function useBoxPosition(preview, pdf, zoom, { vaultName, viewKey, boxId, file } 
       observer.disconnect();
       pages.removeEventListener("scroll", remember);
     };
-  }, [preview, pdf, zoom, vaultName, viewKey, boxId, file]);
+  }, [preview, pdf, boxZoom, vaultName, viewKey, boxId, file, wholePage]);
 }
 
-export function PdfPages({ pdf, zoom = 100, onError, view }) {
+export function PdfPages({ pdf, zoom = 100, onError, view, onFit }) {
   const preview = useRef(null);
-  useBoxPosition(preview, pdf, zoom, view);
+  usePagePosition(preview, pdf, zoom, view, !!onFit);
+  // Use the compiled paper size (Letter, A4, custom geometry) and the real
+  // scrollport after padding and scrollbars, including when entering fullscreen.
+  useLayoutEffect(() => {
+    if (!pdf || !onFit) return;
+    let active = true, observer;
+    pdf.getPage(1).then(page => {
+      if (!active) return;
+      const size = page.getViewport({ scale: 1 });
+      observer = new ResizeObserver(([{ contentRect: { width, height } }]) => {
+        if (!width || !height) return;
+        const fit = (height - 1) * size.width / (width * size.height);
+        onFit(Math.max(0.01, Math.min(1, Math.floor(100 * fit) / 100)));
+      });
+      observer.observe(preview.current);
+    }).catch(error => { if (active) onError({ error: error.message }); });
+    return () => { active = false; observer?.disconnect(); };
+  }, [pdf, onFit, onError]);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
