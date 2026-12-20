@@ -24,10 +24,12 @@ function schedulePreview(run) {
 async function compile(vault, name, source, force) {
   const key = vault + "::" + name;
   const cached = recent.get(key);
-  if (!force && cached?.source === source) return cached.response;
+  // Validate the sibling bibliography even when the TeX source is unchanged.
+  const known = !force && cached?.source === source ? cached.response : null;
   const running = inFlight.get(key);
-  if (running?.source === source) return running.promise;
-  const job = { source, promise: window.solaris.compileLatex(vault, source) };
+  if (!force && running?.source === source) return running.promise;
+  const job = { source, promise: window.solaris.compileLatex(vault, name, source, known?.bibRevision)
+    .then(response => response.unchanged ? known : response) };
   inFlight.set(key, job);
   try {
     const response = await job.promise;
@@ -56,6 +58,14 @@ export function useLatexPdf({ vault, name, source, editor }) {
     manual.current = true;
     setRequest(n => n + 1);
   }
+
+  useEffect(() => {
+    const bib = name.slice(0, name.lastIndexOf("/") + 1) + "references.bib";
+    return window.solaris.onFilesChanged((id, names) => {
+      if (id === vault && (names.includes(bib) || names.includes("*")))
+        setRequest(n => n + 1);
+    });
+  }, [vault, name]);
 
   useEffect(() => {
     let current = true;

@@ -329,7 +329,8 @@ function registerIPC() {
     const pdfBuffer = await renderHtmlToPdfBuffer(htmlDocument);
     return vault.writeExport(targetPath, pdfBuffer);
   });
-  handle("compileLatex", require("./latex.cjs").compileLatex);
+  const { compileLatex } = require("./latex.cjs");
+  handle("compileLatex", (name, source, revision) => compileLatex(vault, name, source, revision));
   handle("saveLatexPdf", (name, bytes) => savePdfCopy(name, bytes, true));
   handle("saveAnnotatedPdf", (name, bytes) => savePdfCopy(name, bytes, false));
   async function savePdfCopy(name, bytes, latex) {

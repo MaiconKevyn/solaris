@@ -1,6 +1,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
+const { createHash } = require("node:crypto");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const { t } = require("./i18n.mjs");
@@ -33,9 +34,36 @@ async function compiler() {
   throw new Error(t("Tectonic não encontrado. Instale com brew install tectonic."));
 }
 
-async function compileLatex(source) {
+// Only stage the fixed sibling of an existing TeX document. Never resolve
+// paths supplied by TeX or give the compiler access to the project folder.
+async function readBibliography(vault, name) {
+  if (typeof name !== "string" || await vault.regularFileKind(name) !== "latex")
+    throw new Error(t("Arquivo inválido."));
+  const sibling = path.join(path.dirname(name), "references.bib");
+  let handle;
+  try {
+    const file = await vault.resolve(sibling);
+    handle = await fs.open(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) throw new Error(t("O destino não é um arquivo regular."));
+    if (stat.size > 4 * 1024 * 1024) throw new Error(t("O arquivo references.bib deve ter até 4 MB."));
+    return await handle.readFile();
+  } finally {
+    await handle.close();
+  }
+}
+
+async function compileLatex(vault, name, source, knownBibRevision) {
   if (typeof source !== "string" || Buffer.byteLength(source) > 4 * 1024 * 1024)
     throw new Error(t("O código LaTeX deve ter até 4 MB."));
+  const bib = await readBibliography(vault, name);
+  const bibRevision = bib && createHash("sha256").update(bib).digest("hex");
+  if (knownBibRevision === bibRevision) return { unchanged: true };
   const binary = await compiler();
   const cache = path.join(os.homedir(), "Library/Caches/TectonicProject.Tectonic");
   await fs.mkdir(cache, { recursive: true });
@@ -45,6 +73,7 @@ async function compileLatex(source) {
   const work = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), "solaris-tex-"));
   try {
     await fs.writeFile(path.join(work, "main.tex"), source);
+    if (bib) await fs.writeFile(path.join(work, "references.bib"), bib);
     try {
       await execute("/usr/bin/sandbox-exec", [
         "-D", "BIN=" + binary, "-D", "WORK=" + work, "-D", "CACHE=" + cache,
@@ -64,7 +93,7 @@ async function compileLatex(source) {
     const stat = await fs.lstat(pdf).catch(() => null);
     if (!stat?.isFile()) return { error: t("A compilação não gerou páginas.") };
     if (stat.size > 40 * 1024 * 1024) throw new Error(t("O PDF gerado excede 40 MB."));
-    return { bytes: new Uint8Array(await fs.readFile(pdf)) };
+    return { bytes: new Uint8Array(await fs.readFile(pdf)), bibRevision };
   } finally {
     await fs.rm(work, { recursive: true, force: true });
   }

@@ -39,6 +39,35 @@ test("LaTeX preserva fonte, histórico, busca e vínculos ao renomear", async t 
 });
 
 test("LaTeX recusa entradas inválidas antes de chamar o compilador", async () => {
-  await assert.rejects(compileLatex(null), /4 MB/);
-  await assert.rejects(compileLatex("á".repeat(2100000)), /4 MB/);
+  await assert.rejects(compileLatex(null, "main.tex", null), /4 MB/);
+  await assert.rejects(compileLatex(null, "main.tex", "á".repeat(2100000)), /4 MB/);
+});
+
+test("LaTeX valida a pasta e a bibliografia antes de reutilizar a prévia", async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "solaris-bib-"));
+  const vault = new Vault(root);
+  t.after(async () => {
+    vault.index.stop();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const name = "Papers/A/main.tex";
+  const bib = path.join(root, "Papers/A/references.bib");
+  await fs.mkdir(path.dirname(bib), { recursive: true });
+  await fs.writeFile(path.join(root, name), "original");
+  await fs.writeFile(path.join(root, "references.bib"), "outra pasta");
+  const check = revision => compileLatex(vault, name, "rascunho", revision);
+  assert.deepEqual(await check(null), { unchanged: true });
+  await assert.rejects(compileLatex(vault, "../main.tex", "texto", null), /relativo/);
+  await assert.rejects(compileLatex(vault, "references.bib", "texto", null), /inválido/);
+  await fs.symlink("../../references.bib", bib);
+  await assert.rejects(check(null), /simbólicos/);
+  await fs.unlink(bib);
+  await fs.mkdir(bib);
+  await assert.rejects(check(null), /regular/);
+  await fs.rmdir(bib);
+  await fs.writeFile(bib, "bibliografia");
+  const revision = require("node:crypto").createHash("sha256").update("bibliografia").digest("hex");
+  assert.deepEqual(await check(revision), { unchanged: true });
+  await fs.truncate(bib, 4 * 1024 * 1024 + 1);
+  await assert.rejects(check(revision), /references.bib.*4 MB/);
 });

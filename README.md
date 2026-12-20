@@ -173,6 +173,8 @@ Para uma futura versão com backup integrado, uma opção é enviar conteúdo ci
 
 ## Compilação LaTeX no macOS
 
-O Solaris compila um arquivo por vez com Tectonic em uma pasta temporária isolada. O primeiro uso e pacotes novos podem exigir internet. O código fica no Mac. Projetos com arquivos auxiliares locais, como imagens, bibliografias ou capítulos em outros arquivos, ainda não são suportados.
+O Solaris compila o documento com Tectonic em uma pasta temporária isolada. Para usar BibTeX, coloque `references.bib` (até 4 MB) na mesma pasta do `.tex` e use `\bibliography{references}`. A prévia no editor e nos quadros acompanha alterações na bibliografia. Sem esse arquivo, o Solaris compila apenas o código LaTeX, inclusive referências incorporadas. Imagens locais, capítulos separados e outros nomes de bibliografia ainda não são suportados.
+
+O primeiro uso e pacotes novos podem exigir internet. O código e a bibliografia ficam no Mac.
 
 Para desenvolvimento, instale o Tectonic pelo Homebrew ou defina `SOLARIS_TECTONIC` com o caminho absoluto do executável nativo. Execute `npm run test:latex` para validar o fluxo em um perfil temporário. Para incluir o motor no aplicativo, use `SOLARIS_TECTONIC=/caminho/do/binario/tectonic npm run package:mac` com um binário autônomo da arquitetura do Mac. Sem essa variável, o aplicativo procura a instalação do Homebrew.

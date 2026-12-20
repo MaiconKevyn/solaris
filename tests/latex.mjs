@@ -5,6 +5,44 @@ import { PDFDocument } from "pdf-lib";
 import { withApp, eventually } from "./app-fixture.mjs";
 
 await withApp(async c => {
+  const name = "Projeto/main.tex", bib = "Projeto/references.bib";
+  const source = String.raw`\documentclass{article}
+\begin{document}
+\IfFileExists{references.bib}{
+  Texto \cite{paper}.
+  \bibliographystyle{IEEEtran}
+  \bibliography{references}
+}{Sem arquivo.\newpage Referências incorporadas.}
+\end{document}`;
+  const entry = title => `@misc{paper,author={A. Silva},title={${title}},year={2026}}`;
+  await c.write(name, source);
+  await c.write(bib, entry("Primeiro"));
+  await c.write("references.bib", "Outra pasta");
+  await c.write("Quadro.sboard", JSON.stringify({ layout: "grid", edges: [], nodes: [
+    { id: "tex", type: "latex", file: name, width: 440, height: 420 },
+  ] }));
+  const p = await c.launch();
+  await c.open(name);
+  const editor = p.locator(".tex-output canvas").first();
+  await editor.waitFor({ timeout: 310000 });
+  assert.equal(await p.locator(".tex-output .tex-sheet").count(), 1);
+  const snapshot = () => editor.evaluate(canvas => canvas.toDataURL());
+  const before = await snapshot();
+  await c.write(bib, entry("Segundo"));
+  await eventually(async () => assert.ok(await snapshot() !== before), 20000);
+  await c.open("Quadro.sboard");
+  const sheets = p.locator(".latex-box-preview .tex-sheet");
+  await sheets.first().locator("canvas").waitFor();
+  assert.equal(await sheets.count(), 1);
+  await fs.unlink(path.join(c.root, bib));
+  await sheets.nth(1).waitFor({ timeout: 20000 });
+  await c.write(bib, entry("Terceiro"));
+  await sheets.nth(1).waitFor({ state: "detached", timeout: 20000 });
+  assert.equal(await c.read(name), source);
+  console.log("OK · BibTeX local, alteração no editor, remoção e recriação no quadro");
+});
+
+await withApp(async c => {
   await c.write("Projeto/Base.md", "# Base");
   const board = "Projeto/Quadro.sboard";
   await c.write(board, JSON.stringify({ layout: "grid", nodes: [], edges: [] }));

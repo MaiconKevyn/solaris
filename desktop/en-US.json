@@ -135,6 +135,7 @@
   "Novo LaTeX (.tex)": "New LaTeX file (.tex)",
   "Tectonic não encontrado. Instale com brew install tectonic.": "Tectonic not found. Install it with brew install tectonic.",
   "O código LaTeX deve ter até 4 MB.": "LaTeX source is limited to 4 MB.",
+  "O arquivo references.bib deve ter até 4 MB.": "The references.bib file is limited to 4 MB.",
   "A compilação excedeu o limite de {0} segundos.": "Compilation exceeded the {0}-second limit.",
   "Falha ao compilar LaTeX.": "LaTeX compilation failed.",
   "A compilação não gerou páginas.": "Compilation produced no pages.",
