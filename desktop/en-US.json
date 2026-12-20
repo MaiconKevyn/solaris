@@ -145,6 +145,8 @@
   "Exportar PDF": "Export PDF",
   "PDF exportado: {0}": "PDF exported: {0}",
   "Código LaTeX": "LaTeX source",
+  "Visualização LaTeX": "LaTeX view",
+  "Redimensionar código e PDF": "Resize source and PDF",
   "Compilar": "Compile",
   "Linha {0}": "Line {0}",
   "Compilando…": "Compiling…",

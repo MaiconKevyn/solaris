@@ -67,7 +67,10 @@ Introdução e $a^2+b^2=c^2$.
 \newpage Segunda página.
 \end{document}`;
   await replace(source.replace("Introdução", "\\comandoInexistente"));
+  await c.btn("PDF").click();
   await c.btn("Linha 3").click();
+  assert.equal(await c.btn("Dividido").getAttribute("aria-pressed"), "true");
+  assert.ok(await field.evaluate(el => el === document.activeElement));
   assert.ok(await page.isVisible());
   assert.ok(await c.btn("Exportar PDF").isDisabled());
   await replace(source);

@@ -76,11 +76,11 @@ export function DropPreview({ preview }) {
   </div>;
 }
 
-export function PaneDivider({ ratio, resize }) {
-  const update = value => resize(Math.min(75, Math.max(25, value)));
+export function PaneDivider({ ratio, resize, min = 25, label = t("Redimensionar painéis") }) {
+  const update = value => resize(Math.min(100 - min, Math.max(min, value)));
   return <div className="pane-divider" role="separator" aria-orientation="vertical"
-    aria-label={t("Redimensionar painéis")} tabIndex={0}
-    aria-valuemin={25} aria-valuemax={75} aria-valuenow={Math.round(ratio)}
+    aria-label={label} title={label} tabIndex={0}
+    aria-valuemin={min} aria-valuemax={100 - min} aria-valuenow={Math.round(ratio)}
     onPointerDown={e => {
       if (e.button !== 0) return;
       e.currentTarget.setPointerCapture(e.pointerId);

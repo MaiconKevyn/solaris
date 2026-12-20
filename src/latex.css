@@ -2,8 +2,15 @@
   --tex-command: #3357aa;
   --tex-string: #077454;
   --tex-bracket: #9a4173;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  container: tex / inline-size;
+}
+.tex-panes {
   display: grid;
-  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
@@ -13,8 +20,21 @@
   --tex-string: #80deb3;
   --tex-bracket: #f1a6cf;
 }
-.tex-workspace section { display: flex; flex-direction: column; min-width: 0; }
-.tex-source { border-right: 1px solid var(--line); background: var(--field); }
+.tex-panes[data-mode="split"] {
+  grid-template-columns: minmax(0, calc(var(--tex-split) - 3px)) 6px minmax(0, 1fr);
+}
+.tex-panes > section:not([hidden]) { display: flex; flex-direction: column; min-width: 0; }
+.tex-source { background: var(--field); }
+.tex-output .tex-pages { position: relative; overflow-anchor: none; }
+.tex-panes .pane-divider { z-index: 1; }
+.tex-panes .pane-divider::before {
+  content: "";
+  position: absolute;
+  inset: calc(50% - 16px) 1px;
+  border-radius: 2px;
+  background: var(--muted);
+}
+.tex-panes .pane-divider:is(:hover,:focus-visible,[data-resizing])::before { background: var(--bg); }
 .tex-tools {
   display: flex;
   flex: 0 0 44px;
@@ -25,8 +45,8 @@
   border-bottom: 1px solid var(--line);
   font-size: 12px;
 }
-.tex-tools .primary { display: flex; align-items: center; gap: 6px; padding: 6px 10px; margin-left: auto; font-size: 12px; }
-.tex-tools span { margin-right: auto; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tex-tools .primary { display: flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 12px; }
+.tex-tools [role=status] { margin-left: auto; margin-right: 4px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tex-editor { flex: 1; min-height: 0; }
 .tex-editor .cm-editor { height: 100%; outline: none; }
 .tex-editor .cm-scroller { font: 14px/1.7 "SF Mono", Menlo, monospace; }
@@ -40,10 +60,17 @@
 .tex-sheet canvas { display: block; width: 100%; height: 100%; }
 .tex-error { padding: 12px; background: var(--side); border-top: 2px solid #cd6353; overflow-wrap: anywhere; max-height: 30%; overflow: auto; }
 .tex-error button { text-decoration: underline; margin-right: 8px; background: none; border: none; }
-@container workspace (max-width: 650px) {
+@container tex (max-width: 650px) {
   .tex-tools { gap: 2px; padding: 0 5px; }
   .tex-tools .icon { width: 24px; }
-  .tex-tools strong { display: none; }
+  .tex-tools .segment button { padding-inline: 7px; }
   .tex-editor .cm-scroller { font-size: 12px; }
   .tex-pages { padding: 6px; }
+}
+
+@container tex (width < 490px) {
+  .tex-tools .segment button span { display: none; }
+}
+@container tex (width < 330px) {
+  .tex-tools .primary span { display: none; }
 }
