@@ -1246,7 +1246,7 @@ const CellOutputs = memo(function CellOutputs({
     return () => outputScroll.set(outputs, el.scrollTop);
   }, [outputs, outputScroll]);
   return (
-    <OutputPanel scrollRef={root}>
+    <OutputPanel scrollRef={root} vault={vault} notify={(message) => actions.current.notify(message)}>
       {dirty && <small>{t("Código alterado desde a última execução.")}</small>}
       {outputs.map((output, j) => (
         <NotebookOutput

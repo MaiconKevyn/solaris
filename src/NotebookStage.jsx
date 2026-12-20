@@ -186,7 +186,7 @@ export default function NotebookStage({ steps, name, start = 0, close, theme, pr
                     <PythonEditor disabled source={item.source} dark={dark} />
                   )}
                   {!!cell.outputs.length && (
-                    <OutputPanel>
+                    <OutputPanel vault={vault} notify={preview.notify}>
                       {cell.outputs.map((output, j) => {
                         if (item.image && item.image.position !== j) return null;
                         return (

@@ -49,10 +49,10 @@
 .notebook .prose :is(h3,h4) { font-size:calc(var(--nb-heading-size,1) * 1.12em); }
 .notebook .nb-input .cm-editor,.nb-specimen code { font-size:var(--nb-code-size,14px); }
 .notebook .nb-input .cm-scroller,.nb-specimen code { font-family:var(--nb-code-font,var(--nb-mono)); }
-.notebook .nb-output pre,.notebook .nb-table table,.nb-specimen samp {
+.notebook .nb-output pre,.notebook .nb-rich table,.nb-specimen samp {
   font-size:var(--nb-output-size,14px); font-family:var(--nb-output-font,var(--nb-mono));
 }
-.notebook .nb-table table { font-family:var(--nb-output-font,var(--ui)); }
+.notebook .nb-rich table { font-family:var(--nb-output-font,var(--ui)); }
 .nb-slot {display:flex}
 .nb-bar button[aria-pressed=true],.nb-stage button[aria-pressed=true] {background:var(--tint);color:var(--accent)}
 .nb-cell .nb-fold {
@@ -92,8 +92,8 @@
 }
 .notebook[data-reader=true] .nb-code[data-folded=true]:not(:has(.nb-output)) {margin-block:4px}
 .notebook[data-reader=true] .nb-cell .nb-fold {font-size:12px;letter-spacing:.025em}
-.notebook[data-reader=true] .nb-table table {width:100%}
-.notebook[data-reader=true] .nb-table :is(td,th) {padding:10px 14px}
+.notebook[data-reader=true] .nb-rich table {width:100%}
+.notebook[data-reader=true] .nb-rich :is(td,th) {padding:10px 14px}
 /* The marker sits outside the Markdown text range, even in a narrow pane. */
 .nb-kind {
   display:flex; align-items:center; gap:7px;
@@ -135,10 +135,13 @@
 }
 .nb-code[data-folded=true] .nb-main > .nb-fold:hover {background:var(--hover);color:var(--fg)}
 .nb-code[data-folded=true] .nb-tools {top:-24px}
-.nb-output pre:not(.nb-error) {color:color-mix(in srgb,var(--fg) 86%,var(--nb-result))}
-.nb-output > :is(pre,.nb-table,.nb-plot) + :is(pre,.nb-table,.nb-plot) {
+.nb-output > pre:not(.nb-error) {color:color-mix(in srgb,var(--fg) 86%,var(--nb-result))}
+.nb-output > :is(pre,.nb-rich,.nb-plot) + :is(pre,.nb-rich,.nb-plot) {
   margin-top:12px; padding-top:8px;
   border-top:1px solid color-mix(in srgb,var(--fg) 14%,transparent);
+}
+.nb-output > .nb-rich-markdown + .nb-rich:not(.nb-rich-markdown) {
+  margin-top:4px; padding-top:0; border-top:0;
 }
 .notebook[data-reader=true] .nb-frame {box-shadow:0 0 0 1px var(--line);border-radius:6px;overflow:hidden}
 @container document (width < 1190px) { .toolbar .notebook-width span {display:none} }
@@ -224,7 +227,7 @@
 .nb-stage .nb-input .cm-editor {font-size:var(--nb-code-size,17px)}
 .nb-stage .nb-output {max-height:none}
 .nb-stage .nb-kind {font-size:15px}
-.nb-stage .nb-output :is(pre,table) {font-size:var(--nb-output-size,17px)}
+.nb-stage .nb-output :is(pre,table,.nb-rich) {font-size:var(--nb-output-size,17px)}
 .nb-projection {display:grid;place-items:center;container-type:size;touch-action:none;user-select:none}
 .nb-stage-image {position:relative}
 .nb-stage-image img {display:block;width:auto;height:auto;max-width:96cqw;max-height:99cqh;border-radius:6px;background:white;object-fit:contain}
