@@ -1,4 +1,5 @@
 import { DocumentZoom, runTool, useDocumentFullscreen } from "./DocumentShell";
+import { EditorDivider } from "./WorkspaceSplit";
 import { setPreviewWidth } from "../desktop/htmlPreview.mjs";
 import { listenForPreviewLaser } from "../desktop/keyboard.mjs";
 import AnnotationLayer from "./AnnotationLayer";
@@ -375,6 +376,10 @@ export function HtmlViewer({
             }
             onChange={(e) => edit(writeHtmlMarks(e.target.value, items, layout))}
           />
+        )}
+        {viewMode === "split" && (
+          <EditorDivider storageKey={vaultName} file={file} field="htmlRatio" initial={50}
+            label={t("Redimensionar editor e visualização")} />
         )}
         {(viewMode === "preview" || viewMode === "split") && (
           <div className="html-preview-pane html-annotation-pane" ref={paneRef}>

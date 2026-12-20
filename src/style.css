@@ -1824,9 +1824,6 @@ footer span,
   line-height: 1.55;
   outline: 0 !important;
 }
-.html-workspace.mode-split .html-code-editor {
-  border-right: 1px solid var(--line);
-}
 .html-preview-pane {
   flex: 1;
   min-width: 0;
