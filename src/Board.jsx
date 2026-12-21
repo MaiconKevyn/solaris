@@ -13,6 +13,8 @@ import { ConnectionLayer, ConnectionPorts, ConnectionPopup } from "./BoardConnec
 import { CanvasNavigation, CanvasMap, AreaFrames, canvasAreas, bounds } from "./CanvasNavigation";
 import LatexBox, { clampLatexZoom } from "./LatexBox";
 import { Type as TextIcon, Shapes, StickyNote, PanelLeft, Map as MapIcon } from "lucide-react";
+import MarkdownRow from "./MarkdownRow";
+import { EditorDivider } from "./WorkspaceSplit";
 import { ColumnControl, CreateCards, EditCard } from "./MarkdownCards";
 import { columnPatch, markdownColumns, resizeColumns } from "./boardMarkdown.mjs";
 import { replace as replaceNoteRange } from "./NoteEditor";
@@ -41,6 +43,7 @@ import {
   AlignStartVertical,
   Code2,
   Sigma,
+  Columns2,
   Columns3,
   Copy,
   ExternalLink,
@@ -596,6 +599,19 @@ export default function Board({
   const [shapeSession, setShapeSession] = useState(null);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [editingId, setEditingId] = useState(null);
+  const [splitBoxes, setSplitBoxes] = useState(() => new Set(
+    Array.isArray(savedBoardView.current?.mdSplitBoxes) ? savedBoardView.current.mdSplitBoxes : []));
+  function toggleSplit(id) {
+    const next = new Set(splitBoxes);
+    const opening = !next.has(id);
+    if (opening) next.add(id);
+    else next.delete(id);
+    setSplitBoxes(next);
+    patchViewState(vaultName, viewKey, { mdSplitBoxes: [...next] });
+    setSelectedIds(new Set([id]));
+    setEditingId(opening ? id : null);
+    if (!opening) rootRef.current.focus({ preventScroll: true });
+  }
   const [markdownFocus, setMarkdownFocus] = useState(null);
   const [editCard, setEditCard] = useState(null);
   useEffect(() => {
@@ -612,7 +628,10 @@ export default function Board({
     if (pending.point && shapeSession?.id !== editingId) return;
     pendingCaret.current = null;
     if (pending.point) shapeSession.focusAt(...pending.point);
-    else textEditor.current?.setSelectionRange(pending.offset, pending.offset);
+    else {
+      textEditor.current?.focus({ preventScroll: true });
+      textEditor.current?.setSelectionRange(pending.offset, pending.offset);
+    }
   }, [editingId, shapeSession, markdownFocus]);
   useEffect(() => {
     if (!editingId || !textEditor.current || textEditor.current.matches(".board-text-editor")) return;
@@ -2055,6 +2074,11 @@ export default function Board({
   const textSizeControl = node => <>
     <BoxTextSize zoom={node.markdownZoom}
       change={value => updateNode(node.id, { markdownZoom: clampDocumentZoom(value) }, true)} />
+    <button type="button" className="markdown-split-toggle" aria-label={t("Dividido")}
+      title={t("Markdown à esquerda e visualização à direita")} aria-pressed={splitBoxes.has(node.id)}
+      onClick={() => toggleSplit(node.id)}>
+      <Columns2 size={16} />{freeCanvas && t("Dividido")}
+    </button>
     <ColumnControl count={markdownColumns(node).length} change={count => {
       setEditingId(null);
       setMarkdownFocus(null);
@@ -2368,7 +2392,9 @@ export default function Board({
       onKeyDown={e => {
         if (e.key !== "Enter" || e.target !== rootRef.current || !selectedNode || e.defaultPrevented ||
             e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.nativeEvent.isComposing) return;
-        if (selectedSticky) viewportRef.current.querySelector(".selected .sticky-text")?.focus();
+        if (selectedNode?.type === "markdown" && splitBoxes.has(selectedNode.id))
+          viewportRef.current.querySelector(".selected .markdown-source textarea")?.focus();
+        else if (selectedSticky) viewportRef.current.querySelector(".selected .sticky-text")?.focus();
         else if (["markdown", "code", "freeText", "shape", "mermaid"].includes(selectedNode.type))
           setEditingId(selectedNode.id);
         else return;
@@ -2932,6 +2958,34 @@ export default function Board({
     const isEditing = editingId === node.id;
     const columns = node.type === "markdown" ? markdownColumns(node) : null;
     const column = columns && activeColumn(node);
+    const split = columns && splitBoxes.has(node.id);
+    const draft = columns && (isEditing && markdownFocus?.id === node.id && markdownFocus.append
+      ? markdownFocus.append : columns[column]);
+    const editor = columns && (split || isEditing) && (
+      <textarea className="box-textarea" key={column} ref={isEditing ? textEditor : undefined} autoFocus={isEditing}
+        style={{ zoom: node.markdownZoom }}
+        aria-label={t("Conteúdo Markdown do box")} spellCheck={false} value={draft}
+        onFocus={() => {
+          if (!isEditing) setEditingId(node.id);
+          if (!isSelected) setSelectedIds(new Set([node.id]));
+        }}
+        onKeyDown={e => {
+          if (split && e.key === "Escape" && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            toggleSplit(node.id);
+          }
+        }}
+        onPaste={pasteLinks}
+        onChange={e => {
+          if (markdownFocus?.append) setMarkdownFocus({ id: node.id, index: column });
+          changeColumn(node, column, e.target.value);
+        }} />
+    );
+    const createCards = index => <CreateCards vault={vault} notify={notify} source={columns[index]}
+      editing={isEditing || split} apply={value => {
+        if (changeColumn(node, index, value, true, node.cardCover))
+          setEditingId(id => id === node.id ? null : id);
+      }} />;
     const cardUrl = selectedNode === node && node.type === "youtube" && !isEditing && webUrl(node.videoUrl);
     const isConnectSource = (connectMode && connectFrom === node.id) || linkDrag?.target === node.id;
     const boxDark = node.backgroundColor ? isDarkHex(node.backgroundColor) : dark;
@@ -2982,7 +3036,7 @@ export default function Board({
         setEditingId(node.id);
       },
     } : undefined;
-    const movable = !isGrid && canConnect && !connectMode && !framing && !isEditing;
+    const movable = !split && !isGrid && canConnect && !connectMode && !framing && !isEditing;
     const editablePreview = ["markdown", "code", "mermaid"].includes(node.type);
     const dragBody = movable && (editablePreview || ["sticky", "image", "excalidraw"].includes(node.type));
     const easyGrabBody = movable && (isMultiSelected || zoom < 0.75);
@@ -3097,12 +3151,13 @@ export default function Board({
               node.type === "mermaid") && (
               <button
                 type="button"
-                className={"icon" + (isEditing ? " active-icon" : "")}
-                title={isEditing ? t("Visualizar box") : t("Editar box")}
-                aria-label={isEditing ? t("Visualizar box") : t("Editar box")}
+                className={"icon" + (isEditing || split ? " active-icon" : "")}
+                title={isEditing || split ? t("Visualizar box") : t("Editar box")}
+                aria-label={isEditing || split ? t("Visualizar box") : t("Editar box")}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setEditingId(isEditing ? null : node.id);
+                  if (split) toggleSplit(node.id);
+                  else setEditingId(isEditing ? null : node.id);
                 }}
               >
                 {node.type === "html" ? <Code2 size={13} /> : <Pencil size={13} />}
@@ -3139,7 +3194,7 @@ export default function Board({
           {freeCanvas && deleteButton}
         </header>
 
-        <div className="board-box-body" style={{ zoom: node.type === "sticky" ? undefined : scales?.content }}
+        <div className="board-box-body" style={{ zoom: node.type === "sticky" ? undefined : split ? scales?.chrome : scales?.content }}
           onPointerDownCapture={dragBody && node.type === "markdown" ? e => {
             // Keep the anchor as the click target even over a native thumbnail.
             if (e.isPrimary && e.button === 0) e.target.closest(".link-card")?.setPointerCapture(e.pointerId);
@@ -3200,56 +3255,68 @@ export default function Board({
           {node.type === "markdown" && (
             <>
               {!freeCanvas && <div className="box-mini-bar">{textSizeControl(node)}</div>}
-              <div className="markdown-row">
-                {columns.map((text, index) => {
-                  const editing = isEditing && index === column;
-                  const interactive = canConnect && !connectMode && !isMultiSelected;
-                  const draft = editing && markdownFocus?.id === node.id && markdownFocus.append ? markdownFocus.append : text;
-                  const events = isGrid || isEditing ? {
-                    ...previewEvents,
-                    onClick(e) {
-                      if (!interactive || e.defaultPrevented || e.target.closest("a,button,input")) return;
-                      if (isGrid) previewEvents.onClick(e);
-                      else setEditingId(node.id);
-                      setMarkdownFocus({ id: node.id, index });
-                    },
-                  } : undefined;
-                  return <div className="markdown-cell" key={index} data-column={index}>
-                    <FittedBoxText text={draft} editing={editing} zoom={node.markdownZoom}>
-                      {editing ? (
-                        <textarea className="box-textarea" ref={textEditor} autoFocus
-                          style={{ zoom: node.markdownZoom }}
-                          aria-label={t("Conteúdo Markdown do box")} spellCheck={false} value={draft}
-                          onPaste={pasteLinks}
-                          onChange={e => {
-                            if (markdownFocus?.append) setMarkdownFocus({ id: node.id, index });
-                            changeColumn(node, index, e.target.value);
-                          }} />
-                      ) : (
-                        <div className="box-md-preview" style={{ "--note-zoom": node.markdownZoom }}
-                          data-cover={node.cardCover && columns.length === 1 || undefined} {...events}>
-                          <BoxMarkdown node={node} index={index} text={text} interactive={interactive}
-                            placeholder={isGrid || isSelected} change={changeColumn} edit={setEditCard} select={setSelectedIds}
-                            file={file} vault={vault} entries={entries} dark={boxDark} navigate={navigate}
-                            notify={notify} onMissing={onMissing} />
-                          {interactive && !node.cardCover && text.includes('"solaris-card"') &&
-                            <button type="button" className="continue-cards" onClick={() => {
-                              const next = text + (text.endsWith("\n\n") ? "" : text.endsWith("\n") ? "\n" : "\n\n");
-                              pendingCaret.current = { id: node.id, offset: next.length };
-                              setMarkdownFocus({ id: node.id, index, append: next });
-                              setEditingId(node.id);
-                            }}><Plus size={14} />{t("Continuar lista")}</button>}
-                        </div>
-                      )}
-                    </FittedBoxText>
-                    {selectedNode === node && (editing || !isEditing) &&
-                      <CreateCards vault={vault} notify={notify} source={text} editing={editing}
-                        apply={value => {
-                          if (changeColumn(node, index, value, true, node.cardCover))
-                            setEditingId(id => id === node.id ? null : id);
-                        }} />}
-                  </div>;
-                })}
+              <div className={split ? "markdown-panes mode-split" : "markdown-panes"}>
+                {split && <>
+                  <div className="markdown-source">
+                    {columns.length > 1 && <div className="markdown-tabs">
+                      {columns.map((_, index) => <button key={index} type="button"
+                        aria-pressed={index === column} onClick={() => {
+                          setMarkdownFocus({ id: node.id, index });
+                          setEditingId(node.id);
+                        }}>{t("Coluna {0}", index + 1)}</button>)}
+                    </div>}
+                    {editor}
+                    {selectedNode === node && createCards(column)}
+                  </div>
+                  <EditorDivider storageKey={vaultName} file={viewKey} field={"mdRatio:" + node.id}
+                    initial={50} label={t("Redimensionar editor e visualização")} />
+                </>}
+                <MarkdownRow node={node} move={(patch, index) => {
+                  setSelectedIds(new Set([node.id]));
+                  setMarkdownFocus({ id: node.id, index });
+                  setEditingId(null);
+                  rootRef.current.focus({ preventScroll: true });
+                  updateNode(node.id, { ...patch, cardCover: undefined }, true);
+                }}>
+                  {columns.map((text, index) => {
+                    const editing = !split && isEditing && index === column;
+                    const interactive = canConnect && !connectMode && !isMultiSelected;
+                    const events = isGrid || isEditing || split ? {
+                      ...previewEvents,
+                      onClick(e) {
+                        if (!interactive || e.defaultPrevented || e.target.closest("a,button,input")) return;
+                        if (split) {
+                          editAt(e.currentTarget.closest(".markdown-cell"))(e.clientX, e.clientY);
+                          return;
+                        }
+                        if (isGrid) previewEvents.onClick(e);
+                        else setEditingId(node.id);
+                        setMarkdownFocus({ id: node.id, index });
+                      },
+                    } : undefined;
+                    return <div className="markdown-cell" key={index} data-column={index}>
+                      <FittedBoxText text={editing ? draft : text} editing={editing} zoom={node.markdownZoom}>
+                        {editing ? editor : (
+                          <div className="box-md-preview" style={{ "--note-zoom": node.markdownZoom }}
+                            data-cover={node.cardCover && columns.length === 1 || undefined} {...events}>
+                            <BoxMarkdown node={node} index={index} text={text} interactive={interactive}
+                              placeholder={isGrid || isSelected} change={changeColumn} edit={setEditCard} select={setSelectedIds}
+                              file={file} vault={vault} entries={entries} dark={boxDark} navigate={navigate}
+                              notify={notify} onMissing={onMissing} />
+                            {interactive && !node.cardCover && text.includes('"solaris-card"') &&
+                              <button type="button" className="continue-cards" onClick={() => {
+                                const next = text + (text.endsWith("\n\n") ? "" : text.endsWith("\n") ? "\n" : "\n\n");
+                                pendingCaret.current = { id: node.id, offset: next.length };
+                                setMarkdownFocus({ id: node.id, index, append: next });
+                                setEditingId(node.id);
+                              }}><Plus size={14} />{t("Continuar lista")}</button>}
+                          </div>
+                        )}
+                      </FittedBoxText>
+                      {!split && selectedNode === node && (editing || !isEditing) && createCards(index)}
+                    </div>;
+                  })}
+                </MarkdownRow>
               </div>
             </>
           )}

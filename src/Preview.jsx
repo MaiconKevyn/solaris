@@ -532,7 +532,7 @@ function Paragraph({ children, node }) {
 }
 
 function NoteLink({ href, children, title, node }) {
-  const { vault, file, entries, notify, navigate, onMissing, compact, convertLink, editCard } = React.useContext(LinkContext);
+  const { vault, file, entries, notify, navigate, onMissing, compact, convertLink, editCard, sourceRange } = React.useContext(LinkContext);
   const [loaded, setLoaded] = useState("");
   const external = /^https?:\/\//i.test(href);
   if (navigate && external && title === "solaris-card") {
@@ -543,6 +543,7 @@ function NoteLink({ href, children, title, node }) {
       const label = textFromChildren(children);
       return <LinkCard key={href} vault={vault} url={url} notify={notify}
         photo={photo && parts.shift()}
+        range={editCard && node.position && sourceRange(node.position)}
         edit={editCard && node.position && (() => editCard(node.position, { url, label, photo }))}
         inline={!compact && !node.properties["data-standalone"]}>{parts}</LinkCard>;
     }
@@ -642,17 +643,20 @@ const Preview = memo(function Preview({
   const preparedText = preserveExtraBlankLines(text, sourceLines);
   // Extra blank lines in the reading view can shift every subsequent offset.
   // Translate both Markdown positions back to the original note only on demand.
-  const withSourceRange = action => action && ((position, ...args) => {
+  const starts = [0];
+  function sourceRange(position) {
     const offset = point => {
       const line = sourceLines[point.line];
       if (!line) return -1;
-      let start = 0;
-      for (let i = 1; i < line; i++) start = text.indexOf("\n", start) + 1;
-      return start + point.column - 1;
+      while (starts.length < line) starts.push(text.indexOf("\n", starts.at(-1)) + 1);
+      return starts[line - 1] + point.column - 1;
     };
     const start = offset(position.start), end = offset(position.end);
-    if (start >= 0 && end > start && end <= text.length)
-      action({ source: text, start, end }, ...args);
+    if (start >= 0 && end > start && end <= text.length) return { source: text, start, end };
+  }
+  const withSourceRange = action => action && ((position, ...args) => {
+    const range = sourceRange(position);
+    if (range) action(range, ...args);
   });
   function annotate() {
     return root => {
@@ -696,7 +700,7 @@ const Preview = memo(function Preview({
       style={articleStyle}
     >
       <LinkContext.Provider value={{ vault, file, entries, notify, navigate, onMissing, compact,
-        convertLink: withSourceRange(onConvertLink), editCard: withSourceRange(onEditCard) }}>
+        sourceRange, convertLink: withSourceRange(onConvertLink), editCard: withSourceRange(onEditCard) }}>
       <Markdown
         urlTransform={attachments ? notebookUrl : defaultUrlTransform}
         remarkPlugins={[remarkGfm, cachedSyntax, wikiLinks, highlights, softLineBreaks]}

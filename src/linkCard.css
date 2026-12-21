@@ -209,3 +209,67 @@ button.create-card:hover { background: color-mix(in srgb, var(--accent) 17%, var
 }
 .card-dialog .card-photo small { width: 100%; overflow-wrap: anywhere; color: var(--muted); }
 .card-dialog .card-cover input { width: auto; }
+
+.markdown-panes { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.markdown-source { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.markdown-source .box-textarea {
+  min-height: 0;
+  font: 12.5px/1.55 ui-monospace, Menlo, monospace;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.markdown-source .create-card { align-self: start; margin: 4px 8px 8px; }
+.markdown-tabs { display: flex; overflow-x: auto; gap: 3px; padding: 4px; }
+.markdown-tabs button { white-space: nowrap; padding: 4px 7px; font-size: 11px; }
+.markdown-tabs button[aria-pressed=true], .markdown-split-toggle[aria-pressed=true] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.canvas-format button.markdown-split-toggle, .box-mini-bar .markdown-split-toggle {
+  display: flex;
+  gap: 5px;
+  width: auto;
+  align-items: center;
+  font: 12px var(--ui);
+  padding: 5px 7px;
+}
+.editable-card .move-card {
+  position: absolute;
+  top: 50%;
+  left: -12px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+  opacity: 0;
+}
+.editable-card:is(:hover, :focus-within) .move-card { opacity: 1; }
+.editable-card .move-card:hover { color: var(--accent); }
+.card-drop-line, .card-drag-label {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+}
+.card-drop-line { height: 3px; background: var(--accent); border-radius: 3px; }
+.card-drag-label {
+  max-width: 260px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 7px 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--fg);
+  font: 13px var(--ui);
+  box-shadow: 0 2px 6px #0002;
+}
+.markdown-row:has(> .markdown-cell:only-child) .box-md-preview[data-cover] .move-card { display: none; }

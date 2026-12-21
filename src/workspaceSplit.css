@@ -24,20 +24,20 @@
 .pane-divider:is(:hover,:focus-visible,[data-resizing]) {
   background: var(--accent); border-color: var(--accent);
 }
-:is(.note-split, .html-workspace).mode-split, .tex-panes[data-mode="split"] {
+:is(.note-split, .markdown-panes, .html-workspace).mode-split, .tex-panes[data-mode="split"] {
   display: grid;
   grid-template-columns: minmax(0, calc(var(--editor-split, 50%) - 3px)) 6px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
-:is(.tex-panes, .note-split, .html-workspace) > .pane-divider { z-index: 1; }
-:is(.tex-panes, .note-split, .html-workspace) > .pane-divider::before {
+:is(.tex-panes, .note-split, .markdown-panes, .html-workspace) > .pane-divider { z-index: 1; }
+:is(.tex-panes, .note-split, .markdown-panes, .html-workspace) > .pane-divider::before {
   content: "";
   position: absolute;
   inset: calc(50% - 16px) 1px;
   border-radius: 2px;
   background: var(--muted);
 }
-:is(.tex-panes, .note-split, .html-workspace) > .pane-divider:is(:hover,:focus-visible,[data-resizing])::before { background: var(--bg); }
+:is(.tex-panes, .note-split, .markdown-panes, .html-workspace) > .pane-divider:is(:hover,:focus-visible,[data-resizing])::before { background: var(--bg); }
 .editor-deck:has(.pane-divider[data-resizing]) { user-select: none }
 .editor-deck:has(.pane-divider[data-resizing]) iframe,
 .editor-deck[data-dragging] iframe { pointer-events: none }

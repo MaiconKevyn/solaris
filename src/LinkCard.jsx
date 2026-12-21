@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ArrowUpRight, Globe, PanelsTopLeft, Pencil } from "lucide-react";
+import { ArrowUpRight, Globe, GripVertical, PanelsTopLeft, Pencil } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
 import "./linkCard.css";
 
@@ -25,7 +25,7 @@ export function CreateCard({ vault, url, insert, notify, disabled, previewLabel,
   </button>;
 }
 
-export default function LinkCard({ vault, url, children, notify, inline, photo, edit }) {
+export default function LinkCard({ vault, url, children, notify, inline, photo, edit, range }) {
   const [image, setImage] = useState(null);
   const href = url.href;
   const domain = url.host.replace(/^www\./, "");
@@ -51,8 +51,12 @@ export default function LinkCard({ vault, url, children, notify, inline, photo, 
     <ArrowUpRight size={16} aria-hidden="true" />
   </a>;
   if (!edit) return card;
-  return <span className="editable-card">
+  return <span className="editable-card" data-card-start={range?.start} data-card-end={range?.end}>
     {card}
+    {range && <button type="button" className="move-card" title={t("Arraste para mover o cartão")}
+      aria-label={t("Mover cartão")} aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight">
+      <GripVertical size={16} />
+    </button>}
     <button type="button" className="edit-card" title={t("Editar cartão")} aria-label={t("Editar cartão")}
       onClick={edit}><Pencil size={14} /></button>
   </span>;

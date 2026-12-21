@@ -87,3 +87,36 @@ test("a card with a local photo remains a Markdown link and is skipped by batch 
   assert.equal(link.url, "https://example.local/?a=1&b=2");
   assert.deepEqual(noteWebLinks(source), []);
 });
+
+test("moving a card uses the exact occurrence and keeps surrounding Markdown and the photo", () => {
+  const { markdownColumns, moveMarkdownCard } = require("../src/boardMarkdown.mjs");
+  const card = cardMarkdown(webUrl("https://site.local/?n=1&b=2"), "Lugar", "Foto%20Azul.png");
+  const first = "## Lugares\n\n" + card + "\n\nTexto\n\n" + card + "\n\n- [ ] Reservar";
+  const from = { column: 0, start: first.lastIndexOf(card), end: first.lastIndexOf(card) + card.length };
+  const columns = [first, "", "## Destinos"];
+  const changed = moveMarkdownCard(columns, from, { column: 2 });
+  assert.deepEqual(markdownColumns(changed), [
+    "## Lugares\n\n" + card + "\n\nTexto\n\n- [ ] Reservar", "", "## Destinos\n\n" + card,
+  ]);
+  assert.equal(moveMarkdownCard(columns, from, from), undefined);
+  assert.equal(moveMarkdownCard(columns, from, { column: 3 }), undefined);
+  assert.equal(columns[0], first);
+});
+
+test("card moves preserve a task marker, line endings, and both directions of a reorder", () => {
+  const { markdownColumns, moveMarkdownCard } = require("../src/boardMarkdown.mjs");
+  const url = webUrl("https://site.local/");
+  const [a, b, c] = ["A", "B", "C"].map(title => cardMarkdown(url, title));
+  const line = "- [x] " + a;
+  const first = line + "\r\n- " + b;
+  const source = { column: 0, start: 6, end: 6 + a.length };
+  assert.deepEqual(markdownColumns(moveMarkdownCard([first, ""], source, { column: 1 })), ["- " + b, line]);
+  function reorder(value, from, to, after) {
+    const pos = card => ({ column: 0, start: value.indexOf(card), end: value.indexOf(card) + card.length });
+    return moveMarkdownCard([value], pos(from), { ...pos(to), after }).text;
+  }
+  const text = [a, b, c].join("\n\n");
+  const result = reorder(text, a, c, true);
+  assert.equal(result, [b, c, a].join("\n\n"));
+  assert.equal(reorder(result, a, b, false), text);
+});

@@ -2970,6 +2970,7 @@ function App({ pane }) {
                         <button
                           key={key}
                           aria-pressed={mode === key}
+                          title={key === "split" ? t("Markdown à esquerda e visualização à direita") : undefined}
                           onClick={() => {
                             savePosition();
                             setMode(key);
