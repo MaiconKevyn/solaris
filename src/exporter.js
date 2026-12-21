@@ -1,3 +1,4 @@
+import { markdownColumns } from "./boardMarkdown.mjs";
 import { BoardText } from "./BoardText";
 import { restoreConnectors } from "./drawingGeometry.mjs";
 import React from "react";
@@ -95,6 +96,8 @@ function wrapDocument(title, bodyHtml, prefs) {
     .export-box-body .prose p { margin:.58em 0; text-wrap:pretty; }
     .export-box-body .prose { display:flow-root; }
     .export-box-body img { object-fit:contain; }
+    .export-box-body a[title="solaris-card"] { display:flex; align-items:center; gap:10px; }
+    .export-box-body a[title="solaris-card"] img { width:30%; height:70px; object-fit:cover; border-radius:6px; }
     .export-box-body svg[data-solaris-annotations] { max-width:none; }
     .export-scene .export-box-head { min-height:32px; align-items:center; padding:4px 10px; }
     .md-spacer { height:1em; }
@@ -260,13 +263,10 @@ export async function buildExportHtml({
         inner = renderToStaticMarkup(React.createElement("div", { style: { "--code-scale": node.codeZoom ?? 1 } },
           React.createElement(CodeContent, { code: node.text, language: node.language })));
       } else if (node.type === "markdown") {
-        inner = await renderNoteExport({
-          body: node.text,
-          name,
-          vault,
-          entries,
-          exportName,
-        });
+        const columns = await Promise.all(markdownColumns(node).map(body =>
+          renderNoteExport({ body, name, vault, entries, exportName })));
+        inner = columns.length === 1 ? columns[0] :
+          `<div style="display:grid;grid-template-columns:repeat(${columns.length},minmax(0,1fr));gap:16px">${columns.join("")}</div>`;
       } else if (node.type === "image" && node.file) {
         try {
           const dataUrl = await window.solaris.image(vault, node.file);

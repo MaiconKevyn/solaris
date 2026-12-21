@@ -13,6 +13,9 @@ import { ConnectionLayer, ConnectionPorts, ConnectionPopup } from "./BoardConnec
 import { CanvasNavigation, CanvasMap, AreaFrames, canvasAreas, bounds } from "./CanvasNavigation";
 import LatexBox, { clampLatexZoom } from "./LatexBox";
 import { Type as TextIcon, Shapes, StickyNote, PanelLeft, Map as MapIcon } from "lucide-react";
+import { ColumnControl, CreateCards, EditCard } from "./MarkdownCards";
+import { columnPatch, markdownColumns, resizeColumns } from "./boardMarkdown.mjs";
+import { replace as replaceNoteRange } from "./NoteEditor";
 import { CreateCard } from "./LinkCard";
 import { cardMarkdown, webUrl } from "./linkFormat.mjs";
 import YouTubeBox from "./YouTubeBox";
@@ -205,7 +208,11 @@ function normalizeNode(raw, index) {
       ? Math.max(0.4, Math.min(3, raw.diagramZoom))
       : 1,
     ...(type === "latex" && { latexZoom: clampLatexZoom(raw.latexZoom) }),
-    ...(type === "markdown" && { markdownZoom: clampDocumentZoom(raw.markdownZoom) }),
+    ...(type === "markdown" && {
+      markdownZoom: clampDocumentZoom(raw.markdownZoom),
+      ...(raw.cardCover === true && { cardCover: true }),
+      ...(raw.markdownBreaks && { markdownBreaks: raw.markdownBreaks }),
+    }),
   };
 }
 
@@ -412,12 +419,39 @@ function FittedBoxText({ text, zoom, editing, children }) {
   );
 }
 
-function BoxMarkdown({ id, update, select, ...props }) {
-  const toggle = useCallback((line, source) => {
-    select(new Set([id]));
-    update(id, { text: toggleTask(source, line) }, true);
-  }, [id, update, select]);
-  return <Preview {...props} decorate={markPreviewSource} onTask={update ? toggle : undefined} compact />;
+const BoxMarkdown = React.memo(function BoxMarkdown({
+  node, index, text, placeholder, interactive, change, edit, select, ...props
+}) {
+  const replace = ({ start, end }, value, cover) =>
+    change(node, index, text.slice(0, start) + value + text.slice(end), true, cover);
+  return <Preview {...props} compact decorate={markPreviewSource}
+    text={text || t(placeholder ? "*Clique aqui para editar.*" : "*Clique para selecionar e novamente para editar.*")}
+    onTask={interactive ? line => {
+      select(new Set([node.id]));
+      change(node, index, toggleTask(text, line), true);
+    } : undefined}
+    onConvertLink={interactive && !webUrl(text) ? (range, url, title) =>
+      replace(range, cardMarkdown(url, title)) : undefined}
+    onEditCard={interactive ? (range, card) => edit({
+      ...card, cover: !!node.cardCover, solo: !node.markdownBreaks?.length &&
+        !text.slice(0, range.start).trim() && !text.slice(range.end).trim(),
+      apply: (value, cover) => replace(range, value, cover),
+    }) : undefined}
+  />;
+});
+
+function pasteLinks(event) {
+  const raw = event.clipboardData.getData("text/plain").trim();
+  const lines = raw.split(/\s+/);
+  if (!raw || !lines.every(line => webUrl(line))) return;
+  const field = event.currentTarget;
+  const { selectionStart: start, selectionEnd: end, value: source } = field;
+  const previous = source.slice(0, start).split("\n").at(-1);
+  // Pasting consecutive addresses at the end of a list must not join two URLs.
+  const prefix = start === end && end === source.length &&
+    (webUrl(previous) || previous.endsWith('"solaris-card")')) ? "\n\n" : "";
+  if (replaceNoteRange(field, { start, end, source }, prefix + lines.join("\n\n")))
+    event.preventDefault();
 }
 
 function BoardCode({ node, update, editing, previewEvents, editorRef, isGrid }) {
@@ -562,6 +596,11 @@ export default function Board({
   const [shapeSession, setShapeSession] = useState(null);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [editingId, setEditingId] = useState(null);
+  const [markdownFocus, setMarkdownFocus] = useState(null);
+  const [editCard, setEditCard] = useState(null);
+  useEffect(() => {
+    if (!editingId && markdownFocus?.append) setMarkdownFocus(null);
+  }, [editingId, markdownFocus]);
   const textEditor = useRef(null);
   const previewPress = useRef(null);
   const suppressClick = useRef(false);
@@ -574,7 +613,7 @@ export default function Board({
     pendingCaret.current = null;
     if (pending.point) shapeSession.focusAt(...pending.point);
     else textEditor.current?.setSelectionRange(pending.offset, pending.offset);
-  }, [editingId, shapeSession]);
+  }, [editingId, shapeSession, markdownFocus]);
   useEffect(() => {
     if (!editingId || !textEditor.current || textEditor.current.matches(".board-text-editor")) return;
     // Capture clicks even when the canvas or another box consumes the gesture.
@@ -1179,6 +1218,22 @@ export default function Board({
     }), recordUndo);
   }, [commit]);
 
+  const changeColumn = useCallback((node, index, text, history = false, cover = false) => {
+    const current = boardRef.current?.nodes.find(n => n.id === node.id);
+    if (!current || current.type !== "markdown" ||
+        markdownColumns(current)[index] !== markdownColumns(node)[index]) {
+      notify(t("A nota mudou. Tente criar o cartão novamente."));
+      return false;
+    }
+    const columns = markdownColumns(current);
+    columns[index] = text;
+    updateNode(node.id, {
+      ...columnPatch(columns), cardCover: cover || undefined,
+      ...(cover && !current.customTitle && { title: "", customTitle: true }),
+    }, history);
+    return true;
+  }, [notify, updateNode]);
+
   const restoreBoard = snapshot => {
     if (snapshot.layout !== boardRef.current.layout) chooseTool("select");
     const ids = new Set(snapshot.nodes.map(n => n.id));
@@ -1554,7 +1609,8 @@ export default function Board({
   };
   pasteNodeRef.current = async (detected) => {
     const pt = lastPointerRef.current && clientToWorld(...lastPointerRef.current);
-    let content = detected;
+    let content = detected.type === "markdown" && webUrl(detected.text)
+      ? { ...detected, cardCover: true } : detected;
     if (detected.type === "clipboard-image") {
       try {
         const boardFolder = file && file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "";
@@ -1994,10 +2050,18 @@ export default function Board({
     const patch = compactTextBox(box, selectedNode, zoom);
     if (patch) updateNode(selectedNode.id, patch, true);
   } : null;
-  const textSizeControl = node => (
+  const activeColumn = node => markdownFocus?.id === node.id
+    ? Math.min(markdownFocus.index, markdownColumns(node).length - 1) : 0;
+  const textSizeControl = node => <>
     <BoxTextSize zoom={node.markdownZoom}
       change={value => updateNode(node.id, { markdownZoom: clampDocumentZoom(value) }, true)} />
-  );
+    <ColumnControl count={markdownColumns(node).length} change={count => {
+      setEditingId(null);
+      setMarkdownFocus(null);
+      updateNode(node.id, { ...resizeColumns(markdownColumns(node), count), cardCover: undefined }, true);
+      rootRef.current.focus({ preventScroll: true });
+    }} />
+  </>;
   const canConnect = pointerTool === "select" && !spaceDown;
   const selectedEdge = board.edges.find(edge => edge.id === connectionPopup?.id);
   const edgeLayer = (board.edges.length > 0 || linkDrag) && (
@@ -2335,6 +2399,8 @@ export default function Board({
         // Dragging the header prevents the browser from moving focus out of the previous editor.
         rootRef.current.focus({ preventScroll: true });
       }}>
+      {editCard && <EditCard card={editCard} vault={vault} file={file} entries={entries} refresh={onVaultChange}
+        close={() => setEditCard(null)} />}
       {freeCanvas && canvasHeader ? <>
         {createPortal(subbar, canvasOptions || canvasHeader)}
         {createPortal(historyButtons, canvasHeader)}
@@ -2365,9 +2431,11 @@ export default function Board({
           duplicate={() => duplicateNodes(selectedIds)}
           remove={() => removeNode(selectedShape.id)} />}
         {selectedNote && <CanvasFormat node={selectedNote} viewport={viewportRef} zoom={zoom}
+          column={activeColumn(selectedNote)}
           change={text => {
             setEditingId(selectedNote.id);
-            updateNode(selectedNote.id, { text }, true);
+            if (markdownFocus?.append) setMarkdownFocus({ id: selectedNote.id, index: activeColumn(selectedNote) });
+            changeColumn(selectedNote, activeColumn(selectedNote), text, true);
           }}>
           {textSizeControl(selectedNote)}
         </CanvasFormat>}
@@ -2862,8 +2930,9 @@ export default function Board({
     const isSelected = selectedIds.has(node.id);
     const isMultiSelected = selectedIds.size > 1 && isSelected;
     const isEditing = editingId === node.id;
-    const cardUrl = selectedNode === node && (node.type === "markdown" ? webUrl(node.text)
-      : node.type === "youtube" && !isEditing && webUrl(node.videoUrl));
+    const columns = node.type === "markdown" ? markdownColumns(node) : null;
+    const column = columns && activeColumn(node);
+    const cardUrl = selectedNode === node && node.type === "youtube" && !isEditing && webUrl(node.videoUrl);
     const isConnectSource = (connectMode && connectFrom === node.id) || linkDrag?.target === node.id;
     const boxDark = node.backgroundColor ? isDarkHex(node.backgroundColor) : dark;
     const scales = isGrid ? null : boxScales(node);
@@ -2920,7 +2989,9 @@ export default function Board({
     const editAt = (box) => (x, y) => {
       if (isShape) pendingCaret.current = { id: node.id, point: [x, y] };
       else if (isText || node.type === "markdown" || node.type === "code") {
-        const offset = previewCaret(box, node.type, isText ? node.title : node.text, x, y);
+        const index = Number(box.dataset.column || 0);
+        if (columns) setMarkdownFocus({ id: node.id, index });
+        const offset = previewCaret(box, node.type, isText ? node.title : columns?.[index] ?? node.text, x, y);
         pendingCaret.current = { id: node.id, offset };
       }
       setEditingId(node.id);
@@ -3089,7 +3160,7 @@ export default function Board({
             const cardTitle = e.target.closest(".link-card-copy strong") && !e.metaKey && !e.ctrlKey;
             if (cardTitle) suppressClick.current = true;
             const edit = editablePreview && (cardTitle || !e.target.closest("a"))
-              ? editAt(e.currentTarget.closest(".board-box"))
+              ? editAt(e.target.closest("[data-column]") || e.currentTarget.closest(".board-box"))
               : stickySession?.id === node.id ? stickySession.focusAt : undefined;
             startBoxDrag(e, node, edit);
           } : undefined}>
@@ -3129,40 +3200,57 @@ export default function Board({
           {node.type === "markdown" && (
             <>
               {!freeCanvas && <div className="box-mini-bar">{textSizeControl(node)}</div>}
-              <FittedBoxText text={node.text} editing={isEditing} zoom={node.markdownZoom}>
-                {isEditing ? (
-                  <textarea
-                    className="box-textarea"
-                    ref={textEditor}
-                    autoFocus
-                    style={{ zoom: node.markdownZoom }}
-                    aria-label={t("Conteúdo Markdown do box")}
-                    spellCheck={false}
-                    value={node.text}
-                    onChange={(e) => updateNode(node.id, { text: e.target.value })}
-                  />
-                ) : (
-                  <div
-                    className="box-md-preview"
-                    style={{ "--note-zoom": node.markdownZoom }}
-                    {...previewEvents}
-                  >
-                    <BoxMarkdown
-                      id={node.id}
-                      select={setSelectedIds}
-                      update={canConnect && !connectMode ? updateNode : undefined}
-                      text={node.text || t(isGrid || isSelected ? "*Clique aqui para editar.*" : "*Clique para selecionar e novamente para editar.*")}
-                      file={file}
-                      vault={vault}
-                      entries={entries}
-                      dark={boxDark}
-                      navigate={navigate}
-                      notify={notify}
-                      onMissing={onMissing}
-                    />
-                  </div>
-                )}
-              </FittedBoxText>
+              <div className="markdown-row">
+                {columns.map((text, index) => {
+                  const editing = isEditing && index === column;
+                  const interactive = canConnect && !connectMode && !isMultiSelected;
+                  const draft = editing && markdownFocus?.id === node.id && markdownFocus.append ? markdownFocus.append : text;
+                  const events = isGrid || isEditing ? {
+                    ...previewEvents,
+                    onClick(e) {
+                      if (!interactive || e.defaultPrevented || e.target.closest("a,button,input")) return;
+                      if (isGrid) previewEvents.onClick(e);
+                      else setEditingId(node.id);
+                      setMarkdownFocus({ id: node.id, index });
+                    },
+                  } : undefined;
+                  return <div className="markdown-cell" key={index} data-column={index}>
+                    <FittedBoxText text={draft} editing={editing} zoom={node.markdownZoom}>
+                      {editing ? (
+                        <textarea className="box-textarea" ref={textEditor} autoFocus
+                          style={{ zoom: node.markdownZoom }}
+                          aria-label={t("Conteúdo Markdown do box")} spellCheck={false} value={draft}
+                          onPaste={pasteLinks}
+                          onChange={e => {
+                            if (markdownFocus?.append) setMarkdownFocus({ id: node.id, index });
+                            changeColumn(node, index, e.target.value);
+                          }} />
+                      ) : (
+                        <div className="box-md-preview" style={{ "--note-zoom": node.markdownZoom }}
+                          data-cover={node.cardCover && columns.length === 1 || undefined} {...events}>
+                          <BoxMarkdown node={node} index={index} text={text} interactive={interactive}
+                            placeholder={isGrid || isSelected} change={changeColumn} edit={setEditCard} select={setSelectedIds}
+                            file={file} vault={vault} entries={entries} dark={boxDark} navigate={navigate}
+                            notify={notify} onMissing={onMissing} />
+                          {interactive && !node.cardCover && text.includes('"solaris-card"') &&
+                            <button type="button" className="continue-cards" onClick={() => {
+                              const next = text + (text.endsWith("\n\n") ? "" : text.endsWith("\n") ? "\n" : "\n\n");
+                              pendingCaret.current = { id: node.id, offset: next.length };
+                              setMarkdownFocus({ id: node.id, index, append: next });
+                              setEditingId(node.id);
+                            }}><Plus size={14} />{t("Continuar lista")}</button>}
+                        </div>
+                      )}
+                    </FittedBoxText>
+                    {selectedNode === node && (editing || !isEditing) &&
+                      <CreateCards vault={vault} notify={notify} source={text} editing={editing}
+                        apply={value => {
+                          if (changeColumn(node, index, value, true, node.cardCover))
+                            setEditingId(id => id === node.id ? null : id);
+                        }} />}
+                  </div>;
+                })}
+              </div>
             </>
           )}
 
@@ -3205,7 +3293,7 @@ export default function Board({
               if (!current || current.text !== node.text || current.videoUrl !== node.videoUrl) return;
               updateNode(node.id, {
                 type: "markdown", videoUrl: undefined, markdownZoom: clampDocumentZoom(current.markdownZoom),
-                text: cardMarkdown(cardUrl, title),
+                text: cardMarkdown(cardUrl, title), cardCover: true,
                 ...(!current.customTitle && { title: "", customTitle: true }),
               }, true);
               setEditingId(null);

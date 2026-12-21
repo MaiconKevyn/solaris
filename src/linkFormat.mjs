@@ -17,9 +17,10 @@ export function containsImage(node) {
     Boolean(node.children?.some(containsImage));
 }
 
-export function cardMarkdown(url, title) {
+export function cardMarkdown(url, title, photo = "") {
   // Titles come from untrusted pages. Keep them literal, even inside Markdown.
   const label = (title.trim() || url.hostname).replace(/\s+/g, " ")
     .replace(/[\\[\]*_`~<>&|]/g, "\\$&");
-  return `[${label}](<${url.href.replaceAll("&", "&amp;")}> "solaris-card")`;
+  const image = photo ? `![](<${photo.replaceAll("&", "&amp;").replaceAll(">", "%3E").replaceAll("<", "%3C")}>)` : "";
+  return `[${image}${label}](<${url.href.replaceAll("&", "&amp;")}> "solaris-card")`;
 }

@@ -189,10 +189,12 @@ export function contentScale(width, height, baseWidth, baseHeight) {
 }
 
 // Scale the contents independently of the frame, handles and connection ports.
-export function boxScales({ type, width, height }) {
+export function boxScales({ type, width, height, markdownBreaks, text }) {
   const chrome = Math.min(1, width / 220, height / 150);
   if (type === "sticky") return { chrome, content: 1 };
   if (type === "markdown") {
+    // Extra space in a collection is for more entries, not larger thumbnails.
+    if (markdownBreaks?.length || /https?:\/\//i.test(text)) return { chrome, content: chrome };
     return { chrome, content: Math.min(width / 220, height / 150, contentScale(width, height, 320, 240)) };
   }
   return { chrome, content: chrome };

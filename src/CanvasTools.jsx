@@ -1,3 +1,4 @@
+import { markdownColumns } from "./boardMarkdown.mjs";
 import React, { useLayoutEffect, useRef } from "react";
 import {
   AArrowDown,
@@ -128,16 +129,16 @@ export function useFloatingToolbar(node, viewport, zoom) {
   return bar;
 }
 
-export function CanvasFormat({ node, viewport, zoom, change, children }) {
+export function CanvasFormat({ node, viewport, zoom, column, change, children }) {
   const bar = useFloatingToolbar(node, viewport, zoom);
   function apply(before, after) {
     const editor = viewport.current.querySelector(".board-box.selected .box-textarea");
-    const text = node.text;
+    const text = editor?.value ?? markdownColumns(node)[column];
     let start = editor?.selectionStart ?? text.length,
       end = editor?.selectionEnd ?? text.length;
     if (!editor) {
       const selection = window.getSelection();
-      const preview = viewport.current.querySelector(".board-box.selected .box-md-preview");
+      const preview = viewport.current.querySelector(`.board-box.selected [data-column="${column}"] .box-md-preview`);
       const fragment = selection?.toString();
       if (fragment && preview?.contains(selection.anchorNode) && preview.contains(selection.focusNode)) {
         const index = text.indexOf(fragment);

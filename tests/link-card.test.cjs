@@ -65,3 +65,25 @@ test("existing links keep precise Markdown ranges and captions without modifying
   assert.deepEqual(links.map(link => link.caption), ["", "", "Guia", "Guia 2"]);
   assert.equal(links[3].url.href, "https://exemplo.local/b");
 });
+
+test("Markdown columns keep one searchable source and merge without discarding notes", () => {
+  const { markdownColumns, resizeColumns, columnPatch } = require("../src/boardMarkdown.mjs");
+  const columns = ["## Chile\n\n🏔️", "", "- [ ] Visitar"];
+  const node = columnPatch(columns);
+  assert.deepEqual(markdownColumns(node), columns);
+  assert.deepEqual(markdownColumns(resizeColumns(columns, 2)), [columns[0], columns[2]]);
+  assert.deepEqual(markdownColumns(resizeColumns(columns, 1)), [columns[0] + "\n\n" + columns[2]]);
+  assert.deepEqual(markdownColumns(resizeColumns(["Guia"], 3)), ["Guia", "", ""]);
+  for (const markdownBreaks of [[-1], [2], [1000], [8, 1], [0, 1, 2], "1"])
+    assert.deepEqual(markdownColumns({ ...node, markdownBreaks }), [node.text]);
+});
+
+test("a card with a local photo remains a Markdown link and is skipped by batch conversion", () => {
+  const { noteWebLinks } = require("../src/noteLinks.mjs");
+  const source = cardMarkdown(webUrl("https://example.local/?a=1&b=2"), "Cerro [A]", "Cerro%20A.jpg");
+  const link = fromMarkdown(source).children[0].children[0];
+  assert.equal(link.children[0].url, "Cerro%20A.jpg");
+  assert.equal(link.children[1].value, "Cerro [A]");
+  assert.equal(link.url, "https://example.local/?a=1&b=2");
+  assert.deepEqual(noteWebLinks(source), []);
+});
