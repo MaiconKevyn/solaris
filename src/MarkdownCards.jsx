@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Columns2, ImagePlus, PanelsTopLeft } from "lucide-react";
+import { Columns2, ImagePlus, Images, PanelsTopLeft } from "lucide-react";
+import { fetchPhoto, useThumbnail } from "./LinkCard";
 import { t } from "../desktop/i18n.mjs";
 import { relativeUrl } from "../desktop/links.mjs";
 import { cardMarkdown, webUrl } from "./linkFormat.mjs";
@@ -74,6 +75,8 @@ export function EditCard({ card, vault, file, entries, refresh, close }) {
   const [url, setUrl] = useState(card.url.href);
   const [label, setLabel] = useState(card.label);
   const [photo, setPhoto] = useState(card.photo);
+  const href = webUrl(url)?.href;
+  const siteImage = useThumbnail(vault, href);
   const [preview, setPreview] = useState("");
   useLayoutEffect(() => {
     if (photo instanceof File) {
@@ -95,6 +98,18 @@ export function EditCard({ card, vault, file, entries, refresh, close }) {
     if (image.size > 24 * 1024 * 1024) return setError(t("Imagem grande demais para salvar (> 24 MB)."));
     setError("");
     setPhoto(image);
+  }
+  async function sitePhoto() {
+    setBusy(true);
+    setError("");
+    try {
+      if (await fetchPhoto(vault, href, true)) setPhoto("");
+      else setError(t("O site não forneceu uma foto. Escolha ou cole uma imagem."));
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      setBusy(false);
+    }
   }
   async function save(event) {
     event.preventDefault();
@@ -132,14 +147,17 @@ export function EditCard({ card, vault, file, entries, refresh, close }) {
       <label>{t("Título")}<input value={label} disabled={busy} onChange={e => setLabel(e.target.value)} /></label>
       <label>URL<input value={url} disabled={busy} onChange={e => setUrl(e.target.value)} /></label>
       <div className="card-photo">
-        {preview && <img alt="" src={preview} />}
+        {(preview || (!photo && siteImage)) && <img alt="" src={preview || siteImage} />}
         <input hidden type="file" ref={picker} accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
           onChange={e => { choose(e.target.files[0]); e.target.value = ""; }} />
         <button type="button" disabled={busy} onClick={() => picker.current.click()}>
           <ImagePlus size={16} />{photo ? t("Trocar foto") : t("Escolher foto")}
         </button>
+        <button type="button" disabled={busy || !href} onClick={sitePhoto}>
+          <Images size={16} />{t("Buscar foto do site")}
+        </button>
         {photo && <button type="button" disabled={busy} onClick={() => setPhoto("")}>{t("Remover foto")}</button>}
-        <small>{photo?.name || (photo ? t("Foto do Book") : t("Ou cole uma foto com ⌘V"))}</small>
+        <small>{photo?.name || (photo ? t("Foto do Book") : siteImage ? t("Foto do site") : t("Ou cole uma foto com ⌘V"))}</small>
       </div>
       {card.solo && <label className="card-cover"><input type="checkbox" checked={cover} disabled={busy}
         onChange={e => setCover(e.target.checked)} />{t("Ocupar a box inteira")}</label>}

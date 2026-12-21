@@ -8,7 +8,7 @@ const options = { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] };
 
 // Use the same Markdown grammar as the preview so punctuation, code, images
 // and the destinations of named links never become separate candidates.
-export function noteWebLinks(source) {
+export function noteWebLinks(source, { cardsOnly = false } = {}) {
   const tree = fromMarkdown(source, options);
   const definitions = new Map();
   const links = [];
@@ -21,7 +21,7 @@ export function noteWebLinks(source) {
   visit(tree);
   return links.flatMap(node => {
     const target = node.type === "link" ? node : definitions.get(node.identifier);
-    if (!target || target.title === "solaris-card" || !node.position || containsImage(node)) return [];
+    if (!target || (target.title === "solaris-card") !== cardsOnly || !node.position || containsImage(node)) return [];
     const url = webUrl(target.url);
     if (!url) return [];
     const { start, end } = node.position;

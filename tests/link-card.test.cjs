@@ -13,11 +13,35 @@ test("link cards prefer Open Graph, decode entities and respect the final page U
     <meta content="../image.jpg?x=1&amp;y=2" property="og:image">
     <meta property="og:image" content="second.jpg"></head>`);
   assert.equal(result.title, "Artes & ciências");
-  assert.equal(previewUrl(result.image, "https://example.com/posts/art/").href, "https://example.com/posts/image.jpg?x=1&y=2");
+  assert.equal(previewUrl(result.images[0], "https://example.com/posts/art/").href, "https://example.com/posts/image.jpg?x=1&y=2");
+  assert.deepEqual(result.images.slice(1), ["second.jpg", "social.jpg"]);
   assert.deepEqual(metadata("<title>About &amp; Help</title><body><meta property='og:title' content='ignored'>"),
-    { title: "About & Help", image: "" });
+    { title: "About & Help", images: [] });
   assert.deepEqual(metadata('<meta name="twitter:title" content="Twitter"><meta name="twitter:image" content="/pic.png">'),
-    { title: "Twitter", image: "/pic.png" });
+    { title: "Twitter", images: ["/pic.png"] });
+});
+
+test("only page photos are considered, in order, without duplicate requests or icons", () => {
+  const page = metadata(`<link rel="apple-touch-icon" href="logo.png">
+    <link rel="icon" href="logo.ico"><link rel="image_src" href="/fallback.jpg">
+    <meta itemprop="image" content="/island.jpg">
+    <meta property="og:image" content="https://cdn.example.com/penguins.jpg">
+    <meta name="twitter:image:src" content="https://cdn.example.com/penguins.jpg">
+    <meta property="og:image:secure_url" content="https://cdn.example.com/penguins.jpg">`);
+  assert.deepEqual(page.images, ["https://cdn.example.com/penguins.jpg", "/island.jpg", "/fallback.jpg"]);
+});
+
+test("batch photos select only explicit cards, preserving local photos and ignoring code", () => {
+  const { noteWebLinks } = require("../src/noteLinks.mjs");
+  const source = [
+    '[Cerro](<https://example.com/m?a=1&amp;b=2> "solaris-card")',
+    '[normal](https://example.com/page)',
+    '[![](foto.jpg)Ilha](https://example.com/island "solaris-card")',
+    '~~~', '[code](https://example.com/code "solaris-card")', '~~~',
+    'Veja [aqui][tour]', '', '[tour]: https://example.com/tour "solaris-card"',
+  ].join("\n");
+  assert.deepEqual(noteWebLinks(source, { cardsOnly: true }).map(x => x.url.href),
+    ["https://example.com/m?a=1&b=2", "https://example.com/tour"]);
 });
 
 test("the page, redirects and thumbnails must use public web addresses", () => {

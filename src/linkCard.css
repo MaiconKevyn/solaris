@@ -90,6 +90,25 @@ button.create-card:hover { background: color-mix(in srgb, var(--accent) 17%, var
 .link-card > svg { flex: none; align-self: flex-start; margin-top: 5px; color: var(--muted); }
 .prose.compact a.link-card { gap: 10px; padding-right: 9px; }
 .prose.compact .link-card > svg { display: none; }
+.prose a.link-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Keep the site's landscape photo at the edge. Single-card covers keep their
+   own sizing, and citations inside a sentence remain compact. */
+:is(.paper, .box-md-preview:not([data-cover])) .prose a.link-card:not([data-inline]):has(img) {
+  padding: 0;
+  gap: 16px;
+  overflow: hidden;
+  border-radius: 12px;
+  color: var(--fg);
+  .link-card-art {
+    width: min(36%, 250px);
+    min-height: 112px;
+    border-radius: 0;
+  }
+  .link-card-copy { padding: 14px 14px 14px 0; }
+  .link-card-copy strong { font-size: 1.08em; line-height: 1.35; }
+  .link-card-copy > span { margin-top: 8px; }
+  > svg { display: block; margin: 14px 14px 0 -12px; }
+}
 .editor-pane > .link-card { margin: 8px 12px; }
 .mode-split .editor-pane > .link-card { display: none; }
 
@@ -252,12 +271,23 @@ button.create-card:hover { background: color-mix(in srgb, var(--accent) 17%, var
   .prose :is(ol, ul) { padding-inline-start: 1.6em; }
   .prose li + li { margin-top: .4em; }
   .editable-card, .prose a.link-card { max-width: none; }
-  @container (width < 240px) {
+  &:not([data-cover]) .prose a.link-card:not([data-inline]):has(img) {
+    font-size: clamp(14px, 12px + .6cqi, 17px);
+    .link-card-art { min-height: clamp(112px, 22cqi, 168px); }
+    .link-card-copy strong { display: block; }
+  }
+  @container (width < 340px) {
     .prose a.link-card:not([data-inline]) {
       flex-direction: column;
       align-items: stretch;
       .link-card-art { width: 100%; min-height: 58px; }
       .link-card-copy strong { display: block; }
+    }
+    &:not([data-cover]) .prose a.link-card:not([data-inline]):has(img) {
+      gap: 0;
+      .link-card-art { width: 100%; }
+      .link-card-copy { padding: 12px; }
+      > svg { display: none; }
     }
   }
   /* A reference inside a sentence should not break the paragraph into rows. */
@@ -267,6 +297,7 @@ button.create-card:hover { background: color-mix(in srgb, var(--accent) 17%, var
     max-width: 100%;
     margin: 2px 0;
     .edit-card { top: 0; left: 0; }
+    .move-card { bottom: 0; left: -16px; }
   }
   .prose a.link-card[data-inline] {
     gap: 6px;
@@ -293,19 +324,21 @@ button.create-card:hover { background: color-mix(in srgb, var(--accent) 17%, var
   background: var(--tint);
   color: var(--accent);
 }
-.canvas-format button.markdown-split-toggle, .box-mini-bar .markdown-split-toggle {
+.canvas-format button.markdown-split-toggle, .box-mini-bar .markdown-split-toggle,
+.canvas-format button.card-photos, .document-toolbar .card-photos, .box-mini-bar .card-photos {
   display: flex;
   gap: 5px;
   width: auto;
   align-items: center;
   font: 12px var(--ui);
   padding: 5px 7px;
+  white-space: nowrap;
 }
 .editable-card .move-card {
   position: absolute;
-  top: 50%;
-  left: -12px;
-  transform: translateY(-50%);
+  /* Keep the grip clear of connectors and column dividers at the box edge. */
+  bottom: 6px;
+  left: 6px;
   display: grid;
   place-items: center;
   width: 20px;

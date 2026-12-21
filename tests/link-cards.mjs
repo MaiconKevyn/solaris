@@ -137,7 +137,9 @@ await withApp(async c => {
   assert.equal(await editor.inputValue(), source);
   await c.btn("Editar").click();
   const second = source.lastIndexOf(named);
-  await editor.evaluate((el, pos) => {
+  await editor.evaluate(async (el, pos) => {
+    // The mode switch restores the previous caret on its first frame.
+    await new Promise(resolve => requestAnimationFrame(resolve));
     el.focus();
     el.setSelectionRange(pos, pos);
   }, second + 2);
@@ -173,4 +175,70 @@ await withApp(async c => {
   await editor.press("Meta+z");
   assert.equal(await editor.inputValue(), "https://guia.local/inicio");
   console.log("OK · Links existentes, ocorrências repetidas, referências, código, três modos e desfazer.");
+});
+
+await withApp(async c => {
+  const note = "Destinos.md", board = "Viagem.sboard";
+  const card = '[Ilha](<https://guia.invalid/ilha> "solaris-card")';
+  const text = ["# Chile", card, "Voltar para " + card, "[Fonte](https://guia.invalid/ref)",
+    '[![](foto.png)Parque](<https://guia.invalid/parque> "solaris-card")'].join("\n\n");
+  const { readFile } = await import("node:fs/promises");
+  await c.write("foto.png", await readFile("build/icon.png"));
+  await c.write(note, text);
+  await c.write(board, JSON.stringify({ layout: "canvas", edges: [], nodes: [
+    { id: "travel", type: "markdown", title: "Chile", text, x: 45, y: 100, width: 1060, height: 560 },
+  ] }));
+  const p = await c.launch();
+  await c.size(1520, 890);
+  // Use the real Electron image decoder and thumbnail directory with a
+  // deterministic website. The first image is stale, the second works.
+  await c.app.evaluate(({ nativeImage }, path) => {
+    const https = process.getBuiltinModule("node:https");
+    const { Readable } = process.getBuiltinModule("node:stream");
+    const original = https.get;
+    const photo = nativeImage.createFromPath(path).resize({ width: 350 }).toJPEG(90);
+    globalThis.requests = [];
+    https.get = (url, options, callback) => {
+      if (url.hostname !== "guia.invalid") return original(url, options, callback);
+      globalThis.requests.push(url.pathname);
+      const page = '<meta property="og:image" content="/old.jpg"><meta name="twitter:image" content="/new.jpg">';
+      const response = Readable.from([url.pathname === "/ilha" ? Buffer.from(page) : photo]);
+      response.headers = { "content-type": url.pathname === "/ilha" ? "text/html" : "image/jpeg" };
+      response.statusCode = url.pathname === "/old.jpg" ? 404 : 200;
+      queueMicrotask(() => callback(response));
+      return response;
+    };
+  }, c.root + "/foto.png");
+  const requests = () => c.app.evaluate(() => globalThis.requests);
+  await c.open(board);
+  const preview = p.locator(".box-md-preview");
+  await preview.locator("h1").click();
+  await c.btn("Dividido").click();
+  await preview.locator("img[data-local-image]").waitFor();
+  const photos = preview.locator('a[href$="/ilha"] img');
+  assert.equal(await photos.count(), 0);
+  assert.deepEqual(await requests(), []);
+  await c.btn("Buscar fotos").click();
+  await eventually(async () => assert.deepEqual(await photos.evaluateAll(els =>
+    els.map(el => el.naturalWidth)), [350, 350]));
+  assert.deepEqual(await requests(), ["/ilha", "/old.jpg", "/new.jpg"]);
+  await preview.locator(".editable-card").first().hover();
+  await c.btn("Editar cartão").first().click();
+  await p.locator(".card-dialog .card-photo img").waitFor();
+  await c.btn("Buscar foto do site").click();
+  await c.btn("Cancelar").click();
+  assert.equal((await requests()).length, 6);
+  await c.open(note);
+  await c.btn("Ler").click();
+  await p.locator('.paper a[href$="/ilha"] img').nth(1).waitFor();
+  await c.btn("Buscar fotos").click();
+  await eventually(async () => assert.ok(await c.btn("Buscar fotos").isEnabled()));
+  assert.equal((await requests()).length, 6);
+  await c.close();
+  assert.equal(JSON.parse(await c.read(board)).nodes[0].text, text);
+  assert.equal(await c.read(note), text);
+  const reopened = await c.launch();
+  await c.open(board);
+  await reopened.locator('.box-md-preview a[href$="/ilha"] img').nth(1).waitFor();
+  console.log("OK · Fotos do site, alternativa, cache, atualização e fotos locais preservadas no board e na nota.");
 });

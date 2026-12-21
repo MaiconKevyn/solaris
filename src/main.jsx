@@ -3,6 +3,7 @@ import { CompactGroup, NoteStyle } from "./StyleControls";
 import { sourceText } from "../desktop/notebook.mjs";
 import NoteEditor, { replace as replaceNoteRange } from "./NoteEditor";
 import { cardMarkdown } from "./linkFormat.mjs";
+import { CardPhotos } from "./LinkCard";
 import { setLanguage, t } from "../desktop/i18n.mjs";
 import { useLanguage } from "./useLanguage";
 import React, {
@@ -2961,6 +2962,7 @@ function App({ pane }) {
                 {kind === "note" && (
                   <>
                     <NoteStyle key={file.viewId} {...{mdAlign,mdFont,mdSpacing}} change={changeStyle}/>
+                    <CardPhotos key={"photos-" + file.viewId} source={noteText} vault={vault.id} notify={notify} />
                     <div className="segment">
                       {[
                         ["read", BookOpen, t("Ler")],

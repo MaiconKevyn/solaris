@@ -18,7 +18,7 @@ import { EditorDivider } from "./WorkspaceSplit";
 import { ColumnControl, CreateCards, EditCard } from "./MarkdownCards";
 import { columnPatch, markdownColumns, resizeColumns, savedColumnWidths } from "./boardMarkdown.mjs";
 import { replace as replaceNoteRange } from "./NoteEditor";
-import { CreateCard } from "./LinkCard";
+import { CardPhotos, CreateCard } from "./LinkCard";
 import { cardMarkdown, webUrl } from "./linkFormat.mjs";
 import YouTubeBox from "./YouTubeBox";
 import { youtubeVideo } from "../desktop/youtube.mjs";
@@ -2090,6 +2090,7 @@ export default function Board({
       updateNode(node.id, { ...resizeColumns(markdownColumns(node), count), cardCover: undefined }, true);
       rootRef.current.focus({ preventScroll: true });
     }} />
+    <CardPhotos key={node.id} source={node.text} vault={vault} notify={notify} compact={!freeCanvas} />
   </>;
   const canConnect = pointerTool === "select" && !spaceDown;
   const selectedEdge = board.edges.find(edge => edge.id === connectionPopup?.id);

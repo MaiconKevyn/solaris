@@ -74,27 +74,30 @@ async function download(url, signal, kind = "page", redirects = 3) {
 }
 
 export function metadata(html) {
-  let title = "", inTitle = false, icon = "";
+  let title = "", inTitle = false, source = "";
   const fields = new Map();
   const parser = new Parser({
     onopentag(name, attrs) {
       if (name === "body") parser.pause();
       if (name === "title") inTitle = true;
-      if (name === "link" && /^(apple-touch-icon|image_src|icon)$/i.test(attrs.rel) && attrs.href)
-        icon ||= attrs.href;
+      if (name === "link" && /^image_src$/i.test(attrs.rel) && attrs.href)
+        source ||= attrs.href;
       if (name !== "meta") return;
-      const key = (attrs.property || attrs.name || "").toLowerCase();
-      if (attrs.content?.trim() && !fields.has(key)) fields.set(key, attrs.content.trim());
+      const key = (attrs.property || attrs.name || attrs.itemprop || "").toLowerCase();
+      const content = attrs.content?.trim();
+      if (!content) return;
+      if (!fields.has(key)) fields.set(key, []);
+      fields.get(key).push(content);
     },
     ontext(text) { if (inTitle) title += text; },
     onclosetag(name) { if (name === "title") inTitle = false; },
   });
   parser.end(html);
   return {
-    title: (fields.get("og:title") || fields.get("twitter:title") || title)
+    title: (fields.get("og:title")?.[0] || fields.get("twitter:title")?.[0] || title)
       .replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069\s]+/g, " ").trim().slice(0, 200),
-    image: fields.get("og:image:secure_url") || fields.get("og:image") || fields.get("og:image:url") ||
-      fields.get("twitter:image") || fields.get("twitter:image:src") || icon,
+    images: [...new Set(["og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src", "image"]
+      .flatMap(key => fields.get(key) || []).concat(source).filter(Boolean))],
   };
 }
 
@@ -121,27 +124,36 @@ export async function createLinkPreview(profile, href, nativeImage) {
     const endpoint = video && new URL("https://www.youtube.com/oembed");
     if (video) endpoint.searchParams.set("url", video.link);
     const page = await download(endpoint || url, signal, video ? "oembed" : "page");
-    let bytes = page.bytes;
+    let images = [page.url];
     if (!page.image) {
-      const text = bytes.toString("utf8");
+      const text = page.bytes.toString("utf8");
       const meta = video ? JSON.parse(text) : metadata(text);
       title = String(meta.title || "").trim().slice(0, 200);
-      const image = video ? meta.thumbnail_url : meta.image;
-      if (!image) return { title };
-      bytes = (await download(previewUrl(image, page.url), signal, "image")).bytes;
+      images = video ? [meta.thumbnail_url].filter(Boolean) : meta.images;
     }
-    const { width, height, type } = imageSize(bytes);
-    if (!["jpg", "png", "webp"].includes(type) || !width || !height || width * height > 16000000)
-      return { title };
-    const image = nativeImage.createFromBuffer(bytes);
-    if (image.isEmpty()) return { title };
-    const scale = Math.min(1, 640 / width, 480 / height);
-    const thumb = image.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) });
-    const file = cacheFile(profile, href);
-    await mkdir(path.dirname(file), { recursive: true });
-    await writeFile(file, thumb.toJPEG(85));
+    // A social image can be stale or unsupported. Try other photos published
+    // by this page within the same deadline, never a favicon or unrelated URL.
+    for (const candidate of images.slice(0, 3)) {
+      if (signal.aborted) break;
+      try {
+        const bytes = page.image ? page.bytes : (await download(previewUrl(candidate, page.url), signal, "image")).bytes;
+        const { width, height, type } = imageSize(bytes);
+        if (!["jpg", "png", "webp"].includes(type) || !width || !height || width * height > 16000000)
+          continue;
+        const image = nativeImage.createFromBuffer(bytes);
+        if (image.isEmpty()) continue;
+        const scale = Math.min(1, 640 / width, 480 / height);
+        const thumb = image.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) });
+        const file = cacheFile(profile, href);
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file, thumb.toJPEG(85));
+        return { title, saved: true };
+      } catch {
+        // Keep trying the remaining candidates.
+      }
+    }
   } catch {
     // A blocked site, missing image or offline Mac can still produce a usable bookmark.
   }
-  return { title };
+  return { title, saved: false };
 }
