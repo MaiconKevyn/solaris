@@ -43,6 +43,7 @@ for (const action of [
   "copyPath",
   "reveal",
   "image",
+  "createLinkPreview", "readThumbnail",
   "requestNoteSite",
   "external",
   "closeReady",

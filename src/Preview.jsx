@@ -1,3 +1,5 @@
+import LinkCard from "./LinkCard";
+import { webUrl } from "./linkFormat.mjs";
 import { youtubeVideo } from "../desktop/youtube.mjs";
 import { useLanguage } from "./useLanguage";
 import { t } from "../desktop/i18n.mjs";
@@ -533,6 +535,10 @@ function NoteLink({ href, children, title, node }) {
   const { vault, file, entries, notify, navigate, onMissing, compact } = React.useContext(LinkContext);
   const [loaded, setLoaded] = useState("");
   const external = /^https?:\/\//i.test(href);
+  if (navigate && external && title === "solaris-card") {
+    const url = webUrl(href);
+    if (url) return <LinkCard key={href} vault={vault} url={url} notify={notify}>{children}</LinkCard>;
+  }
   const video = external && youtubeVideo(href);
   const standalone = !title && node.properties["data-standalone"] && textFromChildren(children) === href;
   const target = external && URL.canParse(href) ? new URL(href) : null;

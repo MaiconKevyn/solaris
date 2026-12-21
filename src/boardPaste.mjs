@@ -1,3 +1,4 @@
+import { webUrl } from "./linkFormat.mjs";
 import { youtubeVideo } from "../desktop/youtube.mjs";
 import { t } from "../desktop/i18n.mjs";
 
@@ -187,6 +188,9 @@ export function detectPastedBoardContent(rawText) {
 
   const video = youtubeVideo(trimmed);
   if (video) return { type: "youtube", title: "YouTube", videoUrl: video.link, width: 480, height: 306 };
+
+  const link = webUrl(trimmed);
+  if (link) return { type: "markdown", title: link.hostname.replace(/^www\./, ""), text: trimmed, width: 340, height: 250 };
 
   const fenced = /^`{3,}\s*mermaid\s*\r?\n([\s\S]*?)\r?\n`{3,}\s*$/i.exec(trimmed);
   const source = fenced ? fenced[1].trim() : trimmed;

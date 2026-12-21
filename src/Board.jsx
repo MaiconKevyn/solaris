@@ -12,6 +12,8 @@ import { ConnectionLayer, ConnectionPorts, ConnectionPopup } from "./BoardConnec
 import { CanvasNavigation, CanvasMap, AreaFrames, canvasAreas, bounds } from "./CanvasNavigation";
 import LatexBox, { clampLatexZoom } from "./LatexBox";
 import { Type as TextIcon, Shapes, StickyNote, PanelLeft, Map as MapIcon } from "lucide-react";
+import { CreateCard } from "./LinkCard";
+import { cardMarkdown, webUrl } from "./linkFormat.mjs";
 import YouTubeBox from "./YouTubeBox";
 import { youtubeVideo } from "../desktop/youtube.mjs";
 import AnnotationToolbar, { useAnnotationTools } from "./AnnotationToolbar";
@@ -2790,6 +2792,8 @@ export default function Board({
     const isSelected = selectedIds.has(node.id);
     const isMultiSelected = selectedIds.size > 1 && isSelected;
     const isEditing = editingId === node.id;
+    const cardUrl = selectedNode === node && (node.type === "markdown" ? webUrl(node.text)
+      : node.type === "youtube" && !isEditing && webUrl(node.videoUrl));
     const isConnectSource = (connectMode && connectFrom === node.id) || linkDrag?.target === node.id;
     const boxDark = node.backgroundColor ? isDarkHex(node.backgroundColor) : dark;
     const scales = isGrid ? null : boxScales(node);
@@ -3095,6 +3099,17 @@ export default function Board({
           {node.type === "youtube" && <YouTubeBox key={node.videoUrl + ":" + isEditing} link={node.videoUrl}
             title={node.title} editing={isEditing} onSave={videoUrl => {
               updateNode(node.id, { videoUrl }, true);
+              setEditingId(null);
+            }} />}
+          {cardUrl && <CreateCard key={cardUrl.href} vault={vault} url={cardUrl} notify={notify}
+            insert={title => {
+              const current = boardRef.current.nodes.find(n => n.id === node.id);
+              if (!current || current.text !== node.text || current.videoUrl !== node.videoUrl) return;
+              updateNode(node.id, {
+                type: "markdown", videoUrl: undefined, markdownZoom: clampDocumentZoom(current.markdownZoom),
+                text: cardMarkdown(cardUrl, title),
+                ...(!current.customTitle && { title: "", customTitle: true }),
+              }, true);
               setEditingId(null);
             }} />}
           {node.type === "pdf" && (

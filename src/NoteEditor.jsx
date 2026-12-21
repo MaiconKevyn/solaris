@@ -1,6 +1,9 @@
+import LinkCard, { CreateCard } from "./LinkCard";
+import { cardMarkdown, webUrl } from "./linkFormat.mjs";
 import { relativeUrl } from "../desktop/links.mjs";
 import React, { useRef, useState, useLayoutEffect } from "react";
 import {
+  X,
   Bold,
   Italic,
   Strikethrough,
@@ -20,15 +23,6 @@ import { youtubeVideo } from "../desktop/youtube.mjs";
 
 function label(text) {
   return text.replace(/\s+/g, " ").replace(/[\\[\]*_`~]/g, "\\$&");
-}
-
-function webUrl(value) {
-  if (!/^https?:\/\/\S+$/i.test(value.trim())) return;
-  try {
-    const url = new URL(value.trim());
-    if (/^https?:$/.test(url.protocol) && !url.username && !url.password)
-      return url;
-  } catch {}
 }
 
 function selection(el) {
@@ -68,6 +62,7 @@ export default function NoteEditor({
   const picker = useRef();
   const dialog = useRef();
   const range = useRef();
+  const [pasted, setPasted] = useState(null);
   const [opened, setOpened] = useState(false);
   const [kind, setKind] = useState("link");
   const [address, setAddress] = useState("");
@@ -131,6 +126,7 @@ export default function NoteEditor({
   }
 
   function open(type) {
+    setPasted(null);
     const r = (range.current = selection(editorRef.current));
     const text = r.source.slice(r.start, r.end);
     setKind(type);
@@ -150,18 +146,26 @@ export default function NoteEditor({
     if (!valid) return;
     const embed = kind === "embed";
     const link = markdownLink(url, caption, embed);
-    const r = range.current;
+    dialog.current.close();
+    insertLink(range.current, link, embed);
+  }
+
+  function insertLink(r, link, block) {
     const before = r.source.slice(0, r.start),
       after = r.source.slice(r.end);
     const pad = (s) =>
       !s || s.endsWith("\n\n") ? "" : s.endsWith("\n") ? "\n" : "\n\n";
-    const text = embed
+    const text = block
       ? pad(before) +
         link +
         (after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n")
       : link;
-    dialog.current.close();
-    replace(editorRef.current, r, text);
+    return replace(editorRef.current, r, text);
+  }
+
+  function insertCard(r, url, title) {
+    if (insertLink(r, cardMarkdown(url, title), true))
+      setPasted({ url, title });
   }
 
   async function saveImages(files, r) {
@@ -201,6 +205,7 @@ export default function NoteEditor({
 
   function transfer(event) {
     if (event.target !== editorRef.current) return;
+    setPasted(null);
     const data = event.clipboardData || event.dataTransfer;
     if (
       event.dataTransfer &&
@@ -241,6 +246,12 @@ export default function NoteEditor({
         r,
         markdownLink(link, r.source.slice(r.start, r.end), false),
       );
+    } else if (link && event.clipboardData && !event.target.readOnly) {
+      const raw = data.getData("text/plain");
+      event.preventDefault();
+      if (replace(event.target, r, raw)) {
+        setPasted({ url: link, range: { start: r.start, end: event.target.selectionEnd, source: event.target.value } });
+      }
     }
   }
 
@@ -259,6 +270,8 @@ export default function NoteEditor({
   return (
     <div
       className="editor-pane"
+      onInput={() => setPasted(null)}
+      onPointerDown={e => { if (e.target === editorRef.current) setPasted(null); }}
       onPaste={transfer}
       onDrop={transfer}
       onDragOver={(e) => {
@@ -268,6 +281,7 @@ export default function NoteEditor({
         }
       }}
       onKeyDown={(e) => {
+        if (e.key === "Escape") setPasted(null);
         if (
           e.target !== editorRef.current ||
           !(e.metaKey || e.ctrlKey) ||
@@ -341,6 +355,14 @@ export default function NoteEditor({
         </div>
         {extras}
       </div>
+      {pasted?.range && <div className="link-card-prompt">
+        <span>{pasted.url.hostname}</span>
+        <CreateCard key={pasted.url.href} vault={vault} url={pasted.url} notify={notify} disabled={busy}
+          insert={title => insertCard(pasted.range, pasted.url, title)} />
+        <button className="icon" type="button" title={t("Manter link")} aria-label={t("Manter link")}
+          onMouseDown={e => e.preventDefault()} onClick={() => setPasted(null)}><X size={14} /></button>
+      </div>}
+      {pasted?.title && <LinkCard vault={vault} url={pasted.url} notify={notify}>{pasted.title}</LinkCard>}
       <input
         hidden
         type="file"
@@ -400,6 +422,11 @@ export default function NoteEditor({
               <button type="button" onClick={() => dialog.current.close()}>
                 {t("Cancelar")}
               </button>
+              {kind === "link" && url && <CreateCard key={url.href + " " + caption} vault={vault} url={url}
+                notify={notify} insert={title => {
+                  dialog.current.close();
+                  insertCard(range.current, url, caption.trim() || title);
+                }} />}
               <button className="primary" disabled={!valid}>
                 {t("Inserir")}
               </button>

@@ -1,0 +1,48 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { fromMarkdown } = require("mdast-util-from-markdown");
+const { metadata, previewUrl, publicAddress } = require("../desktop/linkPreview.mjs");
+const { webUrl, cardMarkdown } = require("../src/linkFormat.mjs");
+
+test("link cards prefer Open Graph, decode entities and respect the final page URL", () => {
+  const result = metadata(`<head>
+    <title>Page title</title><meta name="twitter:title" content="Tweet">
+    <script>const example = '<meta property="og:image" content="wrong">'</script>
+    <meta content="  Artes &amp;\n   ciências " property="OG:TITLE">
+    <meta name="twitter:image" content="social.jpg">
+    <meta content="../image.jpg?x=1&amp;y=2" property="og:image">
+    <meta property="og:image" content="second.jpg"></head>`);
+  assert.equal(result.title, "Artes & ciências");
+  assert.equal(previewUrl(result.image, "https://example.com/posts/art/").href, "https://example.com/posts/image.jpg?x=1&y=2");
+  assert.deepEqual(metadata("<title>About &amp; Help</title><body><meta property='og:title' content='ignored'>"),
+    { title: "About & Help", image: "" });
+  assert.deepEqual(metadata('<meta name="twitter:title" content="Twitter"><meta name="twitter:image" content="/pic.png">'),
+    { title: "Twitter", image: "/pic.png" });
+});
+
+test("the page, redirects and thumbnails must use public web addresses", () => {
+  for (const address of ["127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "169.254.169.254",
+      "100.64.0.1", "::1", "::ffff:127.0.0.1", "fd00::1", "fe80::1"]) {
+    assert.equal(publicAddress(address), false, address);
+  }
+  assert.ok(publicAddress("2606:4700:4700::1111"));
+  assert.ok(publicAddress("1.1.1.1"));
+  for (const url of ["file:///private/tmp", "javascript:void(0)", "http://name:pw@example.org/",
+      "https://example.org:8080", "//localhost/", "//intranet.local/", "http://127.1", "//[::1]/", "http://0x7f000001/"]) {
+    assert.throws(() => previewUrl(url, "https://example.org/"), /Invalid preview URL/);
+  }
+});
+
+test("only a single web URL is offered and a remote title remains literal Markdown text", () => {
+  for (const input of ["https://site.org/ text", "file:///Users/", "javascript:alert(1)", "https://user:pw@example.org",
+    "https://one.org\nhttps://two.org", "url", ""]) assert.equal(webUrl(input), undefined);
+  const url = webUrl("  https://example.org/(a)?x=1&copy;=2#here  ");
+  const title = "A &amp; B [link](https://other.org) ![pic](img) <b> **bold** `code`";
+  const doc = fromMarkdown(cardMarkdown(url, title));
+  const [link] = doc.children[0].children;
+  assert.equal(link.title, "solaris-card");
+  assert.equal(link.url, url.href);
+  assert.equal(link.children.length, 1);
+  assert.equal(link.children[0].type, "text");
+  assert.equal(link.children[0].value, title);
+});

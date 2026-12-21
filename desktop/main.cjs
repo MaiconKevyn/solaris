@@ -510,6 +510,9 @@ function registerIPC() {
       (await fs.readFile(file)).toString("base64")
     );
   });
+  const { createLinkPreview, readThumbnail } = require("./linkPreview.mjs");
+  handle("createLinkPreview", href => createLinkPreview(app.getPath("userData"), href, nativeImage));
+  handle("readThumbnail", href => readThumbnail(app.getPath("userData"), href));
   handle("requestNoteSite", requestNoteSite);
   handle("external", async (url) => {
     if (["https:", "http:"].includes(new URL(url).protocol))

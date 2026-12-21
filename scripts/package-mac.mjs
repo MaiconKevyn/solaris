@@ -15,11 +15,13 @@ try {
     await readFile("node_modules/electron/package.json", "utf8"),
   );
   await cp("desktop", path.join(stage, "desktop"), { recursive: true });
-  // Package the same Markdown parser used by the desktop index without shipping node_modules.
+  // Bundle desktop dependencies without shipping node_modules.
   const { rolldown } = await import("rolldown");
-  const parser = await rolldown({ input:"desktop/markdown.mjs", platform:"node" });
-  await parser.write({ file:path.join(stage, "desktop/markdown.mjs"), format:"es" });
-  await parser.close();
+  for (const input of ["desktop/markdown.mjs", "desktop/linkPreview.mjs"]) {
+    const bundle = await rolldown({ input, platform: "node" });
+    await bundle.write({ file: path.join(stage, input), format: "es" });
+    await bundle.close();
+  }
   await cp("dist", path.join(stage, "dist"), { recursive: true });
   await writeFile(
     path.join(stage, "package.json"),
