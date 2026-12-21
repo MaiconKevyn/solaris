@@ -325,6 +325,8 @@
   "Foto do Book": "Book photo",
   "Ou cole uma foto com ⌘V": "Or paste a photo with ⌘V",
   "Ocupar a box inteira": "Fill the entire box",
+  "Ajustar largura entre as colunas {0} e {1}": "Resize columns {0} and {1}",
+  "Arraste para ajustar. Clique duas vezes para igualar as colunas.": "Drag to resize. Double-click for equal columns.",
   "Colunas de Markdown": "Markdown columns",
   "1 coluna": "1 column",
   "2 colunas": "2 columns",

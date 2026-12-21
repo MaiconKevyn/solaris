@@ -120,3 +120,25 @@ test("card moves preserve a task marker, line endings, and both directions of a 
   assert.equal(result, [b, c, a].join("\n\n"));
   assert.equal(reorder(result, a, b, false), text);
 });
+
+test("resizing Markdown columns only exchanges space between neighbours and keeps both reachable", () => {
+  const { shiftColumnDivider, minColumnWidth } = require("../src/boardMarkdown.mjs");
+  const widths = [40, 35, 25];
+  assert.deepEqual(shiftColumnDivider(widths, 0, 7), [47, 28, 25]);
+  assert.deepEqual(shiftColumnDivider(widths, 1, -10), [40, 25, 35]);
+  assert.deepEqual(shiftColumnDivider(widths, 1, 100), [40, 60 - minColumnWidth, minColumnWidth]);
+  assert.deepEqual(shiftColumnDivider([50, 50], 0, -100), [minColumnWidth, 100 - minColumnWidth]);
+  assert.deepEqual(widths, [40, 35, 25]);
+});
+
+test("each Markdown column layout restores only usable saved proportions", () => {
+  const { savedColumnWidths, columnTracks } = require("../src/boardMarkdown.mjs");
+  const layouts = { 2: [60, 40], 3: [40, 35, 25] };
+  assert.deepEqual(savedColumnWidths(layouts), layouts);
+  assert.equal(columnTracks(2, layouts[2]), "minmax(0,60fr) minmax(0,40fr)");
+  assert.equal(columnTracks(3), "repeat(3,minmax(0,1fr))");
+  assert.equal(savedColumnWidths(undefined), undefined);
+  for (const invalid of [[0, 100], [80, 40], [-5, 105], ["40", 60], [Infinity, 20], [30, 40, 30]]) {
+    assert.deepEqual(savedColumnWidths({ ...layouts, 2: invalid }), { 3: layouts[3] });
+  }
+});

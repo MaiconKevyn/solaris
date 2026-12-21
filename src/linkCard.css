@@ -145,13 +145,41 @@ button.create-card:hover { background: color-mix(in srgb, var(--accent) 17%, var
 }
 
 .markdown-row, .markdown-cell {
-  display: flex;
   flex: 1;
   min-width: 0;
   min-height: 0;
 }
-.markdown-cell { flex-direction: column; }
-.markdown-cell + .markdown-cell { border-left: 1px solid var(--line); }
+.markdown-cell { display: flex; flex-direction: column; }
+.markdown-row {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+}
+.markdown-divider {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  width: 10px;
+  transform: translateX(-50%);
+  cursor: col-resize;
+  touch-action: none;
+}
+.markdown-divider::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  width: 1px;
+  background: var(--line);
+}
+.markdown-divider:is(:hover, :focus-visible, [data-resizing])::before {
+  width: 3px;
+  margin-left: -1px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+.markdown-divider[aria-disabled=true],
+.markdown-row:has(.move-card:active) .markdown-divider { pointer-events: none; }
 .markdown-columns {
   display: flex;
   gap: 4px;

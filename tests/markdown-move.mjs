@@ -71,7 +71,7 @@ await withApp(async c => {
   assert.deepEqual(await c.app.evaluate(() => globalThis.opened), []);
   await c.btn("Dividido").click();
   const source = box.locator(".markdown-source textarea");
-  const divider = box.getByRole("separator");
+  const divider = box.getByRole("separator", { name: "Redimensionar editor e visualização" });
   await divider.waitFor();
   assert.equal(await source.inputValue(), d);
   assert.ok((await source.boundingBox()).x < (await cell(0).boundingBox()).x);

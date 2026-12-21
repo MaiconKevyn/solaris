@@ -29,6 +29,35 @@ export function resizeColumns(columns, count) {
   return columnPatch(next);
 }
 
+// Keep each layout's proportions on the box, independent of canvas and preview zoom.
+export const minColumnWidth = 12;
+
+export function savedColumnWidths(value) {
+  const layouts = {};
+  for (const count of [2, 3]) {
+    const widths = value?.[count];
+    if (Array.isArray(widths) && widths.length === count &&
+        widths.every(width => Number.isFinite(width) && width >= minColumnWidth) &&
+        Math.abs(widths.reduce((sum, width) => sum + width, 0) - 100) < 0.001)
+      layouts[count] = widths;
+  }
+  return Object.keys(layouts).length ? layouts : undefined;
+}
+
+export function columnTracks(count, widths) {
+  return widths ? widths.map(width => `minmax(0,${width}fr)`).join(" ")
+    : `repeat(${count},minmax(0,1fr))`;
+}
+
+export function shiftColumnDivider(widths, index, delta) {
+  const left = widths[index], right = widths[index + 1];
+  const change = Math.max(minColumnWidth - left, Math.min(right - minColumnWidth, delta));
+  const next = [...widths];
+  next[index] = left + change;
+  next[index + 1] = right - change;
+  return next;
+}
+
 // Preserve the exact link source (including its local image and query string).
 // A card on its own list line takes the marker and checkbox with it.
 function cardBlock(text, { start, end }) {

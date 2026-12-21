@@ -16,7 +16,7 @@ import { Type as TextIcon, Shapes, StickyNote, PanelLeft, Map as MapIcon } from 
 import MarkdownRow from "./MarkdownRow";
 import { EditorDivider } from "./WorkspaceSplit";
 import { ColumnControl, CreateCards, EditCard } from "./MarkdownCards";
-import { columnPatch, markdownColumns, resizeColumns } from "./boardMarkdown.mjs";
+import { columnPatch, markdownColumns, resizeColumns, savedColumnWidths } from "./boardMarkdown.mjs";
 import { replace as replaceNoteRange } from "./NoteEditor";
 import { CreateCard } from "./LinkCard";
 import { cardMarkdown, webUrl } from "./linkFormat.mjs";
@@ -215,6 +215,7 @@ function normalizeNode(raw, index) {
       markdownZoom: clampDocumentZoom(raw.markdownZoom),
       ...(raw.cardCover === true && { cardCover: true }),
       ...(raw.markdownBreaks && { markdownBreaks: raw.markdownBreaks }),
+      markdownWidths: savedColumnWidths(raw.markdownWidths),
     }),
   };
 }
@@ -3202,7 +3203,7 @@ export default function Board({
           onMouseDownCapture={dragBody ? e => {
             // Intercept before CodeMirror starts selecting text, unless the user is already editing.
             if (e.button !== 0 || e.target.closest(
-              ".shape-editor:focus-within, button, input, select, textarea, [role=button]:not([data-scene-element]), video, audio, [popover]",
+              ".shape-editor:focus-within, .markdown-divider, button, input, select, textarea, [role=button]:not([data-scene-element]), video, audio, [popover]",
             )) return;
             if (e.shiftKey) {
               e.preventDefault();
@@ -3271,13 +3272,19 @@ export default function Board({
                   <EditorDivider storageKey={vaultName} file={viewKey} field={"mdRatio:" + node.id}
                     initial={50} label={t("Redimensionar editor e visualização")} />
                 </>}
-                <MarkdownRow node={node} move={(patch, index) => {
-                  setSelectedIds(new Set([node.id]));
-                  setMarkdownFocus({ id: node.id, index });
-                  setEditingId(null);
-                  rootRef.current.focus({ preventScroll: true });
-                  updateNode(node.id, { ...patch, cardCover: undefined }, true);
-                }}>
+                <MarkdownRow node={node}
+                  resize={canConnect && !connectMode && !isMultiSelected ? widths => {
+                    const markdownWidths = savedColumnWidths({ ...node.markdownWidths, [columns.length]: widths });
+                    setSelectedIds(new Set([node.id]));
+                    updateNode(node.id, { markdownWidths }, true);
+                  } : undefined}
+                  move={(patch, index) => {
+                    setSelectedIds(new Set([node.id]));
+                    setMarkdownFocus({ id: node.id, index });
+                    setEditingId(null);
+                    rootRef.current.focus({ preventScroll: true });
+                    updateNode(node.id, { ...patch, cardCover: undefined }, true);
+                  }}>
                   {columns.map((text, index) => {
                     const editing = !split && isEditing && index === column;
                     const interactive = canConnect && !connectMode && !isMultiSelected;

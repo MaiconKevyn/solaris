@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { t } from "../desktop/i18n.mjs";
-import { markdownColumns, moveMarkdownCard } from "./boardMarkdown.mjs";
+import { columnTracks, markdownColumns, minColumnWidth, moveMarkdownCard, shiftColumnDivider } from "./boardMarkdown.mjs";
 
 function position(card) {
   const { cardStart, cardEnd } = card.dataset;
@@ -33,9 +33,17 @@ function destination(row, x, y) {
   return { ...position(nearest), after, x: bounds.left, y: after ? bounds.bottom : bounds.top, width: bounds.width };
 }
 
-export default function MarkdownRow({ node, move, children }) {
+export default function MarkdownRow({ node, move, resize, children }) {
   const drag = useRef(null);
   const [feedback, setFeedback] = useState(null);
+  const count = children.length;
+  const saved = node.markdownWidths?.[count];
+  const baseline = saved ?? Array(count).fill(100 / count);
+  const widths = feedback?.widths ?? baseline;
+  function saveWidths(next) {
+    if (next.some((width, i) => Math.abs(width - baseline[i]) > 0.001))
+      resize?.(next);
+  }
   function cancel() {
     drag.current = null;
     setFeedback(null);
@@ -62,7 +70,20 @@ export default function MarkdownRow({ node, move, children }) {
     if (patch) move(patch, to.column);
   }
   function start(e) {
-    if (!e.target.closest(".move-card") || !e.isPrimary || e.button !== 0) return;
+    if (!e.isPrimary || e.button !== 0 || drag.current) return;
+    const divider = e.target.closest(".markdown-divider");
+    if (divider && resize) {
+      e.preventDefault();
+      e.stopPropagation();
+      divider.focus({ preventScroll: true });
+      divider.setPointerCapture(e.pointerId);
+      const index = Number(divider.dataset.divider);
+      const width = e.currentTarget.getBoundingClientRect().width;
+      drag.current = { pointer: e.pointerId, index, widths, saved, width, x: e.clientX };
+      setFeedback({ widths, index });
+      return;
+    }
+    if (!e.target.closest(".move-card")) return;
     e.preventDefault();
     e.stopPropagation();
     const card = e.target.closest("[data-card-start]");
@@ -74,6 +95,17 @@ export default function MarkdownRow({ node, move, children }) {
   function track(e) {
     const active = drag.current;
     if (!active || active.pointer !== e.pointerId) return;
+    if (active.widths) {
+      if (!resize || active.saved !== saved || active.widths.length !== count || !active.width) return cancel();
+      // Only the row previews the gesture. The board gets one undoable edit on release.
+      const delta = (e.clientX - active.x) * 100 / active.width;
+      const next = shiftColumnDivider(active.widths, active.index, delta);
+      if (e.type === "pointerup") {
+        cancel();
+        saveWidths(next);
+      } else setFeedback({ widths: next, index: active.index });
+      return;
+    }
     if (active.source !== node.text) return cancel();
     if (!active.moved && Math.hypot(active.x - e.clientX, active.y - e.clientY) < 4) return;
     active.moved = true;
@@ -98,9 +130,33 @@ export default function MarkdownRow({ node, move, children }) {
       if (other) commit(from, { ...position(other), after });
     }
   }
-  return <div className="markdown-row" onPointerDown={start} onPointerMove={track}
+  function reset() {
+    if (saved) resize?.(undefined);
+  }
+  function adjust(e, index) {
+    if (e.key === "Enter") reset();
+    else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const step = e.shiftKey ? 5 : 1;
+      saveWidths(shiftColumnDivider(widths, index, e.key === "ArrowLeft" ? -step : step));
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+  return <div className="markdown-row" style={{ gridTemplateColumns: columnTracks(count, feedback?.widths ?? saved) }}
+    onPointerDown={start} onPointerMove={track}
     onPointerUp={track} onLostPointerCapture={cancel} onPointerCancel={cancel} onKeyDown={keyboard}>
     {children}
+    {widths.slice(0, -1).map((width, index) => {
+      const offset = index === 0 ? width : 100 - widths[2];
+      return <div key={index} className="markdown-divider" data-divider={index}
+        style={{ left: offset + "%" }} data-resizing={feedback?.index === index || undefined}
+        role="separator" aria-orientation="vertical" aria-disabled={!resize}
+        aria-label={t("Ajustar largura entre as colunas {0} e {1}", index + 1, index + 2)}
+        aria-valuenow={Math.round(offset)} aria-valuemin={Math.round(offset - width + minColumnWidth)}
+        aria-valuemax={Math.round(offset + widths[index + 1] - minColumnWidth)}
+        tabIndex={resize ? 0 : -1} title={t("Arraste para ajustar. Clique duas vezes para igualar as colunas.")}
+        onDoubleClick={reset} onKeyDown={e => adjust(e, index)} />;
+    })}
     {feedback?.label && createPortal(<>
       <div className="card-drag-label" aria-hidden="true" style={{ left: feedback.x + 12, top: feedback.y + 12 }}>
         {feedback.label}

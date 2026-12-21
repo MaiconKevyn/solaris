@@ -1,4 +1,4 @@
-import { markdownColumns } from "./boardMarkdown.mjs";
+import { columnTracks, markdownColumns } from "./boardMarkdown.mjs";
 import { BoardText } from "./BoardText";
 import { restoreConnectors } from "./drawingGeometry.mjs";
 import React from "react";
@@ -266,7 +266,7 @@ export async function buildExportHtml({
         const columns = await Promise.all(markdownColumns(node).map(body =>
           renderNoteExport({ body, name, vault, entries, exportName })));
         inner = columns.length === 1 ? columns[0] :
-          `<div style="display:grid;grid-template-columns:repeat(${columns.length},minmax(0,1fr));gap:16px">${columns.join("")}</div>`;
+          `<div style="display:grid;grid-template-columns:${columnTracks(columns.length, node.markdownWidths?.[columns.length])};gap:16px">${columns.join("")}</div>`;
       } else if (node.type === "image" && node.file) {
         try {
           const dataUrl = await window.solaris.image(vault, node.file);
