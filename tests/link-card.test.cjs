@@ -46,3 +46,22 @@ test("only a single web URL is offered and a remote title remains literal Markdo
   assert.equal(link.children[0].type, "text");
   assert.equal(link.children[0].value, title);
 });
+
+test("existing links keep precise Markdown ranges and captions without modifying code or images", () => {
+  const { noteWebLinks } = require("../src/noteLinks.mjs");
+  const source = [
+    "🌞 https://exemplo.local/a, <https://exemplo.local/a>.",
+    "[**Guia**](https://exemplo.local/a) e [Guia 2][site]",
+    "", "[site]: https://exemplo.local/b", "",
+    "`https://exemplo.local/code` [Nota](Outra.md) [[Nota]]",
+    "[*![foto](a.jpg)*](https://exemplo.local/image)",
+    '[Já convertido](<https://exemplo.local/c> "solaris-card")',
+    "~~~", "https://exemplo.local/skip", "~~~",
+  ].join("\r\n");
+  const links = noteWebLinks(source);
+  assert.deepEqual(links.map(({ range }) => source.slice(range.start, range.end)), [
+    "https://exemplo.local/a", "<https://exemplo.local/a>", "[**Guia**](https://exemplo.local/a)", "[Guia 2][site]",
+  ]);
+  assert.deepEqual(links.map(link => link.caption), ["", "", "Guia", "Guia 2"]);
+  assert.equal(links[3].url.href, "https://exemplo.local/b");
+});

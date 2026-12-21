@@ -114,3 +114,32 @@ button.create-card:hover { background: color-mix(in srgb, var(--accent) 17%, var
   .link-card-copy > span { margin-top: 4px; }
   a.link-card:hover strong { color: var(--accent); }
 }
+
+.convertible-link .inline-card-action {
+  margin-inline-start: 3px;
+  vertical-align: middle;
+  padding: 3px;
+  border-radius: 5px;
+  color: var(--muted);
+  background: transparent;
+}
+.convertible-link:is(:hover, :focus-within) .inline-card-action {
+  color: var(--accent);
+  background: var(--tint);
+}
+.convertible-link .inline-card-action:disabled { cursor: progress; }
+.note-media-head:has(.create-card) { flex-wrap: wrap; }
+.note-media-head:has(.create-card) a { flex: 1 1 140px; }
+.note-media-head .create-card { padding: 4px 7px; }
+
+.prose a.link-card[data-inline] {
+  display: inline-flex;
+  vertical-align: middle;
+  width: min(300px, 95%);
+  padding: 6px 9px 6px 6px;
+  gap: 10px;
+  margin-block: 4px;
+  .link-card-art { width: 30%; min-height: 54px; }
+  .link-card-copy strong { -webkit-line-clamp: 2; }
+  .link-card-copy > span { margin-top: 3px; }
+}

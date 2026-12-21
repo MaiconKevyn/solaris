@@ -1,5 +1,5 @@
-import LinkCard from "./LinkCard";
-import { webUrl } from "./linkFormat.mjs";
+import LinkCard, { CreateCard } from "./LinkCard";
+import { containsImage, linkCaption, webUrl } from "./linkFormat.mjs";
 import { youtubeVideo } from "../desktop/youtube.mjs";
 import { useLanguage } from "./useLanguage";
 import { t } from "../desktop/i18n.mjs";
@@ -532,12 +532,13 @@ function Paragraph({ children, node }) {
 }
 
 function NoteLink({ href, children, title, node }) {
-  const { vault, file, entries, notify, navigate, onMissing, compact } = React.useContext(LinkContext);
+  const { vault, file, entries, notify, navigate, onMissing, compact, convertLink } = React.useContext(LinkContext);
   const [loaded, setLoaded] = useState("");
   const external = /^https?:\/\//i.test(href);
   if (navigate && external && title === "solaris-card") {
     const url = webUrl(href);
-    if (url) return <LinkCard key={href} vault={vault} url={url} notify={notify}>{children}</LinkCard>;
+    if (url) return <LinkCard key={href} vault={vault} url={url} notify={notify}
+      inline={!compact && !node.properties["data-standalone"]}>{children}</LinkCard>;
   }
   const video = external && youtubeVideo(href);
   const standalone = !title && node.properties["data-standalone"] && textFromChildren(children) === href;
@@ -555,11 +556,19 @@ function NoteLink({ href, children, title, node }) {
     else if (onMissing && (dest.choices || dest.missing)) onMissing(dest);
     else notify(t("Destino ausente ou ambíguo neste Book."));
   }}>{children}</a>;
-  if (!navigate || compact || !(site || video && (title === "embed" || standalone))) return anchor;
+  const media = !compact && navigate && (site || video && (title === "embed" || standalone));
+  const url = convertLink && external && node.position && !containsImage(node)
+    && webUrl(href);
+  const label = url && textFromChildren(children).trim();
+  const action = url && <CreateCard key={href} url={url} vault={vault} notify={notify}
+    iconOnly={!media} previewLabel={label || href}
+    insert={title => convertLink(node.position, url, linkCaption(label, url) || title)} />;
+  if (!media) return action ? <span className="convertible-link">{anchor}{action}</span> : anchor;
   const active = loaded === href;
   return <span className="note-media">
     <span className="note-media-head">
       <ExternalLink size={14}/>{anchor}
+      {action}
       {site && <button type="button" onClick={async () => {
         if (active) return setLoaded("");
         try {
@@ -615,7 +624,7 @@ const Preview = memo(function Preview({
   entries,
   navigate,
   notify,
-  onTask, onMissing, hit, decorate, attachments,
+  onTask, onMissing, onConvertLink, hit, decorate, attachments,
   compact = false,
   pageLayout = "centered",
   textAlign = "left",
@@ -624,6 +633,20 @@ const Preview = memo(function Preview({
   useLanguage();
   const sourceLines = [];
   const preparedText = preserveExtraBlankLines(text, sourceLines);
+  // Extra blank lines in the reading view can shift every subsequent offset.
+  // Translate both Markdown positions back to the original note only on demand.
+  const convertLink = onConvertLink && ((position, url, title) => {
+    const offset = point => {
+      const line = sourceLines[point.line];
+      if (!line) return -1;
+      let start = 0;
+      for (let i = 1; i < line; i++) start = text.indexOf("\n", start) + 1;
+      return start + point.column - 1;
+    };
+    const start = offset(position.start), end = offset(position.end);
+    if (start >= 0 && end > start && end <= text.length)
+      onConvertLink({ source: text, start, end }, url, title);
+  });
   function annotate() {
     return root => {
       function visit(node, taskLine) {
@@ -665,7 +688,7 @@ const Preview = memo(function Preview({
       }
       style={articleStyle}
     >
-      <LinkContext.Provider value={{ vault, file, entries, notify, navigate, onMissing, compact }}>
+      <LinkContext.Provider value={{ vault, file, entries, notify, navigate, onMissing, compact, convertLink }}>
       <Markdown
         urlTransform={attachments ? notebookUrl : defaultUrlTransform}
         remarkPlugins={[remarkGfm, cachedSyntax, wikiLinks, highlights, softLineBreaks]}

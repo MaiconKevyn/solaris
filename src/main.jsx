@@ -1,7 +1,8 @@
 import { AttachmentSurface, Notebook, Board, HtmlViewer, WordViewer, Drawing, LatexEditor, PdfAnnotator } from "./viewers";
 import { CompactGroup, NoteStyle } from "./StyleControls";
 import { sourceText } from "../desktop/notebook.mjs";
-import NoteEditor from "./NoteEditor";
+import NoteEditor, { replace as replaceNoteRange } from "./NoteEditor";
+import { cardMarkdown } from "./linkFormat.mjs";
 import { setLanguage, t } from "../desktop/i18n.mjs";
 import { useLanguage } from "./useLanguage";
 import React, {
@@ -380,7 +381,7 @@ function App({ pane }) {
   const [hit, setHit] = useState(null);
   const [resultIndex, setResultIndex] = useState(0);
   const [limit, setLimit] = useState(60);
-  const [taskUndo, setTaskUndo] = useState(null);
+  const [previewUndo, setPreviewUndo] = useState(null);
   const [ctxMenu, setCtxMenu] = useState(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [draggedEntry, setDraggedEntry] = useState(null),
@@ -595,7 +596,7 @@ function App({ pane }) {
     }
     setHit(null);
     setLinkPrompt(null);
-    setTaskUndo(null);
+    setPreviewUndo(null);
     closeCompanion();
     setFilesInWorkspace(false);
     setSourceTarget(null);
@@ -1996,7 +1997,7 @@ function App({ pane }) {
   function edit(text) {
     if (!lock.current && !pane?.ownerLock.current && scope.current?.id === vault?.id && draft.current()?.name === file?.name) {
       setHit(null);
-      setTaskUndo(null);
+      setPreviewUndo(null);
       draft.change(text);
       if (typeof text !== "function") setBody(text);
       if (scope.current?.id && file?.name) {
@@ -2184,7 +2185,21 @@ function App({ pane }) {
     const next = toggleTask(source, line);
     if (next === source) return;
     edit(next);
-    setTaskUndo({ source, next });
+    setPreviewUndo({ source, next, label: "Desfazer tarefa" });
+  });
+  const convertPreviewLink = useAction((range, url, title) => {
+    if (busy || range.source !== body) {
+      notify(t("A nota mudou. Tente criar o cartão novamente."));
+      return;
+    }
+    const link = cardMarkdown(url, title);
+    const next = body.slice(0, range.start) + link + body.slice(range.end);
+    if (editorRef.current && editorRef.current.value === body) {
+      if (!replaceNoteRange(editorRef.current, range, link)) return;
+    } else {
+      edit(next);
+    }
+    setPreviewUndo({ source: body, next, label: "Desfazer cartão" });
   });
   useEffect(() => {
     if (kind !== "note" || !hit || hit.name !== file?.name || deferredBody !== body) return;
@@ -3021,8 +3036,8 @@ function App({ pane }) {
             <div className={"workspace-row" + (kind === "note" && mode === "split" ? " is-split" : "")}>
               <DocumentSurface descriptor={descriptor} kind={kind} layout={mdLayout}
                 identity={file.viewId} step={adjustMdZoom}>
-                {taskUndo && body === taskUndo.next && <button className="undo-task"
-                  onClick={() => edit(taskUndo.source)}>{t("Desfazer tarefa")}</button>}
+                {previewUndo && body === previewUndo.next && <button className="undo-task"
+                  onClick={() => edit(previewUndo.source)}>{t(previewUndo.label)}</button>}
                 {kind === "note" && (
                   <div
                     className={"note-split mode-" + mode}
@@ -3194,6 +3209,7 @@ function App({ pane }) {
                           hit={hit}
                           onMissing={setLinkPrompt}
                           onTask={togglePreviewTask}
+                          onConvertLink={convertPreviewLink}
                           file={file.name}
                           vault={vault.id}
                           entries={entries}

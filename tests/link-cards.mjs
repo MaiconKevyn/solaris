@@ -98,3 +98,79 @@ await withApp(async c => {
   assert.equal(await card.getAttribute("href"), "https://example.local/docs");
   console.log("OK · Cartões, link simples, desfazer, refazer e reabertura de nota e quadro.");
 });
+
+await withApp(async c => {
+  const note = "Favoritos.md";
+  const address = process.env.SOLARIS_LIVE_CARD ? "https://github.com/" : "https://guia.local/abc";
+  const named = `[Leia o guia](<${address}>)`;
+  const source = [
+    "# Favoritos", "", "", "", "🔖 Veja " + named + " ou " + named + ".",
+    "", address, "", "Outros recursos", "", "- [Documentação][docs]",
+    "", "[docs]: https://example.local/api", "", "`https://code.local` e [[Outra]]",
+    "", "~~~", address, "~~~",
+  ].join("\n");
+  await c.write(note, source);
+  await c.write("Outra.md", "https://guia.local/inicio");
+  const p = await c.launch();
+  await c.open(note);
+  await c.btn("Ler").click();
+  const card = p.locator(".paper .link-card");
+  const undo = c.btn("Desfazer cartão");
+  const actions = p.locator(".paper .create-card");
+  await actions.first().waitFor();
+  assert.equal(await actions.count(), 4);
+  await c.shot("existentes");
+  await c.btn("Criar cartão de Leia o guia").nth(1).click();
+  await undo.waitFor();
+  assert.equal(await card.locator("strong").innerText(), "Leia o guia");
+  assert.equal(await p.locator(".convertible-link a").first().innerText(), "Leia o guia");
+  await undo.click();
+  await card.waitFor({ state: "detached" });
+  await c.btn("Dividido").click();
+  const editor = p.locator("textarea.editor");
+  assert.equal(await editor.inputValue(), source);
+  await c.btn("Criar cartão de Documentação").click();
+  await card.waitFor();
+  assert.equal(await editor.inputValue(), source.replace("[Documentação][docs]",
+    '[Documentação](<https://example.local/api> "solaris-card")'));
+  await editor.press("Meta+z");
+  assert.equal(await editor.inputValue(), source);
+  await c.btn("Editar").click();
+  const second = source.lastIndexOf(named);
+  await editor.evaluate((el, pos) => {
+    el.focus();
+    el.setSelectionRange(pos, pos);
+  }, second + 2);
+  await editor.press("ArrowRight");
+  await c.btn("Criar cartão").click();
+  const changed = source.slice(0, second) + `[Leia o guia](<${address}> "solaris-card")` + source.slice(second + named.length);
+  await eventually(async () => assert.equal(await editor.inputValue(), changed));
+  await c.open("Outra.md");
+  assert.equal(await c.read(note), changed);
+  await c.open(note);
+  await c.btn("Ler").click();
+  await card.waitFor();
+  await p.locator(".note-media .create-card").click();
+  await card.nth(1).waitFor();
+  if (process.env.SOLARIS_LIVE_CARD) {
+    await card.nth(1).locator("img").waitFor();
+    assert.match(await card.nth(1).locator("strong").innerText(), /GitHub/i);
+  }
+  await c.shot("convertidos");
+  await c.open("Outra.md");
+  const saved = await c.read(note);
+  assert.equal(saved.match(/"solaris-card"/g).length, 2);
+  assert.ok(saved.endsWith("~~~\n" + address + "\n~~~"));
+  await c.btn("Editar").click();
+  const position = await editor.evaluate(el => {
+    const style = getComputedStyle(el);
+    return { x: parseFloat(style.paddingLeft) + 35, y: parseFloat(style.paddingTop) + 8 };
+  });
+  await editor.click({ position });
+  await c.btn("Criar cartão").click();
+  await eventually(async () => assert.equal(await editor.inputValue(),
+    '[guia.local](<https://guia.local/inicio> "solaris-card")'));
+  await editor.press("Meta+z");
+  assert.equal(await editor.inputValue(), "https://guia.local/inicio");
+  console.log("OK · Links existentes, ocorrências repetidas, referências, código, três modos e desfazer.");
+});

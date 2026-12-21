@@ -1,3 +1,4 @@
+import { noteWebLinks } from "./noteLinks.mjs";
 import LinkCard, { CreateCard } from "./LinkCard";
 import { cardMarkdown, webUrl } from "./linkFormat.mjs";
 import { relativeUrl } from "../desktop/links.mjs";
@@ -30,7 +31,7 @@ function selection(el) {
 }
 
 // Use the native editing transaction so undo/redo includes toolbar and paste edits.
-function replace(el, range, text, from = text.length, to = from) {
+export function replace(el, range, text, from = text.length, to = from) {
   if (!el?.isConnected || el.readOnly || el.value !== range.source)
     return false;
   el.focus();
@@ -62,7 +63,8 @@ export default function NoteEditor({
   const picker = useRef();
   const dialog = useRef();
   const range = useRef();
-  const [pasted, setPasted] = useState(null);
+  const linkIndex = useRef();
+  const [cardPrompt, setCardPrompt] = useState(null);
   const [opened, setOpened] = useState(false);
   const [kind, setKind] = useState("link");
   const [address, setAddress] = useState("");
@@ -125,8 +127,22 @@ export default function NoteEditor({
     }
   }
 
+  function linkAtCursor(event) {
+    if (event.target !== editorRef.current) return;
+    const { source, start, end } = selection(event.target);
+    if (linkIndex.current?.source !== source) {
+      const lineStart = source.lastIndexOf("\n", start - 1) + 1;
+      const lineEnd = source.indexOf("\n", end);
+      const line = source.slice(lineStart, lineEnd < 0 ? undefined : lineEnd);
+      if (!/https?:\/\/|www\.|[\[\]]/i.test(line)) return setCardPrompt(null);
+      linkIndex.current = { source, links: noteWebLinks(source) };
+    }
+    const match = linkIndex.current.links.find(({ range }) => start >= range.start && end <= range.end);
+    setCardPrompt(match ? { ...match, existing: true } : null);
+  }
+
   function open(type) {
-    setPasted(null);
+    setCardPrompt(null);
     const r = (range.current = selection(editorRef.current));
     const text = r.source.slice(r.start, r.end);
     setKind(type);
@@ -163,9 +179,9 @@ export default function NoteEditor({
     return replace(editorRef.current, r, text);
   }
 
-  function insertCard(r, url, title) {
-    if (insertLink(r, cardMarkdown(url, title), true))
-      setPasted({ url, title });
+  function insertCard(r, url, title, block = true) {
+    if (insertLink(r, cardMarkdown(url, title), block))
+      setCardPrompt({ url, title });
   }
 
   async function saveImages(files, r) {
@@ -205,7 +221,7 @@ export default function NoteEditor({
 
   function transfer(event) {
     if (event.target !== editorRef.current) return;
-    setPasted(null);
+    setCardPrompt(null);
     const data = event.clipboardData || event.dataTransfer;
     if (
       event.dataTransfer &&
@@ -250,7 +266,7 @@ export default function NoteEditor({
       const raw = data.getData("text/plain");
       event.preventDefault();
       if (replace(event.target, r, raw)) {
-        setPasted({ url: link, range: { start: r.start, end: event.target.selectionEnd, source: event.target.value } });
+        setCardPrompt({ url: link, range: { start: r.start, end: event.target.selectionEnd, source: event.target.value } });
       }
     }
   }
@@ -270,8 +286,11 @@ export default function NoteEditor({
   return (
     <div
       className="editor-pane"
-      onInput={() => setPasted(null)}
-      onPointerDown={e => { if (e.target === editorRef.current) setPasted(null); }}
+      onInput={() => setCardPrompt(null)}
+      onClick={linkAtCursor}
+      onKeyUp={e => {
+        if (/^(Arrow(Left|Right|Up|Down)|Home|End)$/.test(e.key)) linkAtCursor(e);
+      }}
       onPaste={transfer}
       onDrop={transfer}
       onDragOver={(e) => {
@@ -281,7 +300,7 @@ export default function NoteEditor({
         }
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") setPasted(null);
+        if (e.key === "Escape") setCardPrompt(null);
         if (
           e.target !== editorRef.current ||
           !(e.metaKey || e.ctrlKey) ||
@@ -355,14 +374,14 @@ export default function NoteEditor({
         </div>
         {extras}
       </div>
-      {pasted?.range && <div className="link-card-prompt">
-        <span>{pasted.url.hostname}</span>
-        <CreateCard key={pasted.url.href} vault={vault} url={pasted.url} notify={notify} disabled={busy}
-          insert={title => insertCard(pasted.range, pasted.url, title)} />
+      {cardPrompt?.range && <div className="link-card-prompt">
+        <span>{cardPrompt.url.hostname}</span>
+        <CreateCard key={cardPrompt.range.start + cardPrompt.url.href} vault={vault} url={cardPrompt.url} notify={notify} disabled={busy}
+          insert={title => insertCard(cardPrompt.range, cardPrompt.url, cardPrompt.caption || title, !cardPrompt.existing)} />
         <button className="icon" type="button" title={t("Manter link")} aria-label={t("Manter link")}
-          onMouseDown={e => e.preventDefault()} onClick={() => setPasted(null)}><X size={14} /></button>
+          onMouseDown={e => e.preventDefault()} onClick={() => setCardPrompt(null)}><X size={14} /></button>
       </div>}
-      {pasted?.title && <LinkCard vault={vault} url={pasted.url} notify={notify}>{pasted.title}</LinkCard>}
+      {cardPrompt?.title && <LinkCard vault={vault} url={cardPrompt.url} notify={notify}>{cardPrompt.title}</LinkCard>}
       <input
         hidden
         type="file"
