@@ -2274,7 +2274,7 @@ nav.drag-over-root {
   color: var(--fg);
 }
 .ctx-menu > * { flex-shrink: 0; }
-.ctx-item:hover:not(:disabled) {
+.ctx-item:is(:hover, :focus-visible):not(:disabled) {
   background: var(--tint);
 }
 .ctx-item.danger {
@@ -3021,6 +3021,15 @@ nav.drag-over-root {
 .board-viewport.pan-ready {
   cursor: grab;
 }
+.board-viewport.pan-ready .board-box { cursor: grab; }
+.board-viewport.pan-ready .board-box * { pointer-events: none !important; }
+.board-canvas-stage .board-box .link-card {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.board-box .link-card img { -webkit-user-drag: none; }
+.board-canvas-stage .board-box .link-card:active { cursor: grabbing; }
 .board-viewport.panning,
 .board-viewport.panning * {
   cursor: grabbing !important;

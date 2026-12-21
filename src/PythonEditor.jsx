@@ -9,6 +9,7 @@ import {
   autocompletion,
   closeBrackets,
   closeBracketsKeymap,
+  closeCompletion,
   completionKeymap,
   completeAnyWord,
 } from "@codemirror/autocomplete";
@@ -130,6 +131,8 @@ export default function PythonEditor({
   useLayoutEffect(() => {
     const live = editor.current;
     if (!live) return;
+    // Locking the cell for execution doesn't reliably blur the editor.
+    if (disabled && !live.disabled) closeCompletion(live.view);
     const effects = [];
     if (live.dark !== dark) effects.push(appearance.reconfigure(theme(dark)));
     if (live.disabled !== disabled) effects.push(lock.reconfigure(access(disabled)));

@@ -104,9 +104,10 @@ await withApp(async (c) => {
     const b = await canvas.boundingBox();
     const width = name === "Coluna" ? 293 : 788;
     const height = name === "Coluna" ? 496 : name === "Anterior" ? 76 : 166;
+    // Centering an even-sized drawing in an odd viewport leaves a half-pixel offset.
     origin = {
-      x: b.x + Math.round((b.width - width) / 2),
-      y: b.y + Math.round((b.height - height) / 2),
+      x: b.x + (b.width - width) / 2,
+      y: b.y + (b.height - height) / 2,
     };
     await p.mouse.click(...pos(410, -90));
   }

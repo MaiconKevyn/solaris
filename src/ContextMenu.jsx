@@ -3,6 +3,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export default function ContextMenu({ x, y, items, onClose, trigger }) {
   const ref = useRef(null);
+  const previousFocus = useRef(trigger || document.activeElement);
   const [pos, setPos] = useState({ left: x, top: y });
 
   useLayoutEffect(() => {
@@ -14,7 +15,7 @@ export default function ContextMenu({ x, y, items, onClose, trigger }) {
     // Open beside the sidebar if fitting below the button would cover it.
     const origin = trigger ? (top < y ? x + pad : x - rect.width) : x;
     const left = Math.max(pad, Math.min(origin, window.innerWidth - rect.width - pad));
-    if (trigger) el.querySelector("button")?.focus({ preventScroll: true });
+    if (!el.contains(document.activeElement)) el.querySelector("button:enabled")?.focus({ preventScroll: true });
     setPos({ left, top });
   }, [x, y, items, trigger]);
 
@@ -25,7 +26,7 @@ export default function ContextMenu({ x, y, items, onClose, trigger }) {
     const handleKey = (e) => {
       if (e.key === "Escape") {
         onClose();
-        trigger?.focus();
+        previousFocus.current?.focus({ preventScroll: true });
       }
     };
     window.addEventListener("mousedown", handlePointer, true);
@@ -44,13 +45,17 @@ export default function ContextMenu({ x, y, items, onClose, trigger }) {
       role="menu"
       aria-label={trigger ? t("Criar ou importar") : t("Menu de contexto")}
       onKeyDown={e => {
-        if (!trigger) return;
-        if (e.key === "Tab") return onClose();
-        if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
+        if (e.key === "Tab") {
+          previousFocus.current?.focus({ preventScroll: true });
+          return onClose();
+        }
+        if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
         e.preventDefault();
         e.stopPropagation();
         const buttons = [...e.currentTarget.querySelectorAll("button:enabled")];
-        const next = buttons.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1);
+        if (!buttons.length) return;
+        const next = e.key === "Home" ? 0 : e.key === "End" ? buttons.length - 1
+          : buttons.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1);
         buttons[(next + buttons.length) % buttons.length].focus();
       }}
       className="ctx-menu"

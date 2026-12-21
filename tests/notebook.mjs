@@ -197,8 +197,16 @@ await withApp(async (c) => {
   assert.match(await p.locator(".nb-error").innerText(), /KeyboardInterrupt/);
   await btn("Reiniciar kernel").click();
   await ready();
-  await enter(1, "a");
+  await input(1).click();
+  await p.keyboard.press("Meta+a");
+  await p.keyboard.insertText("a");
+  const completions = cell.nth(1).locator(".cm-tooltip-autocomplete");
+  await completions.waitFor();
+  await p.keyboard.press("Meta+Enter");
+  await ready();
   assert.match(await p.locator(".nb-error").innerText(), /NameError/);
+  assert.equal(await completions.count(), 0);
+  assert.equal(await input(1).innerText(), "a");
   await enter(1, "import os; os._exit(5)");
   await p.locator(".nb-message.nb-error").waitFor();
   await p.locator(".nb-message.nb-error").getByTitle("Fechar").click();

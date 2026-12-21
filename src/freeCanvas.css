@@ -240,7 +240,6 @@
 /* A PDF iframe may receive the pointer before its parent gets a hover event. */
 .free-canvas .board-box:has(iframe) .connection-port { pointer-events: auto; }
 .free-canvas .connection-port { width: 11px; height: 11px; border-width: 2px; }
-.free-canvas .board-viewport.pan-ready .board-box > * { pointer-events: none; }
 .free-canvas .canvas-format:not([hidden]) {
   display: flex;
   align-items: center;

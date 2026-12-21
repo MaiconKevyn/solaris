@@ -563,6 +563,7 @@ export default function Board({
   const [editingId, setEditingId] = useState(null);
   const textEditor = useRef(null);
   const previewPress = useRef(null);
+  const draggedBox = useRef(false);
   useEffect(() => {
     if (!editingId || !textEditor.current) return;
     // Capture clicks even when the canvas or another box consumes the gesture.
@@ -770,13 +771,7 @@ export default function Board({
     setZoom(nextZoom);
   }, []);
 
-  const stepZoom = useCallback(
-    (delta) => {
-      const target = Math.round((zoomRef.current + delta) * 10) / 10;
-      zoomAt(target);
-    },
-    [zoomAt],
-  );
+  const stepZoom = useCallback(delta => zoomAt(zoomRef.current + delta), [zoomAt]);
 
   const fitToView = useCallback(() => {
     const vp = viewportRef.current;
@@ -880,10 +875,14 @@ export default function Board({
 
     const onKeyDown = (e) => {
       if (companion && !rootRef.current?.contains(e.target)) return;
-      if (expandedExcalidrawId) return;
+      if (expandedExcalidrawId || e.defaultPrevented || e.isComposing ||
+          e.target.closest?.("dialog, [role=dialog], [role=menu], [popover]")) return;
       const typing = isTyping(e.target);
 
-      if (e.code === "Space" && !typing) {
+      const inNavigation = e.target.closest?.("nav, .titlebar");
+      if (e.code === "Space" && !typing && (!e.target.closest?.("button, [role=button]") ||
+          (inNavigation && viewportRef.current?.matches(":hover")))) {
+        e.preventDefault();
         setSpaceDown(true);
       }
 
@@ -951,7 +950,7 @@ export default function Board({
         rootRef.current?.querySelector(".text-trigger")?.click();
       } else if (e.key.toLowerCase() === "v" && !e.metaKey && !e.ctrlKey) {
         chooseTool("select");
-      } else if (e.key.toLowerCase() === "h" && !e.metaKey && !e.ctrlKey) {
+      } else if (e.key.toLowerCase() === "h" && !e.metaKey && !e.ctrlKey && boardRef.current?.layout !== "grid") {
         chooseTool("pan");
       } else if (
         (e.key === "Backspace" || e.key === "Delete") &&
@@ -964,7 +963,7 @@ export default function Board({
         removeSelectionRef.current?.();
       } else if (
         ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) &&
-        selectedIdsRef.current.size > 0
+        !inNavigation && boardRef.current?.layout !== "grid" && selectedIdsRef.current.size > 0
       ) {
         e.preventDefault();
         const step = e.shiftKey ? 40 : 10;
@@ -982,7 +981,8 @@ export default function Board({
     window.addEventListener("blur", onBlur);
     const onPaste = (e) => {
       if (companion && !rootRef.current?.contains(e.target)) return;
-      if (expandedExcalidrawId || isTyping(e.target)) return;
+      if (expandedExcalidrawId || e.defaultPrevented || isTyping(e.target) ||
+          e.target.closest?.("dialog, [role=dialog], [role=menu], [popover]")) return;
       const pastedImage = extractPastedImage(e.clipboardData);
       if (pastedImage) {
         e.preventDefault();
@@ -1160,26 +1160,31 @@ export default function Board({
     }), recordUndo);
   }, [commit]);
 
+  const restoreBoard = snapshot => {
+    if (snapshot.layout !== boardRef.current.layout) chooseTool("select");
+    const ids = new Set(snapshot.nodes.map(n => n.id));
+    setSelectedIds(current => new Set([...current].filter(id => ids.has(id))));
+    setEditingId(id => ids.has(id) ? id : null);
+    setStickyRevision(r => r + 1);
+    replaceBoard(snapshot);
+    persist(snapshot);
+  };
   const handleUndo = () => {
     if (!undoStack.length) return;
     const prev = undoStack[undoStack.length - 1];
     setUndoStack((u) => u.slice(0, -1));
     const current = boardRef.current;
     setRedoStack((r) => [...r, current]);
-    setStickyRevision(r => r + 1);
-    replaceBoard(prev);
-    persist(prev);
+    restoreBoard(prev);
   };
 
   const handleRedo = () => {
     if (!redoStack.length) return;
-    setStickyRevision(r => r + 1);
     const next = redoStack[redoStack.length - 1];
     setRedoStack((r) => r.slice(0, -1));
     const current = boardRef.current;
     setUndoStack((u) => [...u, current]);
-    replaceBoard(next);
-    persist(next);
+    restoreBoard(next);
   };
   undoRef.current = handleUndo;
   redoRef.current = handleRedo;
@@ -1191,14 +1196,18 @@ export default function Board({
       if (!act || !prev || (act.x === e.clientX && act.y === e.clientY)) return;
       const dx = (e.clientX - act.startX) / act.zoom;
       const dy = (e.clientY - act.startY) / act.zoom;
-      if (!act.moved && Math.hypot(dx, dy) < (act.dragThreshold ?? 1)) return;
+      // MouseDown rounds screen coordinates, pointerUp can retain fractions.
+      // Use the same click tolerance at every zoom for single and group drags.
+      const threshold = act.kind === "resize" ? 1 : 3 / act.zoom;
+      if (!act.moved && Math.hypot(dx, dy) < threshold) return;
       act.moved = true;
+      draggedBox.current = true;
       act.x = e.clientX;
       act.y = e.clientY;
       const snap = snapRef.current ? 20 : 0;
       const isPages = prev.layout === "pages";
       const maxWidth = isPages ? PAGE_WIDTH - PAGE_PAD : Infinity;
-      const leftEdge = !companion && prev.layout === "canvas" ? 0 : 12;
+      const leftEdge = isPages ? PAGE_PAD : !companion ? 0 : 12;
       let nodes;
       if (act.kind === "group-drag") {
         nodes = moveGroup(act.snapshot.nodes, act.selectedSet, dx, dy, snap, maxWidth, leftEdge);
@@ -1208,14 +1217,13 @@ export default function Board({
           if (act.kind === "resize") {
             if (n.type === "freeText")
               return resizeBoardText(act.original, act.snapshot.nodes, act.direction, dx, dy,
-                maxWidth, isPages ? PAGE_PAD : leftEdge);
+                maxWidth, leftEdge);
             return { ...n, ...resizeBox(act.original, prev.nodes, act.direction, dx, dy, maxWidth, leftEdge) };
           }
-          const minX = isPages ? PAGE_PAD : leftEdge;
-          let nextX = Math.max(minX, Math.round(act.origX + dx));
+          let nextX = Math.max(leftEdge, Math.round(act.origX + dx));
           let nextY = Math.max(12, Math.round(act.origY + dy));
           if (snap) {
-            nextX = Math.max(minX, Math.round(nextX / snap) * snap);
+            nextX = Math.max(leftEdge, Math.round(nextX / snap) * snap);
             nextY = Math.max(12, Math.round(nextY / snap) * snap);
           }
           if (isPages) nextX = Math.min(Math.max(PAGE_PAD, maxWidth - n.width), nextX);
@@ -1446,7 +1454,13 @@ export default function Board({
 
   const duplicateNodes = (idsSet) => {
     if (!idsSet.size) return;
-    const width = canvasWidth();
+    const width = isPages ? PAGE_WIDTH : canvasWidth();
+    const vp = viewportRef.current;
+    const placement = {
+      paginated: isPages,
+      minX: isPages ? 0 : (vp?.scrollLeft || 0) / zoom,
+      minY: (vp?.scrollTop || 0) / zoom,
+    };
     const idMap = new Map();
     const newIds = [];
     commit((prev) => {
@@ -1463,7 +1477,7 @@ export default function Board({
           title: ["shape", "freeText"].includes(node.type) ? node.title : node.title.trim() ? node.title + t(" (cópia)") : "",
           scene: node.scene ? structuredClone(node.scene) : null,
         };
-        const pos = freePosition(existing, clone, width);
+        const pos = freePosition(existing, clone, width, placement);
         const placed = { ...clone, ...pos };
         existing.push(placed);
         added.push(placed);
@@ -1482,26 +1496,31 @@ export default function Board({
         edges: [...prev.edges, ...addedEdges],
       };
     });
-    if (newIds.length) setSelectedIds(new Set(newIds));
+    if (newIds.length) {
+      newBoxRef.current = newIds[0];
+      setSelectedIds(new Set(newIds));
+    }
   };
 
   const alignSelection = (mode) => {
     if (selectedIds.size < 2) return;
-    commit((prev) => ({
-      ...prev,
-      nodes: alignNodes(prev.nodes, selectedIds, mode),
-    }));
+    commit(prev => {
+      const nodes = alignNodes(prev.nodes, selectedIds, mode);
+      return { ...prev, nodes: isPages ? fitNodesIntoPages(nodes, PAGE_WIDTH) : nodes };
+    });
   };
 
   duplicateSelectionRef.current = () => duplicateNodes(selectedIdsRef.current);
   removeSelectionRef.current = () => removeNodes(selectedIdsRef.current);
   nudgeSelectionRef.current = (dx, dy) => {
     const sel = selectedIdsRef.current;
-    if (!sel.size) return;
-    commit((prev) => ({
-      ...prev,
-      nodes: moveGroup(prev.nodes, sel, dx, dy, 0, Infinity, freeCanvas ? 0 : 12),
-    }));
+    if (!sel.size || !isSpatial) return;
+    commit(prev => {
+      const nodes = moveGroup(prev.nodes, sel, dx, dy, 0,
+        isPages ? PAGE_WIDTH - PAGE_PAD : Infinity, isPages ? PAGE_PAD : freeCanvas ? 0 : 12);
+      return nodes.some((n, i) => n.x !== prev.nodes[i].x || n.y !== prev.nodes[i].y)
+        ? { ...prev, nodes } : prev;
+    });
   };
   pasteNodeRef.current = async (detected) => {
     const pt = lastPointerRef.current && clientToWorld(...lastPointerRef.current);
@@ -1685,7 +1704,6 @@ export default function Board({
       setSelectedIds(new Set([node.id]));
       interactionRef.current = {
         editOnClick: curSel.has(node.id) ? edit : undefined,
-        dragThreshold: title || node.type === "sticky" || node.type === "image" ? 3 / zoomRef.current : 1,
         kind: "drag",
         id: node.id,
         startX: e.clientX,
@@ -1740,7 +1758,7 @@ export default function Board({
   }
   const switchLayout = (nextLayout) => {
     canvasOptions?.closest("[popover]")?.hidePopover();
-    if (nextLayout === "canvas" || isShapeTool(pointerTool) || pointerTool === "freeText") chooseTool("select");
+    if (nextLayout !== "pages" || isShapeTool(pointerTool) || pointerTool === "freeText") chooseTool("select");
     if (nextLayout === board.layout) {
       if (inMap) showNav(false);
       return;
@@ -2029,9 +2047,9 @@ export default function Board({
           <div className="segment" role="group" aria-label={t("Ferramenta do cursor")}>
             {!freeCanvas && <><button
               type="button"
-              aria-pressed={pointerTool === "select"}
+              aria-pressed={pointerTool === "select" && !connectMode}
               title={t("Selecionar área e mover boxes (V)")}
-              onClick={() => setPointerTool("select")}
+              onClick={() => chooseTool("select")}
             >
               <MousePointer2 size={13} />
               {t("Selecionar")}
@@ -2041,7 +2059,7 @@ export default function Board({
               disabled={!isSpatial}
               aria-pressed={pointerTool === "pan"}
               title={t("Arrastar tela / Pan (H, segure Espaço ou arraste com botão direito)")}
-              onClick={() => setPointerTool("pan")}
+              onClick={() => chooseTool("pan")}
             >
               <Hand size={13} />
               {t("Mão")}
@@ -2216,11 +2234,7 @@ export default function Board({
             aria-pressed={connectMode}
             title={connectMode ? t(connectFrom ? "Clique no box de destino…" : "Clique no box de origem…") : t("Conectar boxes")}
             className={"chip-btn" + (connectMode ? " active" : "")}
-            onClick={() => {
-              setPointerTool("select");
-              setConnectMode((v) => !v);
-              setConnectFrom(null);
-            }}
+            onClick={() => chooseTool(connectMode ? "select" : "connect")}
           >
             <Link2 size={14} />
             {t("Conectar boxes")}
@@ -2327,6 +2341,14 @@ export default function Board({
           (spaceDown || pointerTool === "pan" ? " pan-ready" : "") +
           (panning ? " panning" : "")
         }
+        onPointerDownCapture={() => { draggedBox.current = false; }}
+        onClickCapture={e => {
+          // Chromium still dispatches click when a link follows the pointer on a drag.
+          if (e.detail && (draggedBox.current || (e.shiftKey && e.target.closest(".board-box a")))) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }}
         onDragOver={handleBoardDragOver}
         onDragLeave={handleBoardDragLeave}
         onDrop={handleBoardDrop}
@@ -2348,7 +2370,7 @@ export default function Board({
           lastPointerRef.current = [e.clientX, e.clientY];
         }}
         onDoubleClick={(e) => {
-          if (!isSpatial) return;
+          if (!isSpatial || spaceDown || pointerTool !== "select" || connectMode) return;
           if (e.target.closest(".board-box, .board-empty, .board-add-page-btn, button, input, select, textarea"))
             return;
           const pt = clientToWorld(e.clientX, e.clientY);
@@ -2682,9 +2704,9 @@ export default function Board({
           active={connectMode ? "connect" : annotating && annotationTools.settings.tool === "eraser" ? "eraser" : pointerTool} />}
         {companion && isCanvas && <div className="canvas-tools">
           <button className="icon" title={t("Selecionar")} aria-pressed={pointerTool==="select"}
-            onClick={()=>{setConnectMode(false);setPointerTool("select")}}><MousePointer2 size={16}/></button>
+            onClick={() => chooseTool("select")}><MousePointer2 size={16}/></button>
           <button className="icon" title={t("Mão")} aria-pressed={pointerTool==="pan"}
-            onClick={()=>{setConnectMode(false);setPointerTool("pan")}}><Hand size={16}/></button>
+            onClick={() => chooseTool("pan")}><Hand size={16}/></button>
           <button className="icon" title={t("Anotar")} aria-label={t("Anotar")} aria-pressed={annotating}
             onClick={()=>{setConnectMode(false);setEditingId(null);setPointerTool(annotating?"select":"annotate")}}><Pencil size={16}/></button>
         </div>}
@@ -2865,6 +2887,7 @@ export default function Board({
         style={frameStyle}
         onDoubleClick={(isShape || isText) && canConnect && !connectMode ? () => setEditingId(node.id) : undefined}
         onMouseDown={(e) => {
+          if (e.button !== 0 || spaceDown || pointerTool === "pan") return;
           // Let the preview finish its click before selecting and re-rendering this box.
           if (freeCanvas && !connectMode && e.target.closest(".box-md-preview input[type=checkbox]")) return;
           handleNodeMouseDown(e, node.id);
@@ -2984,6 +3007,20 @@ export default function Board({
         </header>
 
         <div className="board-box-body" style={{ zoom: node.type === "sticky" ? undefined : scales?.content }}
+          onPointerDownCapture={node.type === "markdown" && !isGrid && canConnect && !connectMode ? e => {
+            const card = e.target.closest(".link-card");
+            if (!card || !e.isPrimary || e.button !== 0) return;
+            rootRef.current.focus({ preventScroll: true });
+            if (e.shiftKey) {
+              e.preventDefault();
+              e.stopPropagation();
+              handleNodeMouseDown(e, node.id);
+              return;
+            }
+            // Capture on the anchor so a stationary click still opens the URL.
+            card.setPointerCapture(e.pointerId);
+            startBoxDrag(e, node);
+          } : undefined}
           onMouseDownCapture={dragBody ? e => {
             // Intercept before CodeMirror starts selecting text, unless the user is already editing.
             if (e.button !== 0 || e.target.closest(".shape-editor:focus-within, button, input, select, textarea")) return;

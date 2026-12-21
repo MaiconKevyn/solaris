@@ -47,6 +47,7 @@ await withApp(async c => {
   for (const { id, x, y, width, height } of nodes) {
     const frame = box(id);
     await frame.click();
+    assert.deepEqual(await frame.evaluate(el => [el.offsetLeft, el.offsetTop]), [x, y]);
     await c.btn("Ajustar ao texto").click();
     await eventually(async () => {
       const result = (await saved()).find(n => n.id === id);

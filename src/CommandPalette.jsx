@@ -1,11 +1,14 @@
 import { t } from "../desktop/i18n.mjs";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Command, Search } from "lucide-react";
 
 export default function CommandPalette({ commands, files, onOpenFile, onClose }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
   const inputRef = useRef(null);
+  const listRef = useRef(null);
+  const listId = useId();
+  const previousFocus = useRef(document.activeElement);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -35,9 +38,34 @@ export default function CommandPalette({ commands, files, onOpenFile, onClose })
     return q ? [...matchedCmds, ...matchedFiles] : matchedCmds;
   }, [query, commands, files, onOpenFile]);
 
-  useEffect(() => {
-    setSelected(0);
-  }, [query]);
+  useLayoutEffect(() => {
+    listRef.current?.children[selected]?.scrollIntoView({ block: "nearest", container: "nearest" });
+  }, [selected, query]);
+
+  function dismiss() {
+    onClose();
+    previousFocus.current?.focus({ preventScroll: true });
+  }
+
+  function handleKey(event) {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      dismiss();
+    } else if (event.key === "Tab") {
+      event.preventDefault();
+      const option = listRef.current?.querySelector('[aria-selected=true]');
+      (event.target === inputRef.current && option ? option : inputRef.current).focus();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      inputRef.current.focus();
+      const n = items.length;
+      setSelected(i => n ? (i + (event.key === "ArrowDown" ? 1 : -1) + n) % n : 0);
+    } else if (event.key === "Enter" && event.target === inputRef.current) {
+      event.preventDefault();
+      execute(items[selected]);
+    }
+  }
 
   const execute = (item) => {
     if (!item) return;
@@ -49,12 +77,14 @@ export default function CommandPalette({ commands, files, onOpenFile, onClose })
     <div
       className="palette-backdrop"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) dismiss();
       }}
     >
       <div
         className="palette-dialog"
         role="dialog"
+        aria-modal="true"
+        onKeyDown={handleKey}
         aria-label={t("Paleta de comandos")}
       >
         <div className="palette-input-row">
@@ -64,29 +94,16 @@ export default function CommandPalette({ commands, files, onOpenFile, onClose })
             aria-label={t("Pesquisar comandos ou arquivos")}
             placeholder={t("Digite um comando ou nome de arquivo…")}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.preventDefault();
-                onClose();
-              } else if (e.key === "ArrowDown") {
-                e.preventDefault();
-                setSelected((i) => (items.length ? (i + 1) % items.length : 0));
-              } else if (e.key === "ArrowUp") {
-                e.preventDefault();
-                setSelected((i) =>
-                  items.length ? (i - 1 + items.length) % items.length : 0,
-                );
-              } else if (e.key === "Enter") {
-                e.preventDefault();
-                execute(items[selected]);
-              }
-            }}
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={listId}
+            aria-activedescendant={items[selected] ? listId + "-" + selected : undefined}
+            onChange={e => { setQuery(e.target.value); setSelected(0); }}
           />
           <kbd>ESC</kbd>
         </div>
 
-        <div className="palette-list" role="listbox">
+        <div className="palette-list" ref={listRef} id={listId} role="listbox">
           {items.map((item, idx) => {
             const Icon = item.icon || Command;
             return (
@@ -94,9 +111,11 @@ export default function CommandPalette({ commands, files, onOpenFile, onClose })
                 key={item.id}
                 type="button"
                 role="option"
+                id={listId + "-" + idx}
+                tabIndex={idx === selected ? 0 : -1}
                 aria-selected={idx === selected}
                 className={"palette-item" + (idx === selected ? " active" : "")}
-                onMouseEnter={() => setSelected(idx)}
+                onMouseMove={() => { if (idx !== selected && document.activeElement === inputRef.current) setSelected(idx); }}
                 onClick={() => execute(item)}
               >
                 <Icon size={15} />

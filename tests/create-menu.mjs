@@ -48,3 +48,26 @@ await withApp(async c => {
   }
   console.log("OK · menu +, teclado, pasta, Markdown, importação e três layouts");
 });
+
+await withApp(async c => {
+  await c.write("Ideia.md", "# Ideia");
+  const p = await c.launch();
+  await c.size(780, 540);
+  const trigger = c.btn("Paleta de comandos (⌘P)");
+  await trigger.click();
+  const input = p.locator(".palette-input-row input");
+  await input.press("ArrowUp");
+  const last = p.getByRole("option").last();
+  await eventually(async () => {
+    assert.equal(await input.getAttribute("aria-activedescendant"), await last.getAttribute("id"));
+    const list = await p.locator(".palette-list").boundingBox();
+    const item = await last.boundingBox();
+    assert.ok(item.y >= list.y && item.y + item.height <= list.y + list.height + 1);
+  });
+  await p.keyboard.press("Tab");
+  assert.ok(await last.evaluate(el => el.matches(":focus")));
+  await p.keyboard.press("Escape");
+  assert.equal(await input.count(), 0);
+  assert.ok(await trigger.evaluate(el => el.matches(":focus")));
+  console.log("OK · paleta compacta, opção visível, Tab, Escape e retorno do foco");
+});
