@@ -71,9 +71,15 @@ export default function ShapeEditor({ node, editorRef, setSession, update, finis
       });
       view.focus();
     }
+    function focusAt(x, y) {
+      if (!view.dom.isConnected) return;
+      const anchor = view.posAtCoords({ x, y }, false) ?? view.state.doc.length;
+      view.dispatch({ selection: { anchor } });
+      view.focus();
+    }
     function publish(state) {
       const { from, to } = state.selection.main;
-      setSession({ id, from, to, format, toggleList });
+      setSession({ id, from, to, format, toggleList, focusAt });
     }
     const view = new EditorView({
       parent: editorRef.current,

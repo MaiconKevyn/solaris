@@ -3056,6 +3056,13 @@ nav.drag-over-root {
 .board-box.overview-grab:active {
   cursor: grabbing;
 }
+.board-box.overview-grab .sticky-body:not(:focus-within) :is(.shape-editor, .cm-scroller, .sticky-text) {
+  cursor: inherit;
+  user-select: none;
+}
+.board-box.overview-grab .box-image-stage img {
+  -webkit-user-drag: none;
+}
 .board-box.multi-selected {
   border-color: var(--accent);
   box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 34%, transparent), 0 8px 22px #0000001c;

@@ -1189,7 +1189,7 @@ export default function Board({
       if (!act || !prev || (act.x === e.clientX && act.y === e.clientY)) return;
       const dx = (e.clientX - act.startX) / act.zoom;
       const dy = (e.clientY - act.startY) / act.zoom;
-      if (!act.moved && Math.hypot(dx, dy) < (act.title ? 3 : 1)) return;
+      if (!act.moved && Math.hypot(dx, dy) < (act.dragThreshold ?? 1)) return;
       act.moved = true;
       act.x = e.clientX;
       act.y = e.clientY;
@@ -1232,7 +1232,7 @@ export default function Board({
       frame.flush(e.type === "pointerup" ? e : undefined);
       interactionRef.current = null;
       if (!act.moved) {
-        if (act.editOnClick && e.type === "pointerup") act.title.focus({ preventScroll: true });
+        if (e.type === "pointerup") act.editOnClick?.(act.startX, act.startY);
         return;
       }
       setUndoStack((u) => [...u.slice(-39), act.snapshot]);
@@ -1667,7 +1667,7 @@ export default function Board({
     }
   };
 
-  const startBoxDrag = (e, node, forceGroup = false) => {
+  const startBoxDrag = (e, node, editBody) => {
     if (connectMode || pointerTool !== "select" || spaceDown) return;
     if (e.button !== 0) return;
     // An unfocused title doubles as a grab area. Keep native text selection while editing.
@@ -1677,12 +1677,13 @@ export default function Board({
     e.preventDefault();
     e.stopPropagation();
     const curSel = selectedIdsRef.current;
-    const titleGesture = title ? { title, editOnClick: curSel.has(node.id) } : {};
-    const isGroup = (forceGroup || curSel.size > 1) && curSel.has(node.id);
+    const edit = title ? () => title.focus({ preventScroll: true }) : editBody;
+    const isGroup = curSel.size > 1 && curSel.has(node.id);
     if (!isGroup) {
       setSelectedIds(new Set([node.id]));
       interactionRef.current = {
-        ...titleGesture,
+        editOnClick: curSel.has(node.id) ? edit : undefined,
+        dragThreshold: title || node.type === "sticky" || node.type === "image" ? 3 / zoomRef.current : 1,
         kind: "drag",
         id: node.id,
         startX: e.clientX,
@@ -1695,7 +1696,6 @@ export default function Board({
       };
     } else {
       interactionRef.current = {
-        ...titleGesture,
         kind: "group-drag",
         startX: e.clientX,
         startY: e.clientY,
@@ -1738,7 +1738,7 @@ export default function Board({
   }
   const switchLayout = (nextLayout) => {
     canvasOptions?.closest("[popover]")?.hidePopover();
-    if (isShapeTool(pointerTool) || pointerTool === "freeText") chooseTool("select");
+    if (nextLayout === "canvas" || isShapeTool(pointerTool) || pointerTool === "freeText") chooseTool("select");
     if (nextLayout === board.layout) {
       if (inMap) showNav(false);
       return;
@@ -2838,6 +2838,7 @@ export default function Board({
         setEditingId(node.id);
       },
     };
+    const dragBody = !isGrid && canConnect && !connectMode && (node.type === "sticky" || node.type === "image");
     const easyGrabBody = !framing && !isGrid && (isMultiSelected || (zoom < 0.75 && node.type !== "sticky"));
 
     return (
@@ -2847,7 +2848,7 @@ export default function Board({
           "board-box" +
           (isSelected ? " selected" : "") +
           (isMultiSelected ? " multi-selected" : "") +
-          (easyGrabBody ? " overview-grab" : "") +
+          (dragBody || easyGrabBody ? " overview-grab" : "") +
           (isConnectSource ? " connect-source" : "")
         }
         data-node-id={node.id}
@@ -2863,7 +2864,7 @@ export default function Board({
           // Let the preview finish its click before selecting and re-rendering this box.
           if (freeCanvas && !connectMode && e.target.closest(".box-md-preview input[type=checkbox]")) return;
           handleNodeMouseDown(e, node.id);
-          if ((isShape || isText) ? !isGrid && !e.shiftKey : easyGrabBody) startBoxDrag(e, node, isMultiSelected);
+          if (!e.shiftKey && ((isShape || isText) ? !isGrid : easyGrabBody)) startBoxDrag(e, node);
         }}
       >
         {isText ? (
@@ -2978,7 +2979,18 @@ export default function Board({
           {freeCanvas && deleteButton}
         </header>
 
-        <div className="board-box-body" style={{ zoom: node.type === "sticky" ? undefined : scales?.content }}>
+        <div className="board-box-body" style={{ zoom: node.type === "sticky" ? undefined : scales?.content }}
+          onMouseDownCapture={dragBody ? e => {
+            // Intercept before CodeMirror starts selecting text, unless the user is already editing.
+            if (e.button !== 0 || e.target.closest(".shape-editor:focus-within, button, input, select, textarea")) return;
+            if (e.shiftKey) {
+              e.preventDefault();
+              e.stopPropagation();
+              handleNodeMouseDown(e, node.id);
+              return;
+            }
+            startBoxDrag(e, node, stickySession?.id === node.id ? stickySession.focusAt : undefined);
+          } : undefined}>
           {(annotating || node.annotations?.length > 0) && <AnnotationLayer className="board-box-ink"
             settings={annotationTools.settings} items={node.annotations} editing={annotating && !spaceDown}
             onChange={(items, history = true) => updateNode(node.id, { annotations: items }, history)} />}

@@ -55,6 +55,7 @@ Abra um desenho ou use o lápis de uma cena incorporada no quadro. Ao selecionar
 ## Estudar com o PDF e o quadro
 
 - Clique em **+** ao lado de **Arquivos** ou com o botão direito em uma pasta. Escolha **Novo Canvas** para o Canvas Livre, **Novo Board** para a Grade Bento ou **Novo Scroll (Páginas)** para páginas em sequência vertical. Os três usam o formato `.sboard`. Você pode alternar entre Canvas Livre, Grade Bento e Páginas no mesmo arquivo.
+- No **Canvas Livre** e em **Páginas**, arraste imagens e post-its pelo próprio conteúdo. Para editar um post-it, clique uma vez para selecionar e outra no ponto onde quer escrever. Durante a edição, arraste para selecionar texto e pressione **Esc** para voltar a mover o post-it.
 - Em **Selecionar**, passe o mouse sobre um box e arraste um dos quatro pontos até outro box. Solte em uma área vazia para criar um box já conectado. Também é possível clicar em **Conectar boxes** e escolher a origem e o destino.
 - Clique na linha ou no texto da conexão para editar o rótulo, o traçado, as setas, a cor e a espessura ou para excluir a conexão.
 - A barra à esquerda do **Canvas Livre** permite selecionar, mover a tela, conectar boxes, anotar e apagar traços. Para ampliar o espaço, recolha a barra de arquivos. A seta ao lado do título abre as opções de visualização e as abas.

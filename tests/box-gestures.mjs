@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { withApp, eventually } from "./app-fixture.mjs";
 
@@ -132,4 +133,69 @@ await withApp(async c => {
   await reopened.evaluate(() => document.fonts.ready);
   await eventually(async () => assert.equal(await restored.evaluate(el => parseFloat(getComputedStyle(el).fontSize)), fitted));
   console.log("OK · nove formatos compactos, post-it em 1 × 1, ampliação, desfazer, refazer e reabertura");
+});
+
+await withApp(async c => {
+  const file = "Canvas.sboard";
+  await c.write(file, JSON.stringify({
+    layout: "canvas",
+    nodes: [
+      { id: "post", type: "sticky", title: "Post-it", text: "Sol e chuva", x: 60, y: 145, width: 265, height: 205 },
+      { id: "photo", type: "image", title: "", customTitle: true, file: "Foto.png", x: 465, y: 145, width: 340, height: 300 },
+    ],
+    edges: [{ id: "link", fromNode: "photo", toNode: "post" }],
+  }));
+  await c.write("Foto.png", await readFile(new URL("../build/icon.png", import.meta.url)));
+  const p = await c.launch();
+  await c.size(1380, 850);
+  await c.open(file);
+  const post = p.locator('[data-node-id="post"]');
+  const photo = p.locator('[data-node-id="photo"]');
+  const text = post.locator(".sticky-text");
+  const drag = async (box, target, dx, dy) => {
+    const before = await box.boundingBox();
+    const r = await target.boundingBox();
+    const x = Math.round(r.x + r.width / 2), y = Math.round(r.y + r.height / 2);
+    await p.mouse.move(x, y);
+    await p.mouse.down();
+    await p.mouse.move(x + dx, y + dy, { steps: 8 });
+    await p.mouse.up();
+    await eventually(async () => assert.deepEqual(await box.boundingBox(),
+      { ...before, x: before.x + dx, y: before.y + dy }), 1500);
+  };
+  await c.btn("Mão").click();
+  await c.btn("Grade Bento").click();
+  await c.btn("Canvas Livre").click();
+  await p.locator('.canvas-rail button:first-child[aria-pressed=true]').waitFor();
+  await photo.locator("img").waitFor();
+  await drag(photo, photo.locator("img"), 55, 35);
+  await drag(post, text, 45, 30);
+  await drag(post, text.locator(".cm-line"), 20, 15);
+  assert.equal(await text.evaluate(el => el.matches(":focus")), false);
+  await p.keyboard.press("Meta+z");
+  await eventually(async () => assert.equal(await post.evaluate(el => el.offsetLeft), 105));
+  await photo.click();
+  await text.click();
+  assert.equal(await text.evaluate(el => el.matches(":focus")), false);
+  const point = await text.locator(".cm-line").evaluate(el => {
+    const range = document.createRange();
+    range.setStart(el.firstChild, 3);
+    range.collapse(true);
+    const r = range.getBoundingClientRect();
+    return [r.left, r.top + r.height / 2];
+  });
+  await p.mouse.click(...point);
+  assert.equal(await text.evaluate(el => el.matches(":focus")), true);
+  await p.keyboard.insertText("!");
+  await p.keyboard.press("Escape");
+  await drag(post, text, 10, 25);
+  await c.close();
+  const saved = JSON.parse(await c.read(file));
+  assert.equal(saved.nodes[0].text, "Sol! e chuva");
+  assert.deepEqual(saved.nodes.map(n => [n.x, n.y]), [[115, 200], [520, 180]]);
+  assert.equal(saved.edges.length, 1);
+  const reopened = await c.launch();
+  await reopened.locator(".sticky-text").waitFor();
+  assert.equal(await reopened.locator(".sticky-text").textContent(), "Sol! e chuva");
+  console.log("OK · arraste pelo conteúdo, seleção, edição no segundo clique, desfazer e reabertura");
 });
