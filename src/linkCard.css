@@ -132,7 +132,7 @@ button.create-card:hover { background: color-mix(in srgb, var(--accent) 17%, var
 .note-media-head:has(.create-card) a { flex: 1 1 140px; }
 .note-media-head .create-card { padding: 4px 7px; }
 
-.prose a.link-card[data-inline] {
+.prose:not(.compact) a.link-card[data-inline] {
   display: inline-flex;
   vertical-align: middle;
   width: min(300px, 95%);
@@ -239,10 +239,50 @@ button.create-card:hover { background: color-mix(in srgb, var(--accent) 17%, var
 .card-dialog .card-cover input { width: auto; }
 
 .markdown-panes { display: flex; flex: 1; min-height: 0; min-width: 0; }
-.markdown-source { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.markdown-panes.mode-split .box-md-preview {
+  container-type: inline-size;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 14px 18px 24px;
+  .prose {
+    font-size: clamp(14px, 13px + .45cqi, var(--reading-size));
+    line-height: 1.6;
+  }
+  .prose > :first-child { margin-top: 0; }
+  .prose :is(ol, ul) { padding-inline-start: 1.6em; }
+  .prose li + li { margin-top: .4em; }
+  .editable-card, .prose a.link-card { max-width: none; }
+  @container (width < 240px) {
+    .prose a.link-card:not([data-inline]) {
+      flex-direction: column;
+      align-items: stretch;
+      .link-card-art { width: 100%; min-height: 58px; }
+      .link-card-copy strong { display: block; }
+    }
+  }
+  /* A reference inside a sentence should not break the paragraph into rows. */
+  .editable-card:has(> [data-inline]) {
+    display: inline-block;
+    vertical-align: middle;
+    max-width: 100%;
+    margin: 2px 0;
+    .edit-card { top: 0; left: 0; }
+  }
+  .prose a.link-card[data-inline] {
+    gap: 6px;
+    padding: 3px 7px 3px 3px;
+    border-radius: 7px;
+    font-size: .9em;
+    .link-card-art { width: 22px; height: 22px; min-height: 0; border-radius: 4px; }
+    .link-card-art svg { width: 15px; }
+    .link-card-copy strong { font-weight: 500; display: block; }
+    .link-card-copy > span { display: none; }
+  }
+}
+.markdown-source { display: flex; flex-direction: column; min-width: 0; min-height: 0; container-type: inline-size; }
 .markdown-source .box-textarea {
   min-height: 0;
-  font: 12.5px/1.55 ui-monospace, Menlo, monospace;
+  font: clamp(12.5px, 11px + .4cqi, 14px)/1.55 ui-monospace, Menlo, monospace;
   overflow-wrap: anywhere;
   overscroll-behavior: contain;
 }

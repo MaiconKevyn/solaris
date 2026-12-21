@@ -60,7 +60,7 @@ export function shiftColumnDivider(widths, index, delta) {
 
 // Preserve the exact link source (including its local image and query string).
 // A card on its own list line takes the marker and checkbox with it.
-function cardBlock(text, { start, end }) {
+export function cardBlock(text, { start, end }) {
   const line = text.lastIndexOf("\n", start - 1) + 1;
   const next = text.indexOf("\n", end);
   const limit = next < 0 ? text.length : text[next - 1] === "\r" ? next - 1 : next;

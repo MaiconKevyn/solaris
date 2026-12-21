@@ -1,4 +1,5 @@
 import LinkCard, { CreateCard } from "./LinkCard";
+import { cardBlock } from "./boardMarkdown.mjs";
 import { containsImage, linkCaption, webUrl } from "./linkFormat.mjs";
 import { youtubeVideo } from "../desktop/youtube.mjs";
 import { useLanguage } from "./useLanguage";
@@ -541,11 +542,14 @@ function NoteLink({ href, children, title, node }) {
       const photo = node.children[0]?.tagName === "img" && node.children[0].properties.src;
       const parts = React.Children.toArray(children);
       const label = textFromChildren(children);
+      const range = (compact || editCard) && node.position && sourceRange(node.position);
+      // Consecutive cards may share a paragraph but each have their own line.
+      const inline = compact ? range && !cardBlock(range.source, range).line : !node.properties["data-standalone"];
       return <LinkCard key={href} vault={vault} url={url} notify={notify}
         photo={photo && parts.shift()}
-        range={editCard && node.position && sourceRange(node.position)}
+        range={range}
         edit={editCard && node.position && (() => editCard(node.position, { url, label, photo }))}
-        inline={!compact && !node.properties["data-standalone"]}>{parts}</LinkCard>;
+        inline={inline}>{parts}</LinkCard>;
     }
   }
   const video = external && youtubeVideo(href);

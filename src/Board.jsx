@@ -386,9 +386,10 @@ function fitsFrame(el) {
 }
 
 // Only the text surface scales. The toolbar, editor selection and saved zoom stay intact.
-function FittedBoxText({ text, zoom, editing, children }) {
+function FittedBoxText({ text, zoom, editing, scrollable, children }) {
   const frame = useRef(null);
   useLayoutEffect(() => {
+    if (scrollable) return;
     const viewport = frame.current;
     const surface = viewport.firstElementChild;
     const content = surface.firstElementChild;
@@ -415,7 +416,10 @@ function FittedBoxText({ text, zoom, editing, children }) {
       content.removeEventListener("load", fit, true);
       document.fonts.removeEventListener("loadingdone", fit);
     };
-  }, [text, zoom, editing]);
+  }, [text, zoom, editing, scrollable]);
+  // Split is a reading surface. Keep the chosen zoom and native scroll position
+  // even when the source changes or card thumbnails finish loading.
+  if (scrollable) return children;
   return (
     <div className="box-text-frame" ref={frame}>
       <div className="box-text-surface">{children}</div>
@@ -913,7 +917,7 @@ export default function Board({
       const layout = boardRef.current?.layout;
       if (layout === "grid") return;
       // Ignore wheel inside scrollable box content unless it is at its scroll boundary
-      const innerScroll = e.target?.closest?.(".box-markdown-body, .box-textarea, .box-html-editor, .code-box-pre, .latex-box-preview .tex-pages");
+      const innerScroll = e.target?.closest?.(".mode-split .box-md-preview, .box-textarea, .box-html-editor, .code-box-pre, .latex-box-preview .tex-pages");
       if (innerScroll && (innerScroll.scrollHeight > innerScroll.clientHeight + 2 ||
           (e.shiftKey && innerScroll.scrollWidth > innerScroll.clientWidth))) return;
 
@@ -3302,7 +3306,7 @@ export default function Board({
                       },
                     } : undefined;
                     return <div className="markdown-cell" key={index} data-column={index}>
-                      <FittedBoxText text={editing ? draft : text} editing={editing} zoom={node.markdownZoom}>
+                      <FittedBoxText text={editing ? draft : text} editing={editing} zoom={node.markdownZoom} scrollable={split}>
                         {editing ? editor : (
                           <div className="box-md-preview" style={{ "--note-zoom": node.markdownZoom }}
                             data-cover={node.cardCover && columns.length === 1 || undefined} {...events}>
