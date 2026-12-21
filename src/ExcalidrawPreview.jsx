@@ -179,7 +179,13 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
     if (!target || !hostRef.current?.contains(target)) return;
     const textTarget = target.dataset.sceneType === "text";
     if (gesture === "inline" && !textTarget) return;
-    if (gesture === "click" && textTarget) return;
+    if (gesture === "click" && textTarget) {
+      if (pointer.current?.focused !== target) {
+        target.focus({ preventScroll: true });
+        return;
+      }
+      gesture = "inline";
+    }
     if (!keyboard && gesture !== "colors" && pointer.current) {
       const start = pointer.current;
       if (!start.allowed || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) return;
@@ -207,7 +213,9 @@ const ExcalidrawPreview = memo(function ExcalidrawPreview({
         ref={hostRef}
         title={interactive && allowQuickEdit ? t("Dois cliques no texto para corrigir. Clique na forma ou use o botão direito para mudar as cores.") : undefined}
         data-quick-edit={interactive && allowQuickEdit || undefined}
-        onPointerDown={e => { pointer.current = { x: e.clientX, y: e.clientY, allowed: allowQuickEdit }; }}
+        onPointerDown={e => {
+          pointer.current = { x: e.clientX, y: e.clientY, allowed: allowQuickEdit, focused: document.activeElement };
+        }}
         onClick={e => edit(e, "click")}
         onDoubleClick={e => edit(e, "inline")}
         onContextMenu={e => edit(e, "colors")}

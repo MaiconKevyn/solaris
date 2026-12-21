@@ -1,3 +1,5 @@
+import { markPreviewSource, previewCaret } from "./previewCaret";
+import { useCellDrag } from "./notebookCellDrag";
 import { DocumentZoom, ToolSlot } from "./DocumentShell";
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -18,6 +20,7 @@ import {
   Eraser,
   FileText,
   FlaskConical,
+  GripVertical,
   LoaderCircle,
   Pencil,
   Play,
@@ -86,10 +89,13 @@ function Tool({ icon: Icon, label, text, ...props }) {
   );
 }
 
-function focusCell(id) {
+function focusCell(id, offset) {
   requestAnimationFrame(() => {
     const cell = document.getElementById("cell-" + id);
-    (cell?.querySelector(".cm-content,textarea") || cell)?.focus({ preventScroll: true });
+    const editor = cell?.querySelector(".cm-content,textarea");
+    (editor || cell)?.focus({ preventScroll: true });
+    if (Number.isInteger(offset) && editor instanceof HTMLTextAreaElement)
+      editor.setSelectionRange(offset, offset);
     cell?.scrollIntoView({ block: "nearest" });
   });
 }
@@ -140,6 +146,7 @@ export default function Notebook(props) {
     () => new Map(position?.selection ? [[selected, { selection: position.selection }]] : []),
   );
   const actions = useRef(null);
+  const reorder = useCellDrag();
   let handlers = null;
   useLayoutEffect(() => { actions.current = handlers; });
   const [outputScroll] = useState(() => new WeakMap());
@@ -892,14 +899,19 @@ export default function Notebook(props) {
         className="nb-scroll"
         ref={scroll}
         onPasteCapture={transferImages}
+        onDragStartCapture={reorder.start}
+        onDragEndCapture={reorder.clear}
         onDragOverCapture={(e) => {
+          if (reorder.handle(e, cells, !reader && !locked && move)) return;
           if (e.dataTransfer.types.includes("Files")) {
             e.preventDefault();
             e.stopPropagation();
             e.dataTransfer.dropEffect = reader || locked ? "none" : "copy";
           }
         }}
-        onDropCapture={transferImages}
+        onDropCapture={e => {
+          if (!reorder.handle(e, cells, !reader && !locked && move)) transferImages(e);
+        }}
       >
         {laser.layer}
         <div className="nb-sheet" data-layout={layout} style={{ zoom }}>
@@ -1039,11 +1051,21 @@ const Cell = memo(function Cell({
   const preview = markdown && !editing && source.length > 0;
   const image = preview && standaloneImage(cell);
   const placeholder = markdown && !source && cell.metadata?.solaris_image === true;
-  const toggle = () => {
+  const press = useRef(null);
+  const decorate = useMemo(() => {
+    const format = headings && bookMarkup(headings);
+    if (reader) return format;
+    if (!format) return markPreviewSource;
+    return (root, lines) => {
+      markPreviewSource(root, lines);
+      format(root, lines);
+    };
+  }, [reader, headings]);
+  const toggle = (offset) => {
     if (reader || locked) return;
     actions.current.edit(preview ? id : null);
     actions.current.select(id);
-    if (preview) focusCell(id);
+    if (preview) focusCell(id, offset);
   };
   return (
     <section
@@ -1086,7 +1108,7 @@ const Cell = memo(function Cell({
               icon={preview ? Pencil : Check}
               disabled={locked}
               label={preview ? t("Editar Markdown") : t("Visualizar Markdown")}
-              onClick={toggle}
+              onClick={() => toggle()}
             />
           ) : (
             <FileText size={15} />
@@ -1139,18 +1161,31 @@ const Cell = memo(function Cell({
         ) : image ? (
           <button
             type="button"
-            className="nb-image"
+            className="nb-image" draggable={!reader && !locked}
             aria-label={t("Ampliar imagem")}
             disabled={locked}
             onClick={() => actions.current.openStage([{ cell: id }])}
           >
-            <img src={image.url} alt={image.alt} decoding="async" />
+            <img draggable={reader} src={image.url} alt={image.alt} decoding="async" />
           </button>
         ) : preview ? (
-          <div data-nb-text="markdown" onDoubleClick={highlighting ? undefined : toggle}>
+          <div data-nb-text="markdown" tabIndex={reader ? undefined : -1}
+            onMouseDown={e => {
+              press.current = !reader && !locked && !highlighting && e.button === 0 &&
+                !e.target.closest("a, button, input, select, [role=button]") &&
+                !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey
+                ? { again: e.currentTarget === document.activeElement, x: e.clientX, y: e.clientY } : null;
+            }}
+            onClick={e => {
+              const start = press.current;
+              press.current = null;
+              if (!start || highlighting || e.defaultPrevented || Math.hypot(e.clientX - start.x, e.clientY - start.y) >= 3) return;
+              if (e.detail !== 2 && (!start.again || !window.getSelection().isCollapsed)) return;
+              toggle(previewCaret(e.currentTarget, "markdown", source, start.x, start.y));
+            }}>
             <Preview
               attachments={cell.attachments}
-              decorate={headings && bookMarkup(headings)}
+              decorate={decorate}
               text={source}
               dark={isDark}
               file={file}
@@ -1164,6 +1199,13 @@ const Cell = memo(function Cell({
         ) : (
           <textarea
             className="nb-text"
+            onKeyDown={e => {
+              if (e.key === "Escape" && !e.nativeEvent.isComposing && markdown && source) {
+                e.stopPropagation();
+                actions.current.edit(null);
+                e.currentTarget.closest(".nb-cell").focus({ preventScroll: true });
+              }
+            }}
             aria-label={markdown ? "Markdown" : "Raw"}
             placeholder={markdown ? t("Markdown ou ⌘V para colar uma imagem") : "Raw"}
             readOnly={locked || reader}
@@ -1173,6 +1215,9 @@ const Cell = memo(function Cell({
         )}
         {!reader && (
           <div className="nb-tools">
+            {!locked && <span draggable className="nb-grip" title={t("Arrastar para mover célula")}>
+              <GripVertical size={15}/>
+            </span>}
             {!cell.attachments && (markdown || code) && (
               <Tool
                 icon={code ? FileText : Code2}

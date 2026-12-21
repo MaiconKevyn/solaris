@@ -19,6 +19,90 @@ export function VectorMark({ item }) {
     style={highlight ? { mixBlendMode: "multiply" } : undefined} />;
 }
 
+// Keep drag previews local. One release produces one undo entry, in document
+// coordinates even when the page is zoomed or the HTML frame has scrolled.
+function TextAnnotation({ item, editing, autoFocus, noteLabel, change, remove }) {
+  const drag = useRef(null);
+  const [position, setPosition] = useState(null);
+  const field = useRef(null);
+
+  function start(e) {
+    if (!editing || e.button !== 0 || !e.isPrimary || e.target.closest("button")) return;
+    e.stopPropagation();
+    if (e.target === field.current && document.activeElement === field.current) return;
+    e.preventDefault();
+    const host = e.currentTarget;
+    const svg = host.closest("svg");
+    const inverse = host.closest("g").getScreenCTM().inverse();
+    const bounds = svg.getBoundingClientRect();
+    const corner = new DOMPoint(bounds.right, bounds.bottom).matrixTransform(inverse);
+    drag.current = {
+      pointer: e.pointerId, start: new DOMPoint(e.clientX, e.clientY), inverse,
+      edit: document.activeElement === host, moved: false,
+      maxX: Math.max(0, corner.x - host.offsetWidth), maxY: Math.max(0, corner.y - host.offsetHeight),
+    };
+    host.focus({ preventScroll: true });
+    host.setPointerCapture(e.pointerId);
+  }
+
+  function move(e) {
+    const d = drag.current;
+    if (!d || d.pointer !== e.pointerId) return;
+    const dx = e.clientX - d.start.x, dy = e.clientY - d.start.y;
+    if (!d.moved && Math.hypot(dx, dy) < 3) return;
+    d.moved = true;
+    const delta = new DOMPoint(dx, dy, 0, 0).matrixTransform(d.inverse);
+    const next = {
+      x: Math.max(0, Math.min(d.maxX, item.x + delta.x)),
+      y: Math.max(0, Math.min(d.maxY, item.y + delta.y)),
+    };
+    setPosition(next);
+    return next;
+  }
+
+  function cancel() {
+    drag.current = null;
+    setPosition(null);
+  }
+
+  function finish(e) {
+    const d = drag.current;
+    if (!d || d.pointer !== e.pointerId) return;
+    const next = move(e);
+    cancel();
+    if (next) {
+      if (item.x !== next.x || item.y !== next.y) change(next, true);
+    } else if (d.edit) {
+      const caret = document.caretPositionFromPoint(d.start.x, d.start.y);
+      const offset = caret?.offsetNode === field.current ? caret.offset : item.text.length;
+      field.current.focus({ preventScroll: true });
+      field.current.setSelectionRange(offset, offset);
+    }
+  }
+
+  return <foreignObject x={position?.x ?? item.x} y={position?.y ?? item.y}
+    width="190" height="90" className="annotation-note-host">
+    <div className={"pdf-text-note" + (editing ? " editable" : "")} tabIndex={editing ? -1 : undefined}
+      onPointerDown={start} onPointerMove={move} onPointerUp={finish}
+      onLostPointerCapture={cancel} onPointerCancel={cancel}
+      onKeyDown={e => {
+        if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+        e.stopPropagation();
+        cancel();
+        if (e.target === field.current) e.currentTarget.focus({ preventScroll: true });
+        else e.currentTarget.blur();
+      }}>
+      {editing ? <>
+        <textarea ref={field} aria-label={t(noteLabel)} autoFocus={autoFocus} rows={2}
+          placeholder={t("Digite uma anotação…")} style={{ color: item.color }} value={item.text}
+          onChange={e => change({ text: e.target.value }, false)} />
+        <button type="button" className="pdf-note-del" title={t("Remover nota")} aria-label={t("Remover nota")}
+          onClick={remove}>×</button>
+      </> : item.text && <div className="pdf-note-read" style={{ color: item.color }}>{item.text}</div>}
+    </div>
+  </foreignObject>;
+}
+
 export default function AnnotationLayer({ settings, items = [], editing, onChange, viewBox, transform,
   className = "", noteLabel = "Anotação de texto", onWheel }) {
   const group = useRef(null);
@@ -26,6 +110,7 @@ export default function AnnotationLayer({ settings, items = [], editing, onChang
   const [draft, setDraft] = useState(null);
   const [erased, setErased] = useState(null);
   const newNote = useRef(null);
+  React.useLayoutEffect(() => { newNote.current = null; }, [items]);
   const tool = settings.tool;
   const point = e => {
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(group.current.getScreenCTM().inverse());
@@ -109,17 +194,10 @@ export default function AnnotationLayer({ settings, items = [], editing, onChang
     onDoubleClick={e => { if (editing) e.stopPropagation(); }}>
     <g ref={group} transform={transform}>
       {(draft ? [...items, draft] : items).filter(i => !erased?.has(i.id)).map(item => item.kind === "text"
-        ? <foreignObject key={item.id} x={item.x} y={item.y} width="190" height="90" className="annotation-note-host">
-            <div className={"pdf-text-note" + (editing ? " editable" : "")}>
-              {editing ? <>
-                <textarea aria-label={t(noteLabel)} autoFocus={item.id === newNote.current} rows={2}
-                  placeholder={t("Digite uma anotação…")} style={{ color: item.color }} value={item.text}
-                  onChange={e => onChange(items.map(i => i.id === item.id ? { ...i, text: e.target.value } : i), false)} />
-                <button type="button" className="pdf-note-del" title={t("Remover nota")} aria-label={t("Remover nota")}
-                  onClick={() => onChange(items.filter(i => i.id !== item.id))}>×</button>
-              </> : item.text && <div className="pdf-note-read" style={{ color: item.color }}>{item.text}</div>}
-            </div>
-          </foreignObject>
+        ? <TextAnnotation key={item.id} item={item} editing={editing} noteLabel={noteLabel}
+            autoFocus={item.id === newNote.current}
+            change={(patch, history) => onChange(items.map(i => i.id === item.id ? { ...i, ...patch } : i), history)}
+            remove={() => onChange(items.filter(i => i.id !== item.id))} />
         : <VectorMark key={item.id} item={item} />)}
     </g>
   </svg>;

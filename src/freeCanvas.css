@@ -236,7 +236,6 @@
 }
 .free-canvas .board-box.selected[data-tiny] .box-resize-handle[data-direction] { margin: 0; }
 .free-canvas .board-box.selected[data-tiny] .box-resize-handle::before { display: none; }
-.free-canvas .board-box-head.draggable .box-title-input:not(:focus) { cursor: grab; }
 /* A PDF iframe may receive the pointer before its parent gets a hover event. */
 .free-canvas .board-box:has(iframe) .connection-port { pointer-events: auto; }
 .free-canvas .connection-port { width: 11px; height: 11px; border-width: 2px; }

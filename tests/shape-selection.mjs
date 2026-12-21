@@ -90,7 +90,9 @@ await withApp(async c => {
   await p.keyboard.insertText("Lua");
   await editor.press("Escape");
   assert.deepEqual(await parts.last().evaluate(style), ["Lua", ...expected.slice(1)]);
+  await p.locator(".board-viewport").click({ position: { x: 15, y: 15 } });
   await box.click();
+  assert.equal(await editor.count(), 0);
   await button("Negrito").click();
   assert.equal(await parts.first().evaluate(el => getComputedStyle(el).fontWeight), "700");
   assert.equal(await parts.first().evaluate(el => getComputedStyle(el).fontStyle), "normal");

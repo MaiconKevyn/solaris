@@ -80,10 +80,10 @@ export function resizeBoardText(node, nodes, direction, dx, dy, maxWidth, leftEd
   return best;
 }
 
-export function BoardText({ node, edit, update, finish }) {
+export function BoardText({ node, edit, editorRef, update, finish }) {
   const style = typography(node);
-  if (!edit) return <div style={{ ...style, padding: "2px 3px", pointerEvents: "none" }}>{node.title}</div>;
-  return <textarea className="board-text-editor" autoFocus aria-label={t("Texto")}
+  if (!edit) return <div style={{ ...style, padding: "2px 3px" }}>{node.title}</div>;
+  return <textarea ref={editorRef} className="board-text-editor" autoFocus aria-label={t("Texto")}
     placeholder={t("Texto")} style={style} value={node.title}
     onFocus={e => e.target.select()} onBlur={finish}
     onChange={e => update({ title: e.target.value })}

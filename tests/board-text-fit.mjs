@@ -64,6 +64,15 @@ await withApp(async c => {
     await eventually(async () => assert.ok((await saved()).find(n => n.id === id).width < 90));
     await check(frame);
   }
+  for (const { id } of nodes) {
+    const frame = box(id);
+    await frame.hover();
+    assert.ok(await frame.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return !document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+        .closest(".connection-port, .box-resize-handle");
+    }), id);
+  }
   await box("label").dblclick();
   await box("label").locator(".shape-title").waitFor();
   await check(box("label"));

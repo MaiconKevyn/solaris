@@ -384,7 +384,8 @@ try {
   await page.mouse.click(wordPoint.x, wordPoint.y);
   assert.equal(await quickEditor.count(), 0);
   assert.equal(await inline.count(), 0);
-  await page.mouse.dblclick(wordPoint.x, wordPoint.y);
+  await page.mouse.move(10, 10);
+  await page.mouse.click(wordPoint.x, wordPoint.y);
   await inline.waitFor();
   assert.equal(await quickEditor.count(), 0);
   assert.equal(await overlay.count(), 0);

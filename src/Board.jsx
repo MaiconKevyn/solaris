@@ -1,3 +1,4 @@
+import { previewCaret, markPreviewSource } from "./previewCaret";
 import { StickyPaper, StickyToolbar, stickyStyle } from "./StickyNote";
 import { ColorField } from "./StyleControls";
 import { DocumentZoom } from "./DocumentShell";
@@ -416,7 +417,7 @@ function BoxMarkdown({ id, update, select, ...props }) {
     select(new Set([id]));
     update(id, { text: toggleTask(source, line) }, true);
   }, [id, update, select]);
-  return <Preview {...props} onTask={update ? toggle : undefined} compact />;
+  return <Preview {...props} decorate={markPreviewSource} onTask={update ? toggle : undefined} compact />;
 }
 
 function BoardCode({ node, update, editing, previewEvents, editorRef, isGrid }) {
@@ -563,9 +564,19 @@ export default function Board({
   const [editingId, setEditingId] = useState(null);
   const textEditor = useRef(null);
   const previewPress = useRef(null);
-  const draggedBox = useRef(false);
+  const suppressClick = useRef(false);
+  const pointerStart = useRef(null);
+  const pendingCaret = useRef(null);
+  useLayoutEffect(() => {
+    const pending = pendingCaret.current;
+    if (!pending || pending.id !== editingId) return;
+    if (pending.point && shapeSession?.id !== editingId) return;
+    pendingCaret.current = null;
+    if (pending.point) shapeSession.focusAt(...pending.point);
+    else textEditor.current?.setSelectionRange(pending.offset, pending.offset);
+  }, [editingId, shapeSession]);
   useEffect(() => {
-    if (!editingId || !textEditor.current) return;
+    if (!editingId || !textEditor.current || textEditor.current.matches(".board-text-editor")) return;
     // Capture clicks even when the canvas or another box consumes the gesture.
     const leaveTextBox = (event) => {
       const box = textEditor.current?.closest(".board-box");
@@ -878,6 +889,14 @@ export default function Board({
       if (expandedExcalidrawId || e.defaultPrevented || e.isComposing ||
           e.target.closest?.("dialog, [role=dialog], [role=menu], [popover]")) return;
       const typing = isTyping(e.target);
+      if (interactionRef.current && e.key === "Escape" && !e.isComposing) {
+        e.preventDefault();
+        const { snapshot } = interactionRef.current;
+        interactionRef.current = null;
+        suppressClick.current = true;
+        replaceBoard(snapshot);
+        return;
+      }
 
       const inNavigation = e.target.closest?.("nav, .titlebar");
       if (e.code === "Space" && !typing && (!e.target.closest?.("button, [role=button]") ||
@@ -1201,7 +1220,6 @@ export default function Board({
       const threshold = act.kind === "resize" ? 1 : 3 / act.zoom;
       if (!act.moved && Math.hypot(dx, dy) < threshold) return;
       act.moved = true;
-      draggedBox.current = true;
       act.x = e.clientX;
       act.y = e.clientY;
       const snap = snapRef.current ? 20 : 0;
@@ -1234,15 +1252,27 @@ export default function Board({
       ensureInfiniteExtent();
     });
     const onMove = (e) => {
-      if (interactionRef.current && e.isPrimary) frame.move(e);
+      const act = interactionRef.current;
+      if (!act || !e.isPrimary) return;
+      // A fast out-and-back drag may end before the first animation frame.
+      if (Math.hypot(e.clientX - act.startX, e.clientY - act.startY) >= 3) act.traveled = true;
+      frame.move(e);
     };
     const onUp = (e) => {
+      if (e.isPrimary || e.type === "blur") pointerStart.current = null;
       const act = interactionRef.current;
       if (!act || (e.type !== "blur" && !e.isPrimary)) return;
+      if (e.type === "pointercancel") {
+        frame.cancel();
+        interactionRef.current = null;
+        replaceBoard(act.snapshot);
+        return;
+      }
       frame.flush(e.type === "pointerup" ? e : undefined);
       interactionRef.current = null;
+      suppressClick.current ||= act.moved || act.traveled;
       if (!act.moved) {
-        if (e.type === "pointerup") act.editOnClick?.(act.startX, act.startY);
+        if (!act.traveled && e.type === "pointerup") act.editOnClick?.(act.startX, act.startY);
         return;
       }
       setUndoStack((u) => [...u.slice(-39), act.snapshot]);
@@ -1663,6 +1693,7 @@ export default function Board({
 
   const handleNodeMouseDown = (e, nodeId) => {
     if (connectMode) {
+      suppressClick.current = true;
       e.preventDefault();
       e.stopPropagation();
       setSelectedIds(new Set([nodeId]));
@@ -1675,6 +1706,7 @@ export default function Board({
     }
 
     if (e.shiftKey) {
+      suppressClick.current = true;
       setSelectedIds((prev) => {
         const next = new Set(prev);
         if (!next.delete(nodeId)) next.add(nodeId);
@@ -1692,22 +1724,24 @@ export default function Board({
     if (connectMode || pointerTool !== "select" || spaceDown) return;
     if (e.button !== 0) return;
     // An unfocused title doubles as a grab area. Keep native text selection while editing.
-    const title = freeCanvas && e.target.closest(".box-title-input");
+    const title = e.target.closest(".box-title-input");
     if (title ? title === document.activeElement :
       e.target.closest("button, input, select, textarea, .box-resize-handle")) return;
     e.preventDefault();
     e.stopPropagation();
+    // Mouse events truncate fractional pixels. Use the same coordinates as pointermove and pointerup.
+    const { x: startX, y: startY } = pointerStart.current ?? { x: e.clientX, y: e.clientY };
     const curSel = selectedIdsRef.current;
     const edit = title ? () => title.focus({ preventScroll: true }) : editBody;
     const isGroup = curSel.size > 1 && curSel.has(node.id);
     if (!isGroup) {
       setSelectedIds(new Set([node.id]));
       interactionRef.current = {
-        editOnClick: curSel.has(node.id) ? edit : undefined,
+        editOnClick: curSel.has(node.id) && !e.metaKey && !e.ctrlKey && !e.altKey ? edit : undefined,
         kind: "drag",
         id: node.id,
-        startX: e.clientX,
-        startY: e.clientY,
+        startX,
+        startY,
         origX: node.x,
         origY: node.y,
         zoom: zoomRef.current,
@@ -1717,8 +1751,8 @@ export default function Board({
     } else {
       interactionRef.current = {
         kind: "group-drag",
-        startX: e.clientX,
-        startY: e.clientY,
+        startX,
+        startY,
         zoom: zoomRef.current,
         selectedSet: new Set(curSel),
         snapshot: boardRef.current,
@@ -2266,7 +2300,29 @@ export default function Board({
 
   return (
     <div className={"board-root"+(isCanvas?" canvas-mode":"")+(companion?" companion":"")}
-      ref={rootRef} tabIndex={-1} onMouseDownCapture={(e) => {
+      ref={rootRef} tabIndex={-1}
+      onKeyDown={e => {
+        if (e.key !== "Enter" || e.target !== rootRef.current || !selectedNode || e.defaultPrevented ||
+            e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.nativeEvent.isComposing) return;
+        if (selectedSticky) viewportRef.current.querySelector(".selected .sticky-text")?.focus();
+        else if (["markdown", "code", "freeText", "shape", "mermaid"].includes(selectedNode.type))
+          setEditingId(selectedNode.id);
+        else return;
+        e.preventDefault();
+      }}
+      onPointerDownCapture={e => {
+        if (!e.isPrimary || e.button !== 0) return;
+        suppressClick.current = false;
+        pointerStart.current = { x: e.clientX, y: e.clientY };
+      }}
+      onClickCapture={e => {
+        // A link or embedded drawing under a released drag must not activate.
+        if (suppressClick.current && e.detail > 0) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      onMouseDownCapture={(e) => {
         if (e.button !== 0) return;
         const box = e.target.closest(".board-box");
         if (!companion && !e.target.closest(".board-viewport")) return;
@@ -2341,14 +2397,6 @@ export default function Board({
           (spaceDown || pointerTool === "pan" ? " pan-ready" : "") +
           (panning ? " panning" : "")
         }
-        onPointerDownCapture={() => { draggedBox.current = false; }}
-        onClickCapture={e => {
-          // Chromium still dispatches click when a link follows the pointer on a drag.
-          if (e.detail && (draggedBox.current || (e.shiftKey && e.target.closest(".board-box a")))) {
-            e.preventDefault();
-            e.stopPropagation();
-          }
-        }}
         onDragOver={handleBoardDragOver}
         onDragLeave={handleBoardDragLeave}
         onDrop={handleBoardDrop}
@@ -2849,7 +2897,8 @@ export default function Board({
       </button>
     );
     const framing = framingId === node.id && !spaceDown;
-    const previewEvents = {
+    // Bento has no free movement. Retain its single-click preview behavior.
+    const previewEvents = isGrid ? {
       onPointerDown(e) {
         previewPress.current = canConnect && !connectMode && !isMultiSelected
           ? { x: e.clientX, y: e.clientY } : null;
@@ -2863,9 +2912,19 @@ export default function Board({
         if (!selection?.isCollapsed && e.currentTarget.contains(selection?.anchorNode)) return;
         setEditingId(node.id);
       },
+    } : undefined;
+    const movable = !isGrid && canConnect && !connectMode && !framing && !isEditing;
+    const editablePreview = ["markdown", "code", "mermaid"].includes(node.type);
+    const dragBody = movable && (editablePreview || ["sticky", "image", "excalidraw"].includes(node.type));
+    const easyGrabBody = movable && (isMultiSelected || zoom < 0.75);
+    const editAt = (box) => (x, y) => {
+      if (isShape) pendingCaret.current = { id: node.id, point: [x, y] };
+      else if (isText || node.type === "markdown" || node.type === "code") {
+        const offset = previewCaret(box, node.type, isText ? node.title : node.text, x, y);
+        pendingCaret.current = { id: node.id, offset };
+      }
+      setEditingId(node.id);
     };
-    const dragBody = !isGrid && canConnect && !connectMode && (node.type === "sticky" || node.type === "image");
-    const easyGrabBody = !framing && !isGrid && (isMultiSelected || (zoom < 0.75 && node.type !== "sticky"));
 
     return (
       <section
@@ -2885,17 +2944,20 @@ export default function Board({
         data-custom-title={node.customTitle || node.title !== t("Post-it") ? "" : undefined}
         data-colored={node.backgroundColor ? (boxDark ? "dark" : "light") : undefined}
         style={frameStyle}
-        onDoubleClick={(isShape || isText) && canConnect && !connectMode ? () => setEditingId(node.id) : undefined}
+        onDoubleClick={isGrid && (isShape || isText) && canConnect && !connectMode ? () => setEditingId(node.id) : undefined}
         onMouseDown={(e) => {
           if (e.button !== 0 || spaceDown || pointerTool === "pan") return;
           // Let the preview finish its click before selecting and re-rendering this box.
-          if (freeCanvas && !connectMode && e.target.closest(".box-md-preview input[type=checkbox]")) return;
+          if (!connectMode && !e.shiftKey && e.target.closest(".box-md-preview input[type=checkbox]")) return;
+          if (e.target.closest("textarea, [contenteditable=true]") && isEditing) return;
           handleNodeMouseDown(e, node.id);
-          if (!e.shiftKey && ((isShape || isText) ? !isGrid : easyGrabBody)) startBoxDrag(e, node);
+          if (e.shiftKey || !movable) return;
+          if (isShape || isText) startBoxDrag(e, node, editAt(e.currentTarget));
+          else if (easyGrabBody && !dragBody) startBoxDrag(e, node);
         }}
       >
         {isText ? (
-          <BoardText node={node} edit={isEditing} update={patch => updateText(node, patch)}
+          <BoardText node={node} edit={isEditing} editorRef={textEditor} update={patch => updateText(node, patch)}
             finish={() => {
               if (!node.title.trim()) removeNodes(new Set([node.id]), false);
               else setEditingId(current => current === node.id ? null : current);
@@ -3007,30 +3069,29 @@ export default function Board({
         </header>
 
         <div className="board-box-body" style={{ zoom: node.type === "sticky" ? undefined : scales?.content }}
-          onPointerDownCapture={node.type === "markdown" && !isGrid && canConnect && !connectMode ? e => {
-            const card = e.target.closest(".link-card");
-            if (!card || !e.isPrimary || e.button !== 0) return;
-            rootRef.current.focus({ preventScroll: true });
-            if (e.shiftKey) {
-              e.preventDefault();
-              e.stopPropagation();
-              handleNodeMouseDown(e, node.id);
-              return;
-            }
-            // Capture on the anchor so a stationary click still opens the URL.
-            card.setPointerCapture(e.pointerId);
-            startBoxDrag(e, node);
+          onPointerDownCapture={dragBody && node.type === "markdown" ? e => {
+            // Keep the anchor as the click target even over a native thumbnail.
+            if (e.isPrimary && e.button === 0) e.target.closest(".link-card")?.setPointerCapture(e.pointerId);
           } : undefined}
           onMouseDownCapture={dragBody ? e => {
             // Intercept before CodeMirror starts selecting text, unless the user is already editing.
-            if (e.button !== 0 || e.target.closest(".shape-editor:focus-within, button, input, select, textarea")) return;
+            if (e.button !== 0 || e.target.closest(
+              ".shape-editor:focus-within, button, input, select, textarea, [role=button]:not([data-scene-element]), video, audio, [popover]",
+            )) return;
             if (e.shiftKey) {
               e.preventDefault();
               e.stopPropagation();
               handleNodeMouseDown(e, node.id);
               return;
             }
-            startBoxDrag(e, node, stickySession?.id === node.id ? stickySession.focusAt : undefined);
+            // A bookmark may fill the entire box. Its title edits the Markdown,
+            // while its cover and URL keep their normal link action.
+            const cardTitle = e.target.closest(".link-card-copy strong") && !e.metaKey && !e.ctrlKey;
+            if (cardTitle) suppressClick.current = true;
+            const edit = editablePreview && (cardTitle || !e.target.closest("a"))
+              ? editAt(e.currentTarget.closest(".board-box"))
+              : stickySession?.id === node.id ? stickySession.focusAt : undefined;
+            startBoxDrag(e, node, edit);
           } : undefined}>
           {(annotating || node.annotations?.length > 0) && <AnnotationLayer className="board-box-ink"
             settings={annotationTools.settings} items={node.annotations} editing={annotating && !spaceDown}
@@ -3089,8 +3150,8 @@ export default function Board({
                     <BoxMarkdown
                       id={node.id}
                       select={setSelectedIds}
-                      update={freeCanvas ? updateNode : undefined}
-                      text={node.text || t("*Clique aqui para editar.*")}
+                      update={canConnect && !connectMode ? updateNode : undefined}
+                      text={node.text || t(isGrid || isSelected ? "*Clique aqui para editar.*" : "*Clique para selecionar e novamente para editar.*")}
                       file={file}
                       vault={vault}
                       entries={entries}
@@ -3208,6 +3269,7 @@ export default function Board({
               {isEditing && !node.file ? (
                 <textarea
                   className="box-textarea"
+                  ref={textEditor} autoFocus
                   aria-label={t("Código HTML do box")}
                   spellCheck={false}
                   value={node.text}
@@ -3228,6 +3290,7 @@ export default function Board({
             (isEditing ? (
               <textarea
                 className="box-textarea"
+                ref={textEditor} autoFocus
                 aria-label={t("Código Mermaid do box")}
                 spellCheck={false}
                 value={node.text}
@@ -3286,7 +3349,7 @@ export default function Board({
                 </div>
                 <div
                   className="box-diagram-scroll"
-                  onDoubleClick={() => setEditingId(node.id)}
+                  onDoubleClick={isGrid ? () => setEditingId(node.id) : undefined}
                 >
                   <div
                     className="box-diagram-stage"

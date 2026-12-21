@@ -21,6 +21,10 @@ for (const layout of ["canvas", "grid", "pages"]) {
     const height = box => box.locator(".board-box-head").evaluate(el => el.offsetHeight);
     assert.ok(await height(b) < await height(a));
     await a.locator("strong").click();
+    if (layout !== "grid") {
+      assert.equal(await a.locator(".box-textarea").count(), 0);
+      await a.locator("strong").click();
+    }
     assert.equal(await editor.inputValue(), "**Texto**");
     assert.ok(await editor.evaluate(el => el === document.activeElement));
     await editor.fill("## Leitura");
@@ -38,8 +42,12 @@ for (const layout of ["canvas", "grid", "pages"]) {
     assert.equal(await zoom(b.locator(".prose")), 1);
     assert.ok(await editor.isVisible());
     await b.locator("strong").click();
+    if (layout !== "grid") {
+      assert.equal(await b.locator(".box-textarea").count(), 0);
+      await b.locator("strong").click();
+    }
     assert.equal(await a.locator("h2").innerText(), "Leitura");
-    await b.locator(".box-textarea").fill("*Outra*");
+    await b.locator(".box-textarea").fill("*Outra*\n\n- [ ] Verificar");
     await a.locator(".board-box-head").click({ position: { x: 9, y: 15 } });
     assert.equal(await b.locator("em").innerText(), "Outra");
     const title = a.locator(".box-title-input");
@@ -71,6 +79,11 @@ for (const layout of ["canvas", "grid", "pages"]) {
       assert.equal(saved.title, "");
       assert.equal(saved.text, "## Leitura");
     });
+    const task = b.getByRole("checkbox");
+    await task.click();
+    assert.equal(await task.isChecked(), true);
+    assert.equal(await b.locator(".box-textarea").count(), 0);
+    await eventually(async () => assert.match(JSON.parse(await c.read(file)).nodes[1].text, /\[x\]/));
     await a.locator(".board-box-head").hover({ position: { x: 42, y: layout === "grid" ? 13 : 5 } });
     await a.getByTitle("Formatar título do box").click();
     await a.locator(".box-title-popover input").fill("Recuperado");
@@ -111,7 +124,7 @@ await withApp(async c => {
   const initial = await scale();
   assert.ok(initial > 0 && initial < 1);
   await c.shot("markdown-longo");
-  await preview.locator("h1").click();
+  await preview.locator("h1").dblclick();
   assert.equal(await editor.inputValue(), text);
   await assertFits(editor);
   await editor.fill("Nota curta");
