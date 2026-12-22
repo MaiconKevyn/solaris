@@ -29,7 +29,7 @@ function patched(doc, content, edits) {
   return board ? JSON.stringify(board, null, 2) : content;
 }
 
-async function planMove(vault, from, to) {
+async function planMove(vault, from, to, pdfRevision) {
   await vault.resolve(from);
   if (under(to, from)) throw new Error(t("Destino inválido."));
   const index = vault.index;
@@ -44,6 +44,7 @@ async function planMove(vault, from, to) {
     id: randomUUID(),
     from,
     to,
+    pdfRevision,
     edits: [],
     checks: [],
     ambiguous: 0,
@@ -126,6 +127,9 @@ async function commitMove(vault, id, update = true, undo = false) {
     if ((await vault.read(item.name)).revision !== hash(item.before))
       throw stale();
   const written = [];
+  // The PDF can be replaced while extracting its title or reviewing references.
+  if (plan.pdfRevision && (await vault.readPdfForMarkup(from, plan.pdfRevision)).revision !== plan.pdfRevision)
+    throw stale();
   await vault.rename(from, to);
   try {
     for (const item of edits) {
@@ -179,6 +183,7 @@ async function commitMove(vault, id, update = true, undo = false) {
         from: to,
         to: from,
         id,
+        pdfRevision: plan.pdfRevision,
         checks: checks.map(([name, revision]) => {
           const edited = edits.find((e) => e.name === name);
           return [

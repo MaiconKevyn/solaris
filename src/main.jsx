@@ -61,6 +61,7 @@ import {
   Sun,
   Trash2,
   Upload,
+  WandSparkles,
   X,
 } from "lucide-react";
 import Preview, { CodeLanguageOptions, extractOutline, extractTags } from "./Preview";
@@ -1163,9 +1164,38 @@ function App({ pane }) {
     setModal("manage");
   }
 
-  async function applyRenameOrMove(oldPath, targetPath) {
+  function pdfRenameItem(path) {
+    return {
+      label: t("Renomear pelo título"),
+      icon: WandSparkles,
+      disabled: busy,
+      onClick: () => run(() => renamePdfByTitle(path)),
+    };
+  }
+
+  async function renamePdfByTitle(path) {
+    const progress = { message: t("Lendo o título do PDF…") };
+    const timer = setTimeout(() => setAlert(progress), 400);
+    try {
+      const [{ readPdfTitle }, { bytes, revision }] = await Promise.all([
+        import("./readPdfTitle"),
+        api.readPdfForMarkup(vault.id, path),
+      ]);
+      const stem = await readPdfTitle(bytes);
+      if (!stem) return notify(t("Não foi possível identificar o título com segurança. O nome foi mantido."));
+      if (stem === fileStem(path).normalize("NFC"))
+        return notify(t("O arquivo já tem o título do PDF."), true);
+      const target = path.slice(0, path.lastIndexOf("/") + 1) + stem + path.slice(-4);
+      await applyRenameOrMove(path, target, revision);
+    } finally {
+      clearTimeout(timer);
+      setAlert(prev => prev === progress ? null : prev);
+    }
+  }
+
+  async function applyRenameOrMove(oldPath, targetPath, pdfRevision) {
     if (targetPath === oldPath) return;
-    const plan = await api.planMove(vault.id, oldPath, targetPath);
+    const plan = await api.planMove(vault.id, oldPath, targetPath, pdfRevision);
     if (plan.changes.length || plan.ambiguous) {
       setMovePreview(plan);
       setFormError("");
@@ -1514,6 +1544,7 @@ function App({ pane }) {
       label: splitLabel(side), icon: Columns2, onClick: () => placeTab(name, side),
     }));
     if (split) items.push({ label: t("Unir painéis"), icon: PanelLeft, onClick: mergePanes });
+    if (inferKind(kinds, name) === "pdf") items.push({ type: "separator" }, pdfRenameItem(name));
     setCtxMenu({ x: event.clientX, y: event.clientY, items });
   });
 
@@ -1960,6 +1991,7 @@ function App({ pane }) {
           icon: FolderInput,
           onClick: () => openManageModal(entry),
         },
+        ...(entry.kind === "pdf" ? [pdfRenameItem(entry.name)] : []),
         copyPathItem,
         {
           label: t("Copiar wikilink"),

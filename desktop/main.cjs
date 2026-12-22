@@ -300,7 +300,7 @@ function registerIPC() {
     const parts=path.parse(name);
     return v.createCopy(path.join(parts.dir,parts.name+t(" (restaurada)")+parts.ext),content);
   }));
-  handle("planMove", (from,to) => planMove(vault,from,to));
+  handle("planMove", (from, to, pdfRevision) => planMove(vault, from, to, pdfRevision));
   handle("commitMove", serialized(commitMove));
   handle("createLinkedNote", name => vault.createLinkedNote(name));
   handle("rename", (oldName, newName) => vault.rename(oldName, newName));
