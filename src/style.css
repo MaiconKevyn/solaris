@@ -1884,6 +1884,14 @@ footer {
   gap: 8px;
   font-size: 13px;
 }
+.notice > span {
+  overflow-wrap: anywhere;
+  max-height: 20vh;
+  overflow-y: auto;
+}
+.notice[role="alert"] > button {
+  flex-shrink: 0;
+}
 dialog {
   width: min(440px, 92vw);
   background: var(--bg);
@@ -2035,9 +2043,13 @@ dialog h2 {
   font-size: 13px;
 }
 .fields label.stack {
+  min-width: 0;
   align-items: stretch;
   flex-direction: column;
   gap: 6px;
+}
+.fields label.stack select {
+  text-overflow: ellipsis;
 }
 .fields input,
 .fields select,
@@ -2053,6 +2065,15 @@ dialog h2 {
 }
 .fields textarea {
   resize: vertical;
+}
+.fields .rename-field {
+  width: 100%;
+  field-sizing: content;
+  max-height: 34vh;
+  font-family: inherit;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  resize: none;
 }
 
 /* ==================== OBSIDIAN UX ENHANCEMENTS ==================== */
@@ -3497,8 +3518,8 @@ main { container: document / inline-size; }
 
 .link-prompt { flex-wrap: wrap; max-height: 28vh; overflow: auto; overflow-wrap: anywhere; }
 .link-prompt button { padding: 6px; overflow-wrap: anywhere; }
-.move-changes { max-height: 30vh; overflow-y: auto; font-size: 13px; }
-.move-changes section { padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.move-changes { max-height: 42vh; overflow-y: auto; overflow-wrap: anywhere; }
+.move-changes section { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
 .slash-menu { max-height: calc(100% - 52px); overflow: auto; }
 .slash-item { flex-shrink: 0; }
 

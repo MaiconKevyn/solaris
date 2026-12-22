@@ -104,3 +104,66 @@ await withApp(async (c) => {
     "17 · caminhos ambíguos, criação direta, referência de volta e sugestão",
   );
 });
+
+await withApp(async (c) => {
+  const original = "Relatorio_" + "Indicadores_regionais_".repeat(9) + "2026.md";
+  const folder = "Projetos/" + "Estudos da biblioteca regional ".repeat(4).trim();
+  const next = "Resultados_" + "Municipios_".repeat(17) + "2027.md";
+  const reference = `[[/${original}]]`;
+  await c.write(original, "# Dados");
+  await c.write("Origem.md", reference);
+  await c.write(folder + "/Nota.md", "# Nota");
+  const p = await c.launch();
+  await c.size(780, 540);
+  const dialog = p.locator("dialog[open]");
+  const name = dialog.getByRole("textbox", { name: "Novo nome" });
+  async function manage(path) {
+    await c.nav(path).click({ button: "right" });
+    await p.getByRole("menuitem", { name: "Renomear / Mover…" }).click();
+    await name.waitFor();
+    assert.ok(await name.evaluate((el) => el === document.activeElement));
+  }
+  async function checkControls(container) {
+    const clipped = await container.evaluate((box) => {
+      const bounds = box.getBoundingClientRect();
+      return [...box.querySelectorAll("button, select, textarea, input")]
+        .filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.left < bounds.left || r.right > bounds.right ||
+            r.top < bounds.top || r.bottom > bounds.bottom ||
+            !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        })
+        .map((el) => el.getAttribute("aria-label") || el.textContent);
+    });
+    assert.deepEqual(clipped, []);
+    assert.ok(await container.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  }
+
+  await manage(original);
+  assert.equal(await name.inputValue(), original);
+  await checkControls(dialog);
+  assert.ok(await name.evaluate((el) =>
+    el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1));
+  await c.shot("renomear-nome-longo");
+  await name.fill("Outra\nnota.md");
+  assert.equal(await name.inputValue(), "Outranota.md");
+  await name.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await manage(original);
+  await name.fill(next);
+  await dialog.getByRole("combobox").selectOption({ label: folder });
+  await checkControls(dialog);
+  await name.press("Enter");
+  await c.btn("Mover e atualizar links").waitFor();
+  await checkControls(dialog);
+  await c.shot("renomear-referencias");
+  await c.btn("Mover e atualizar links").click();
+  await c.btn("Desfazer mudança").waitFor();
+  await checkControls(p.locator(".notice"));
+  assert.equal(await c.read(folder + "/" + next), "# Dados");
+  assert.equal(await c.read("Origem.md"), `[[/${folder}/${next}]]`);
+  await c.btn("Desfazer mudança").click();
+  await c.nav(original).waitFor();
+  assert.equal(await c.read("Origem.md"), reference);
+  console.log("Renomeação com nomes e pastas longos, revisão de links e desfazer");
+});

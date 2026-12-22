@@ -208,6 +208,7 @@ function Modal({ heading, close, wide = false, locked = false, children }) {
   useEffect(() => {
     const dialog = ref.current;
     dialog.showModal();
+    dialog.querySelector("[data-autofocus]")?.focus();
     return () => dialog.close();
   }, []);
   return (
@@ -3556,14 +3557,16 @@ function App({ pane }) {
           });
         }}/>}
       {modal === "movePreview" && movePreview && (
-        <Modal heading={t("Revisar referências")} close={()=>setModal("")}>
+        <Modal heading={t("Revisar referências")} close={()=>setModal("")} wide>
           <div className="fields">
-            <strong>{movePreview.from} → {movePreview.to}</strong>
-            {movePreview.ambiguous > 0 && <p>{t("{0} link(s) ambíguo(s) serão preservados.",movePreview.ambiguous)}</p>}
-            <div className="move-changes">{movePreview.changes.map(change=>
-              <section key={change.name}><strong>{change.name}</strong>
-                {change.examples.map(([a,b],i)=><div key={i}>{a} → {b}</div>)}
-              </section>)}</div>
+            <div className="move-changes">
+              <strong>{movePreview.from} → {movePreview.to}</strong>
+              {movePreview.ambiguous > 0 && <p>{t("{0} link(s) ambíguo(s) serão preservados.",movePreview.ambiguous)}</p>}
+              {movePreview.changes.map(change=>
+                <section key={change.name}><strong>{change.name}</strong>
+                  {change.examples.map(([a,b],i)=><div key={i}>{a} → {b}</div>)}
+                </section>)}
+            </div>
             <button className="primary" disabled={busy}
               onClick={()=>run(()=>finishMove(movePreview.id))}>{t("Mover e atualizar links")}</button>
             <button disabled={busy} onClick={()=>run(()=>finishMove(movePreview.id,false))}>{t("Mover sem atualizar")}</button>
@@ -3743,22 +3746,33 @@ function App({ pane }) {
 
       {modal === "manage" && manageTarget && (
         <Modal
-          heading={t("Gerenciar ") + leaf(manageTarget.name)}
+          heading={t("Renomear / Mover")}
           close={() => setModal("")}
+          wide
         >
           <form onSubmit={submitRenameOrMove} className="fields">
             <label className="stack">
               {t("Novo nome")}
-              <input
-                autoFocus
+              <textarea
+                className="rename-field"
+                aria-label={t("Novo nome")}
+                data-autofocus
+                rows={1}
+                spellCheck={false}
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => setName(e.target.value.replace(/[\r\n]/g, ""))}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                  e.preventDefault();
+                  if (!busy) e.currentTarget.form.requestSubmit();
+                }}
                 required
               />
             </label>
             <label className="stack">
               {t("Pasta")}
               <select
+                title={folder || activeBook.name}
                 value={folder}
                 onChange={(e) => setFolder(e.target.value)}
               >
