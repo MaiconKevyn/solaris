@@ -75,7 +75,6 @@ const Entry = memo(function Entry({
         ["attachment", "pdf", "html"].includes(entry.kind)
       ? leaf(entry.name)
       : title(entry.name);
-  const isFolderSelected = dir && selected;
   const folderHl = dir
     ? resolveFolderHighlight(entry.name, folderColors, folderHighlights, accent)
     : null;
@@ -111,6 +110,7 @@ const Entry = memo(function Entry({
       key={entry.name}
       draggable={!busy}
       onDragStart={(e) => {
+        if (!selected) actions.current.selection.only(entry.name);
         setDraggedEntry(entry);
         e.dataTransfer.effectAllowed = "copyMove";
         e.dataTransfer.setData("text/plain", entry.name);
@@ -133,10 +133,10 @@ const Entry = memo(function Entry({
         ...(index == null ? {} : { gridRow: 1, marginTop: index * ROW }),
       }}
       data-path={entry.name}
+      data-selected={selected || undefined}
       className={
         "entry-row" +
         (active ? " active" : "") +
-        (isFolderSelected ? " folder-selected" : "") +
         (folderHl ? " folder-hl-" + folderHl.style : "") +
         (dragOver === "inside" ? " drag-over" : "")
       }
@@ -154,11 +154,12 @@ const Entry = memo(function Entry({
       )}
       <button
         aria-disabled={busy}
+        aria-pressed={selected}
         title={entry.name}
         className={"entry kind-" + entry.kind + (active ? " active" : "")}
         aria-expanded={hasChildren ? !collapsed : undefined}
-        onClick={() => {
-          if (busy) return;
+        onClick={(event) => {
+          if (busy || !actions.current.selection.click(event, entry.name)) return;
           if (dir) {
             setSelectedFolder(entry.name);
             if (!hasChildren) return;
@@ -201,7 +202,8 @@ export default function FileTree({
   expandableFolders,
   visible,
   active,
-  selectedFolder,
+  selection,
+  trash,
   draggedPath,
   dragOverTarget,
   collapsed,
@@ -212,7 +214,7 @@ export default function FileTree({
 }) {
   const list = useRef(null),
     actions = useRef();
-  actions.current = { navigate, openEntryContextMenu };
+  actions.current = { navigate, openEntryContextMenu, selection };
   const [range, setRange] = useState([0, 40]);
   const [focused, setFocused] = useState(null);
   const large = visible.length > 100;
@@ -262,6 +264,7 @@ export default function FileTree({
       }}
       onFocus={(e) => setFocused(e.target.closest("[data-path]")?.dataset.path)}
       onBlur={() => setFocused(null)}
+      onKeyDown={event => selection.keyDown(event, trash)}
     >
       {indices.map((i) => {
         const entry = visible[i],
@@ -272,7 +275,7 @@ export default function FileTree({
             entry={entry}
             index={large ? i : null}
             active={active === name}
-            selected={selectedFolder === name}
+            selected={selection.paths.has(name)}
             dragOver={dragOverTarget?.name === name ? dragOverTarget.position : undefined}
             actions={actions}
             collapsed={collapsed.has(name)}

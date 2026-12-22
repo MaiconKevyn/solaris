@@ -1,3 +1,5 @@
+import { selectedAncestor } from "../desktop/entries.mjs";
+
 const STORAGE_KEY = "solaris:view-state:v1";
 const MAX_ENTRIES_PER_VAULT = 400;
 
@@ -154,10 +156,10 @@ export function deleteViewState(vaultName, targetPath) {
   const all = readAll();
   const bucket = all[vaultName];
   if (!bucket) return;
-  const prefix = targetPath + "/";
+  const removed = typeof targetPath === "string" ? new Set([targetPath]) : targetPath;
   let changed = false;
   for (const key of Object.keys(bucket)) {
-    if (key === targetPath || key.startsWith(prefix)) {
+    if (selectedAncestor(removed, key)) {
       delete bucket[key];
       changed = true;
     }

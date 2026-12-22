@@ -1,5 +1,18 @@
 export const parent = (path) => path?.substring(0, path.lastIndexOf("/")) || "";
 
+// A selected directory carries its descendants, including collapsed rows.
+export function selectedAncestor(paths, name) {
+  for (let current = name; current; current = parent(current)) {
+    if (paths.has(current)) return current;
+  }
+  return null;
+}
+
+export function selectionRoots(names) {
+  const paths = new Set(names);
+  return [...paths].filter(name => !selectedAncestor(paths, parent(name)));
+}
+
 // Insert into the flat, depth-first list produced by Vault.list. Custom folder
 // ranks are applied later by orderTree, so sibling files keep the vault order.
 export function insertFile(entries, { name, kind }, language) {

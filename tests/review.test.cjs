@@ -5,7 +5,7 @@ const path = require("node:path");
 const os = require("node:os");
 const { Vault } = require("../desktop/vault.cjs");
 const { History } = require("../desktop/history.cjs");
-const { planMove, planPdfRenames, commitMove } = require("../desktop/moves.cjs");
+const { planMove, planSelectionMove, planPdfRenames, commitMove } = require("../desktop/moves.cjs");
 const { references } = require("../desktop/markdown.mjs");
 const { destination } = require("../desktop/links.mjs");
 const { documentFields } = require("../desktop/search-index.cjs");
@@ -138,6 +138,24 @@ test("Uma falha no segundo arquivo reverte o primeiro e o destino sem sobrescrev
   for (const f of ["A.md", "B.md"])
     assert.equal((await v.read(f)).content, "[[Pesquisa]]");
 });
+test("Mover seleção evita conflitos, ciclos e repetição de itens dentro da pasta selecionada", async t => {
+  const v = await fixture(t);
+  for (const name of ["A/Nota.md", "B/Nota.md", "C/Outro.md", "Livre.md", "A/Sub/Filho.md"])
+    await v.createLinkedNote(name);
+  await assert.rejects(planSelectionMove(v, ["Livre.md", "A/Nota.md"], "B"), /em uso/);
+  await assert.rejects(planSelectionMove(v, ["A/Nota.md", "B/Nota.md"], "C"), /em uso/);
+  await assert.rejects(planSelectionMove(v, ["A", "Livre.md"], "A/Sub"), /inválido/);
+  assert.equal(await planSelectionMove(v, ["Livre.md"], ""), null);
+  const plan = await planSelectionMove(v, ["A/Nota.md", "A", "Livre.md", "C/Outro.md"], "C");
+  assert.deepEqual(plan.moves, [{ from: "A", to: "C/A" }, { from: "Livre.md", to: "C/Livre.md" }]);
+  await commitMove(v, plan.id);
+  assert.equal((await v.read("C/A/Sub/Filho.md")).content, "# Filho\n\n");
+  assert.equal((await v.read("C/Livre.md")).content, "# Livre\n\n");
+  await commitMove(v, plan.id, true, true);
+  assert.equal((await v.read("A/Nota.md")).content, "# Nota\n\n");
+  assert.equal((await v.read("Livre.md")).content, "# Livre\n\n");
+});
+
 test("Lote de PDFs protege nomes ocupados e restringe os destinos à pasta original", async t => {
   const v = await fixture(t);
   const proposals = [];

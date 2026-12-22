@@ -3,6 +3,7 @@ const { randomUUID, createHash } = require("node:crypto");
 const { sourceText } = require("./notebook.mjs");
 const { destination, remapForMoves } = require("./links.mjs");
 const { isPdf } = require("./documentFormats.mjs");
+const { selectedAncestor, selectionRoots } = require("./entries.mjs");
 const { t } = require("./i18n.mjs");
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const under = (name, base) => name === base || name.startsWith(base + "/");
@@ -39,6 +40,29 @@ async function planMove(vault, from, to, pdfRevision) {
   if (entries.some((entry) => entry.name === to))
     throw new Error(t("Já existe um item com esse nome no destino."));
   return planChanges(vault, [{ from, to, pdfRevision }]);
+}
+
+async function planSelectionMove(vault, names, folder) {
+  if (folder) await vault.resolve(folder);
+  await vault.index.sync(await vault.list());
+  const entries = new Map(vault.index.entries.map(entry => [entry.name, entry.kind]));
+  const roots = selectionRoots(names);
+  if (!roots.length || roots.some(name => !entries.has(name))) throw stale();
+  if (folder && (entries.get(folder) !== "folder" || selectedAncestor(new Set(roots), folder)))
+    throw new Error(t("Destino inválido."));
+  const key = name => name.normalize("NFC").toLowerCase();
+  const taken = new Set(Array.from(entries.keys(), key));
+  const moves = [];
+  for (const from of roots) {
+    const to = path.join(folder, path.basename(from));
+    if (from === to) continue;
+    if (taken.has(key(to)))
+      throw new Error(t("O nome “{0}” já está em uso.", path.basename(to)));
+    taken.add(key(to));
+    moves.push({ from, to });
+  }
+  if (!moves.length) return null;
+  return planChanges(vault, moves);
 }
 
 async function planPdfRenames(vault, folder, proposals) {
@@ -236,4 +260,4 @@ async function commitMove(vault, id, update = true, undo = false) {
       };
   return { moves: moves.map(({ from, to }) => ({ from, to })), batch, id, updated: edits.map((e) => e.next) };
 }
-module.exports = { planMove, planPdfRenames, commitMove };
+module.exports = { planMove, planSelectionMove, planPdfRenames, commitMove };

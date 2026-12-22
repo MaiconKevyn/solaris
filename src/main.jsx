@@ -2,6 +2,8 @@ import { AttachmentSurface, Notebook, Board, HtmlViewer, WordViewer, Drawing, La
 import { CompactGroup, NoteStyle } from "./StyleControls";
 import { sourceText } from "../desktop/notebook.mjs";
 import { remapForMoves } from "../desktop/links.mjs";
+import { selectedAncestor, selectionRoots } from "../desktop/entries.mjs";
+import { useFileSelection } from "./useFileSelection";
 import NoteEditor, { replace as replaceNoteRange } from "./NoteEditor";
 import { cardMarkdown } from "./linkFormat.mjs";
 import { CardPhotos } from "./LinkCard";
@@ -323,6 +325,7 @@ function App({ pane }) {
   const [folderHighlights, setFolderHighlights] = useState({});
   const [folderOrder, setFolderOrder] = useState({});
   const [selectedFolder, setSelectedFolder] = useState(null);
+  const [moveTargets, setMoveTargets] = useState([]);
   const [retryTrash, setRetryTrash] = useState(null);
   const [versions,setVersions] = useState(null);
   const [movePreview,setMovePreview] = useState(null);
@@ -1050,15 +1053,17 @@ function App({ pane }) {
       changeBooks(current => ({ ...current, active: id }));
   });
 
-  function moveToBook(path, id) {
+  function moveToBook(paths, id) {
     setDraggedEntry(null);
     setDragOverTarget(null);
-    if (parent(path)) {
+    if (paths.some(parent)) {
       notify(t("Arraste a pasta principal ou mova o item para a raiz antes de trocar de Book."));
       return;
     }
     const destination = library.books.find(book => book.id === id);
-    changeBooks(current => assignRoots(current, [path], id), t("“{0}” movido para “{1}”.", path, destination.name));
+    changeBooks(current => assignRoots(current, paths, id), paths.length === 1
+      ? t("“{0}” movido para “{1}”.", paths[0], destination.name)
+      : t("{0} itens movidos para “{1}”.", paths.length, destination.name));
   }
 
   useEffect(() => {
@@ -1260,7 +1265,7 @@ function App({ pane }) {
     const updated = await api.list(vault.id);
     setEntries(updated);
     const remap = remapForMoves(moves);
-    const [{ from: oldPath, to: targetPath }] = moves;
+    const targetPath = moves[0].to;
     if (split && (remap(split.name) !== split.name || modified.includes(split.name))) {
       peer.current?.relocate(remap(split.name));
       if (modified.includes(split.name)) peer.current?.load(await api.read(vault.id, remap(split.name)));
@@ -1268,7 +1273,12 @@ function App({ pane }) {
     if (companion && (remap(companion.name)!==companion.name || modified.includes(companion.name)))
       closeCompanion();
     if (!batch) {
-      persistLibrary(relocateRoot(libraryRef.current, oldPath, targetPath), true);
+      let nextLibrary = libraryRef.current, ranks = folderOrder;
+      for (const { from, to } of moves) {
+        nextLibrary = relocateRoot(nextLibrary, from, to);
+        ranks = relocateFolderOrder(ranks, from, to);
+      }
+      persistLibrary(nextLibrary, true);
       collapse(old => new Set([...old].map(remap)));
       setSelectedFolder((dir) => dir && remap(dir));
       const renamedColors = Object.fromEntries(Object.entries(folderColors).map(([path, color]) => [remap(path), color]));
@@ -1279,7 +1289,7 @@ function App({ pane }) {
       );
       setFolderHighlights(renamedHighlights);
       saveFolderHighlights(vault.storageKey, renamedHighlights);
-      changeFolderOrder(relocateFolderOrder(folderOrder, oldPath, targetPath));
+      changeFolderOrder(ranks);
     }
     setOpenTabs((tabs) => tabs.map(remap));
     setHistory(prev => ({ ...prev, paths: prev.paths.map(remap) }));
@@ -1310,7 +1320,11 @@ function App({ pane }) {
       if (undo) return notify(t("Os PDFs voltaram aos nomes anteriores."), true);
       return showPdfReport(moves, skipped, id);
     }
-    setAlert({message:t("Movido/renomeado para ") + targetPath + ".", success:true, undo:undo ? null : id});
+    selection.clear();
+    const message = moves.length > 1
+      ? t("{0} itens movidos.", moves.length)
+      : t("Movido/renomeado para ") + targetPath + ".";
+    setAlert({ message, success: true, undo: undo ? null : id });
   }
 
   function submitRenameOrMove(e) {
@@ -1326,76 +1340,101 @@ function App({ pane }) {
     });
   }
 
-  function moveByDrag(srcPath, destFolder) {
-    if (!srcPath || srcPath === destFolder) return;
-    if (destFolder && destFolder.startsWith(srcPath + "/")) return;
-    const base = leaf(srcPath);
-    const targetPath = destFolder ? destFolder + "/" + base : base;
-    if (targetPath === srcPath) return;
+  function openMoveSelection(paths) {
+    setMoveTargets(paths);
+    setFolder("");
+    setFormError("");
+    setModal("moveSelection");
+  }
+
+  function moveItems(paths, destination) {
     run(async () => {
-      await applyRenameOrMove(srcPath, targetPath);
+      const plan = await api.planSelectionMove(vault.id, paths, destination);
+      if (plan) await reviewOrMove(plan);
+      else setModal("");
     });
   }
 
-  function trashItem(targetName) {
+  const trashItems = useAction(paths => {
+    if (navigation.current) {
+      afterNavigation.current = () => trashItems(paths);
+      return;
+    }
     run(async () => {
-      const prefix = targetName + "/";
-      try {
-        await api.trash(vault.id, targetName);
-      } catch (error) {
-        setModal("");
-        setRetryTrash({ name: targetName, vaultId: vault.id, message: error.message.replace(/^Error invoking remote method [^:]+:[^:]+: Error: /,"") });
-        return;
-      }
-      if (split && (split.name === targetName || split.name.startsWith(prefix))) unsplit();
-      if (companion?.name === targetName || companion?.name.startsWith(prefix)) closeCompanion();
-      setRetryTrash(null);
-      const updated = await api.list(vault.id);
-      setEntries(updated);
-      const remainingTabs = openTabs.filter(
-        (t) => t !== targetName && !t.startsWith(prefix),
-      );
-      persistLibrary(relocateRoot(libraryRef.current, targetName), true);
-      setOpenTabs(tabs => tabs.filter(name => name !== targetName && !name.startsWith(prefix)));
-      setBookmarks((prev) => {
-        const next = prev.filter((b) => b !== targetName && !b.startsWith(prefix));
-        if (vault) saveBookmarks(vault.storageKey, next);
-        return next;
-      });
-      const remainingColors = Object.fromEntries(
-        Object.entries(folderColors).filter(([path]) => path !== targetName && !path.startsWith(prefix)),
-      );
-      setFolderColors(remainingColors);
-      saveFolderColors(vault.storageKey, remainingColors);
-      const remainingHighlights = Object.fromEntries(
-        Object.entries(folderHighlights).filter(([path]) => path !== targetName && !path.startsWith(prefix)),
-      );
-      setFolderHighlights(remainingHighlights);
-      saveFolderHighlights(vault.storageKey, remainingHighlights);
-      changeFolderOrder(relocateFolderOrder(folderOrder, targetName));
-      if (vault) {
-        deleteViewState(vault.storageKey, targetName);
-        invalidatePdfCache(vault.id, targetName);
-        forgetDocument(targetName);
-      }
-      if (file?.name === targetName || file?.name?.startsWith(prefix)) {
-        if (remainingTabs.length) {
-          await openFile(remainingTabs.at(-1), false, false, null, false);
-        } else {
-          load(null, false, false, false);
+      const removed = new Set(), failed = [];
+      for (const name of selectionRoots(paths)) {
+        try {
+          await api.trash(vault.id, name);
+          removed.add(name);
+        } catch (error) {
+          const message = error.message.replace(/^Error invoking remote method .*?: Error: /, "");
+          failed.push({ name, message });
         }
       }
       setModal("");
-      notify(t("Movido para a Lixeira: ") + targetName, true);
-    });
-  }
+      setRetryTrash(failed.length ? {
+        names: failed.map(item => item.name), vaultId: vault.id,
+        message: failed.length === 1 ? failed[0].message : t("{0} itens não foram movidos para a Lixeira.", failed.length),
+      } : null);
+      if (!removed.size) return;
 
-  function duplicateItem(targetName) {
+      const gone = name => Boolean(selectedAncestor(removed, name));
+      const keep = name => !gone(name);
+      const filterSettings = values => Object.fromEntries(Object.entries(values).filter(([name]) => keep(name)));
+      if (split && gone(split.name)) unsplit();
+      if (companion && gone(companion.name)) closeCompanion();
+      setEntries(await api.list(vault.id));
+      const current = libraryRef.current;
+      persistLibrary(assignRoots(current, [...removed], current.books[0].id), true);
+      setOpenTabs(tabs => tabs.filter(keep));
+      setSelectedFolder(dir => gone(dir) ? null : dir);
+      collapse(old => new Set([...old].filter(keep)));
+      setBookmarks(prev => {
+        const next = prev.filter(keep);
+        saveBookmarks(vault.storageKey, next);
+        return next;
+      });
+      const colors = filterSettings(folderColors), highlights = filterSettings(folderHighlights);
+      setFolderColors(colors);
+      saveFolderColors(vault.storageKey, colors);
+      setFolderHighlights(highlights);
+      saveFolderHighlights(vault.storageKey, highlights);
+      changeFolderOrder(filterSettings(folderOrder));
+      deleteViewState(vault.storageKey, removed);
+      for (const name of removed) {
+        invalidatePdfCache(vault.id, name);
+        forgetDocument(name);
+      }
+      if (gone(draft.current()?.name)) {
+        const next = openTabs.findLast(keep);
+        if (next) await openFile(next, false, false, null, false);
+        else load(null, false, false, false);
+      }
+      const active = draft.current()?.name;
+      setHistory(prev => {
+        const paths = prev.paths.filter(keep);
+        const index = prev.paths[prev.index] === active
+          ? prev.paths.slice(0, prev.index + 1).filter(keep).length - 1
+          : paths.lastIndexOf(active);
+        return { paths, index };
+      });
+      notify(removed.size === 1 ? t("Movido para a Lixeira: ") + [...removed][0]
+        : t("{0} itens movidos para a Lixeira.", removed.size), true);
+    });
+  });
+
+  function duplicateItems(paths) {
     run(async () => {
-      const res = await api.duplicate(vault.id, targetName);
-      await refreshCreated([res.name]);
-      await openFile(res.name);
-      notify(t("Duplicado como ") + res.name + ".", true);
+      const copies = [];
+      try {
+        for (const path of paths) copies.push((await api.duplicate(vault.id, path)).name);
+      } finally {
+        if (copies.length) await refreshCreated(copies);
+      }
+      if (paths.length === 1) {
+        await openFile(copies[0]);
+        notify(t("Duplicado como ") + copies[0] + ".", true);
+      } else notify(t("{0} arquivos duplicados.", copies.length), true);
     });
   }
 
@@ -1734,7 +1773,9 @@ function App({ pane }) {
     let row = e.target.closest(".entry-row");
     // The small gap between tinted rows belongs to the insertion edge,
     // never to the vault root (which would move a nested folder on disk).
-    if (!row && draggedEntry?.kind === "folder" && !query.trim()) {
+    const reorder = draggedEntry?.kind === "folder" && dragPaths.length === 1 &&
+      dragPaths[0] === draggedEntry.name && !query.trim();
+    if (!row && reorder) {
       for (const offset of [2, -2]) {
         const near = document.elementFromPoint(e.clientX, e.clientY + offset)?.closest(".entry-row");
         if (near?.dataset.folder && e.currentTarget.contains(near) &&
@@ -1748,14 +1789,14 @@ function App({ pane }) {
     const draggedPath = draggedEntry?.name;
     const external = e.dataTransfer.types.includes("Files");
     if (busy || !vault || dest === undefined || e.target.closest(".search-hit") ||
-        (!external && (!draggedPath || dest === draggedPath || dest.startsWith(draggedPath + "/")))) {
+        (!external && (!draggedPath || dragPaths.some(path => dest === path || dest.startsWith(path + "/"))))) {
       setDragOverTarget(null);
       return;
     }
     e.preventDefault();
     e.dataTransfer.dropEffect = external ? "copy" : "move";
     let position = "inside";
-    if (!external && !query.trim() && dest && draggedEntry.kind === "folder" &&
+    if (!external && reorder && dest &&
         parent(draggedPath) === parent(dest)) {
       const { top, height } = row.getBoundingClientRect();
       const y = (e.clientY - top) / height;
@@ -1772,7 +1813,7 @@ function App({ pane }) {
       const files = Array.from(e.dataTransfer.files);
       if (files.length) importFiles(dest, files);
     } else {
-      if (position === "inside") moveByDrag(draggedPath, dest);
+      if (position === "inside") moveItems(dragPaths, dest);
       else changeFolderOrder(reorderFolders(tree, folderOrder, draggedPath, dest, position));
       setDraggedEntry(null);
     }
@@ -1894,10 +1935,42 @@ function App({ pane }) {
       return;
     }
 
-    const bookItems = parent(entry.name) ? [] : library.books
+    const selected = selection.paths.has(entry.name);
+    if (!selected) selection.only(entry.name);
+    const paths = selected ? selection.roots : [entry.name];
+    const bookItems = paths.some(parent) ? [] : library.books
       .filter(book => book.id !== library.active)
       .map(book => ({ label: t("Mover para {0}", book.name), icon: BookOpen,
-        onClick: () => moveToBook(entry.name, book.id) }));
+        onClick: () => moveToBook(paths, book.id) }));
+    if (selected && selection.paths.size > 1) {
+      const names = [...selection.paths];
+      const filesOnly = names.every(name => kinds.get(name) !== "folder");
+      const allBookmarked = names.every(name => bookmarks.includes(name));
+      setCtxMenu({
+        x, y,
+        items: [
+          { type: "header", label: t("{0} itens selecionados", names.length) },
+          { label: t("Mover para pasta…"), icon: FolderInput, onClick: () => openMoveSelection(paths) },
+          ...bookItems,
+          ...(filesOnly ? [
+            { label: t("Duplicar"), icon: Copy, onClick: () => duplicateItems(names) },
+            { label: t(allBookmarked ? "Remover dos favoritos" : "Adicionar aos favoritos"), icon: Star, onClick: () => {
+              const rest = bookmarks.filter(name => !selection.paths.has(name));
+              const next = allBookmarked ? rest : [...names, ...rest];
+              setBookmarks(next);
+              saveBookmarks(vault.storageKey, next);
+            } },
+          ] : []),
+          { label: t("Copiar caminhos completos"), icon: Copy, onClick: () => run(async () => {
+            await api.copyPath(vault.id, names);
+            notify(t("Caminhos copiados."), true);
+          }) },
+          { type: "separator" },
+          { label: t("Mover para Lixeira"), icon: Trash2, danger: true, onClick: () => trashItems(paths) },
+        ],
+      });
+      return;
+    }
     const copyPathItem = {
       label: t("Copiar caminho completo"),
       icon: Copy,
@@ -1984,7 +2057,7 @@ function App({ pane }) {
             label: t("Mover para Lixeira"),
             icon: Trash2,
             danger: true,
-            onClick: () => trashItem(entry.name),
+            onClick: () => trashItems([entry.name]),
           },
         ],
       });
@@ -2036,7 +2109,7 @@ function App({ pane }) {
         {
           label: t("Duplicar"),
           icon: Copy,
-          onClick: () => duplicateItem(entry.name),
+          onClick: () => duplicateItems([entry.name]),
         },
         {
           label: t("Renomear / Mover…"),
@@ -2075,7 +2148,7 @@ function App({ pane }) {
           label: t("Mover para Lixeira"),
           icon: Trash2,
           danger: true,
-          onClick: () => trashItem(entry.name),
+          onClick: () => trashItems([entry.name]),
         },
       ],
     });
@@ -2309,6 +2382,10 @@ function App({ pane }) {
       return true;
     });
   }, [tree, query, searchMode, collapsed]);
+  const selection = useFileSelection(visible, library.active, readyVault, query, searchMode);
+  const dragPaths = draggedEntry && selection.paths.has(draggedEntry.name)
+    ? selection.roots : draggedEntry ? [draggedEntry.name] : [];
+  const excludedFolders = useMemo(() => new Set(moveTargets), [moveTargets]);
   const validBookmarks = useMemo(
     () => bookmarks.filter(b => kinds.has(b)),
     [bookmarks, kinds],
@@ -2688,6 +2765,10 @@ function App({ pane }) {
   return (
     <div
       className={"app" + (pane ? " pane-window" : "") + (canvasActive ? " free-canvas" : "") + (!filesVisible ? " folded" : "") + (workspace ? " focused-"+workspace : "")}
+      onPointerDownCapture={event => {
+        if (selection.paths.size && !event.target.closest(".entry-row, .tree-selection-actions, .ctx-menu, dialog"))
+          selection.clear();
+      }}
       style={{
         "--accent": workspace==="map" ? "#9b7bff" : prefs.accent,
         "--sidebar-width": sidebarSize.width + "px",
@@ -2767,7 +2848,8 @@ function App({ pane }) {
         <aside id="vault-sidebar" className="vault-sidebar" data-vault-id={readyVault}>
           <SidebarResizeHandle {...sidebarSize} />
           <BookShelf library={library} disabled={!readyVault || (busy && !navigation.current)}
-            dragged={draggedEntry} select={selectBook} create={() => editBook()} edit={editBook} move={moveToBook} />
+            dragged={draggedEntry} select={selectBook} create={() => editBook()} edit={editBook}
+            move={(_, id) => moveToBook(dragPaths, id)} />
           <div className="search-wrap">
             <div className="search">
               <Search size={15} />
@@ -2834,7 +2916,15 @@ function App({ pane }) {
           )}
 
           <div className="tree-head">
-            <strong>{t("Arquivos")}</strong>
+            <strong>{selection.paths.size > 1 ? t("{0} selecionados", selection.paths.size) : t("Arquivos")}</strong>
+            {selection.paths.size > 0 && (
+              <div className="tree-selection-actions">
+                <IconButton label={t("Mover para pasta…")} disabled={busy}
+                  onClick={() => openMoveSelection(selection.roots)}><FolderInput /></IconButton>
+                <IconButton label={t("Mover seleção para a Lixeira")} disabled={busy && !navigation.current}
+                  onClick={() => trashItems(selection.roots)}><Trash2 /></IconButton>
+              </div>
+            )}
             <IconButton className="icon create-menu-button" label={t("Criar ou importar")}
               aria-haspopup="menu" aria-expanded={!!ctxMenu?.trigger}
               disabled={busy || !vault} onClick={toggleCreateMenu}>
@@ -2884,7 +2974,7 @@ function App({ pane }) {
               </div>
             ) : (
               <>
-                <FileTree key={library.active} expandableFolders={expandableFolders} visible={visible} active={focusedName} query={query.trim()} selectedFolder={selectedFolder}
+                <FileTree key={library.active} expandableFolders={expandableFolders} visible={visible} active={focusedName} query={query.trim()} selection={selection} trash={trashItems}
                   folderColors={folderColors} folderHighlights={folderHighlights} accent={prefs.accent} dark={dark}
                   draggedPath={draggedEntry?.name} dragOverTarget={dragOverTarget} busy={busy && !navigation.current} collapsed={collapsed}
                   navigate={navigate} openEntryContextMenu={openEntryContextMenu} language={language}
@@ -2921,7 +3011,7 @@ function App({ pane }) {
         {retryTrash?.vaultId === vault?.id && retryTrash && (
           <div className="notice" role="alert">
             <span>{retryTrash.message}</span>
-            <button type="button" onClick={() => trashItem(retryTrash.name)} disabled={busy}>{t("Tentar novamente")}</button>
+            <button type="button" onClick={() => trashItems(retryTrash.names)} disabled={busy}>{t("Tentar novamente")}</button>
             <IconButton label={t("Dispensar aviso")} onClick={() => setRetryTrash(null)}><X /></IconButton>
           </div>
         )}
@@ -3843,6 +3933,26 @@ function App({ pane }) {
         </Modal>
       )}
 
+      {modal === "moveSelection" && (
+        <Modal heading={t("Mover para pasta")} close={() => setModal("")} wide>
+          <form className="fields" onSubmit={event => {
+            event.preventDefault();
+            moveItems(moveTargets, folder);
+          }}>
+            <div className="move-changes">{moveTargets.map(path => <div key={path}>{path}</div>)}</div>
+            <label className="stack">
+              {t("Pasta")}
+              <select value={folder} onChange={event => setFolder(event.target.value)}>
+                <option value="">{activeBook.name}</option>
+                {entries.filter(entry => entry.kind === "folder" && !selectedAncestor(excludedFolders, entry.name))
+                  .map(entry => <option key={entry.name}>{entry.name}</option>)}
+              </select>
+            </label>
+            {formError && <p role="alert">{formError}</p>}
+            <button className="primary" disabled={busy || moveTargets.every(path => parent(path) === folder)}>{t("Mover")}</button>
+          </form>
+        </Modal>
+      )}
       {modal === "manage" && manageTarget && (
         <Modal
           heading={t("Renomear / Mover")}
@@ -3897,7 +4007,7 @@ function App({ pane }) {
                 type="button"
                 className="danger-btn"
                 disabled={busy}
-                onClick={() => trashItem(manageTarget.name)}
+                onClick={() => trashItems([manageTarget.name])}
               >
                 <Trash2 size={14} />{" "}{t("Mover para Lixeira")}
               </button>

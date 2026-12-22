@@ -505,6 +505,20 @@ dialog header {
   width: 24px;
   height: 24px;
 }
+.tree-selection-actions {
+  display: flex;
+  margin-left: auto;
+  margin-right: 4px;
+  gap: 2px;
+}
+.tree-selection-actions .icon:hover:not(:disabled) {
+  background: var(--tint);
+  color: var(--accent);
+}
+.tree-selection-actions .icon:last-child:hover:not(:disabled) {
+  background: #dc262614;
+  color: #dc2626;
+}
 nav {
   overflow: auto;
   flex: 1;
@@ -2184,8 +2198,12 @@ dialog h2 {
   fill: #d97706;
 }
 
-.entry-row.folder-selected {
-  outline: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+.entry-row[data-selected] {
+  outline: 1px solid color-mix(in srgb, var(--accent) 66%, var(--line));
+  outline-offset: -1px;
+}
+.entry-row[data-selected]:not(.folder-hl-solid, .folder-hl-grouped, .folder-hl-guide) {
+  background: color-mix(in srgb, var(--accent) 16%, var(--side));
 }
 .entry-row.drag-over {
   background: color-mix(in srgb, var(--accent) 22%, var(--side)) !important;

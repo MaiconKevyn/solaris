@@ -284,7 +284,7 @@ function registerIPC() {
   handle("save", (...args) => vault.save(...args));
   handle("create", (...args) => vault.create(...args));
   handle("createUntitled", (folder, kind, layout) => vault.createUntitled(folder, kind, layout));
-  const { planMove, planPdfRenames, commitMove } = require("./moves.cjs");
+  const { planMove, planSelectionMove, planPdfRenames, commitMove } = require("./moves.cjs");
   function serialized(action) {
     return (...args) => {
       const owner=vault;
@@ -301,6 +301,7 @@ function registerIPC() {
     return v.createCopy(path.join(parts.dir,parts.name+t(" (restaurada)")+parts.ext),content);
   }));
   handle("planMove", (from, to, pdfRevision) => planMove(vault, from, to, pdfRevision));
+  handle("planSelectionMove", (names, folder) => planSelectionMove(vault, names, folder));
   handle("planPdfRenames", (folder, proposals) => planPdfRenames(vault, folder, proposals));
   handle("commitMove", serialized(commitMove));
   handle("createLinkedNote", name => vault.createLinkedNote(name));
@@ -395,8 +396,10 @@ function registerIPC() {
   });
   handle("readAnnotations", (name) => vault.readAnnotations(name));
   handle("saveAnnotations", (name, data) => vault.saveAnnotations(name, data));
-  handle("copyPath", async (name) => {
-    clipboard.writeText(await vault.resolve(name));
+  handle("copyPath", async (names) => {
+    const paths = [];
+    for (const name of Array.isArray(names) ? names : [names]) paths.push(await vault.resolve(name));
+    clipboard.writeText(paths.join("\n"));
   });
   handle("reveal", async (name) => {
     if (name) shell.showItemInFolder(await vault.resolve(name));
