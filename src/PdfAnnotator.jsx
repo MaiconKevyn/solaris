@@ -3,7 +3,7 @@ import { PageText, PdfSelection, SideNotes, StudyDivider } from "./PdfStudy";
 import { Columns2, NotebookPen, StickyNote, X, Plus } from "lucide-react";
 import { useLanguage } from "./useLanguage";
 import { t } from "../desktop/i18n.mjs";
-import React, { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import React, { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
 import { flushViewState, getViewState, patchViewState } from "./viewState";
 import { clampDocumentZoom } from "./ZoomControls";
@@ -27,7 +27,8 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = "solaris://app/pdf.worker.min.mjs";
 
 const MAX_PDF_ZOOM = 5;
 const MIN_PDF_ZOOM = 0.6;
-const MIN_STUDY_ZOOM = 0.2;
+const MIN_FIT_ZOOM = 0.2;
+const PDF_SCALE = 1.25;
 // Bound the bitmap on Retina displays and oversized pages. The canvas,
 // selectable text and annotations share the full CSS size at every zoom.
 const MAX_PAGE_PIXELS = 20 * 1024 * 1024;
@@ -82,8 +83,8 @@ const PdfPage = memo(function PdfPage({
   useLanguage();
   const shellRef = useRef(null);
   const canvasRef = useRef(null);
-  const width = Math.max(1, Math.round(metric.width * 1.25 * zoom));
-  const height = Math.max(1, Math.round(metric.height * 1.25 * zoom));
+  const width = Math.max(1, Math.round(metric.width * PDF_SCALE * zoom));
+  const height = Math.max(1, Math.round(metric.height * PDF_SCALE * zoom));
   const [shouldRender, setShouldRender] = useState(initialNear);
 
   useEffect(() => observe(shellRef.current, setShouldRender), [observe]);
@@ -174,6 +175,7 @@ export default function PdfAnnotator({
   onPinToBoard,
   setWorkspace, sourceTarget, sideName, openSide, closeSide, insertSide, children,
   exportRef,
+  fitWidthRef,
   notify,
 }) {
   const savedViewRef = useRef(getViewState(vaultName, file));
@@ -185,8 +187,9 @@ export default function PdfAnnotator({
   const [pageInput,setPageInput]=useState(null);
   const [match,setMatch]=useState(null);
   const [currentPage, setCurrentPage] = useState(initialPage);
-  const [zoom, setZoom] = useState(() =>
-    clampDocumentZoom(initialView?.zoom, MIN_PDF_ZOOM, MAX_PDF_ZOOM));
+  const [zoom, setZoom] = useState(() => Number.isFinite(initialView?.zoom)
+    ? Math.max(MIN_FIT_ZOOM, Math.min(MAX_PDF_ZOOM, initialView.zoom)) : 1);
+  const [fitWidth, setFitWidth] = useState(initialView?.pdfFitWidth === true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -213,9 +216,21 @@ export default function PdfAnnotator({
     return ()=>setWorkspace("");
   },[split,setWorkspace]);
   const destination = sideName || (boards.some(b=>b.name===targetBoard) ? targetBoard : boards[0]?.name);
-  const fit = readerWidth && pageMetrics.length
-    ? Math.max(MIN_STUDY_ZOOM,Math.min(1,(readerWidth-30)/(pageMetrics[0].width*1.25))) : zoom;
+  // Keep one scale throughout mixed-size documents, including landscape pages.
+  const pageWidth = useMemo(() =>
+    pageMetrics.reduce((max, page) => Math.max(max, page.width), 0) * PDF_SCALE, [pageMetrics]);
+  const fit = readerWidth && pageWidth
+    ? Math.max(MIN_FIT_ZOOM, Math.min(MAX_PDF_ZOOM, readerWidth / pageWidth)) : zoom;
   const displayZoom = split ? studyZoom ?? fit : zoom;
+  const minZoom = split ? MIN_FIT_ZOOM : Math.min(MIN_PDF_ZOOM, fit, zoom);
+  useImperativeHandle(fitWidthRef, () => () => {
+    if (split) setStudyZoom(null);
+    else setFitWidth(true);
+  }, [split]);
+  // Restore at the saved scale first so resizing can preserve the reading position.
+  useLayoutEffect(() => {
+    if (fitWidth && !split) setZoom(fit);
+  }, [fitWidth, split, fit]);
   const observe = usePageObserver(scrollRef, displayZoom);
   const [density, setDensity] = useState(window.devicePixelRatio || 1);
   useEffect(() => {
@@ -223,26 +238,14 @@ export default function PdfAnnotator({
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
   }, []);
-  const lastZoom = useRef(displayZoom);
   const splitRef = useRef(split);
   splitRef.current = split;
   useLayoutEffect(()=>{
     const el = scrollRef.current;
-    const observer = new ResizeObserver(()=>setReaderWidth(el.clientWidth));
+    const observer = new ResizeObserver(([entry]) => setReaderWidth(Math.floor(entry.contentRect.width)));
     observer.observe(el);
     return ()=>observer.disconnect();
   },[]);
-  useLayoutEffect(()=>{
-    if (lastZoom.current !== displayZoom && scrollRef.current && restoredRef.current) {
-      const el = scrollRef.current;
-      if (!zoomAnchor.current) {
-        const ratio = displayZoom / lastZoom.current;
-        const fixed = (viewSnapshotRef.current.page-1)*20 + 24;
-        el.scrollTop = (el.scrollTop-fixed)*ratio+fixed;
-      }
-    }
-    lastZoom.current = displayZoom;
-  }, [displayZoom]);
   function pin(source) {
     if(!sideName){setSplitWidth(50);setStudyZoom(null)}
     setShowNotes(false);
@@ -265,23 +268,15 @@ export default function PdfAnnotator({
   const scrollRafRef = useRef(null);
   const restoredRef = useRef(false);
   const zoomAnchor = useRef(null);
+  const readingAnchor = useRef(null);
   const autosaveRef = useRef(null);
   const latestPagesRef = useRef({});
   latestPagesRef.current = pagesData;
-  const viewSnapshotRef = useRef({
-    page: currentPage,
-    zoom,
-    tool,
-    penColor,
-    highlightColor,
-    penSize,
-    highlightSize,
-    highlightOpacity,
-    straightHighlight,
-  });
+  const viewSnapshotRef = useRef(null);
   viewSnapshotRef.current = {
     page: currentPage,
     zoom,
+    pdfFitWidth: fitWidth,
     tool,
     penColor,
     highlightColor,
@@ -297,6 +292,15 @@ export default function PdfAnnotator({
       const scroller = scrollRef.current;
       const scrollPatch = {};
       if (scroller && restoredRef.current) {
+        // Shrinking the document can clamp scrollTop before a layout effect runs.
+        // Keep the last visible position relative to the page at its old size.
+        const page = scroller.children[(extra.page ?? viewSnapshotRef.current.page) - 1];
+        if (page?.offsetHeight) {
+          const offset = scroller.scrollTop - page.offsetTop;
+          readingAnchor.current = {
+            page, v: Math.max(0, offset) / page.offsetHeight, y: Math.max(0, -offset),
+          };
+        }
         const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
         scrollPatch.scrollTop = splitRef.current ? 0 : Math.round(scroller.scrollTop);
         if (!splitRef.current) scrollPatch.scrollLeft = Math.round(scroller.scrollLeft);
@@ -424,25 +428,27 @@ export default function PdfAnnotator({
       }
     }
     restoredRef.current = true;
-  }, [loading, pdfDoc, pageMetrics]);
+    saveCurrentView();
+  }, [loading, pdfDoc, pageMetrics, saveCurrentView]);
 
-  // Keep the same spot on the page under the pointer (or reader center).
+  // Manual zoom follows the pointer or reader center. Layout changes keep the top line.
   useLayoutEffect(() => {
-    const anchor = zoomAnchor.current;
+    const anchor = zoomAnchor.current ?? readingAnchor.current;
     zoomAnchor.current = null;
     const scroller = scrollRef.current;
     if (!anchor || !scroller) return;
     const { page, x, y, u, v } = anchor;
-    scroller.scrollLeft = page.offsetLeft + u * page.offsetWidth - x;
+    if (u !== undefined) scroller.scrollLeft = page.offsetLeft + u * page.offsetWidth - x;
     scroller.scrollTop = page.offsetTop + v * page.offsetHeight - y;
     saveCurrentView();
   }, [displayZoom, saveCurrentView]);
 
-  // Persist markup tool preferences whenever changed
+  // A width change at the top of the document need not fire a scroll event.
   useEffect(() => {
     if (!restoredRef.current) return;
     saveCurrentView();
   }, [
+    fitWidth,
     tool,
     penColor,
     highlightColor,
@@ -549,8 +555,8 @@ export default function PdfAnnotator({
   },[loading,pdfDoc,sourceTarget]);
 
   const adjustZoom = (delta, event) => {
-    const min = split ? MIN_STUDY_ZOOM : MIN_PDF_ZOOM;
-    const next = (z) => clampDocumentZoom((z ?? fit) + delta, min, MAX_PDF_ZOOM);
+    if (!split) setFitWidth(false);
+    const next = (z) => clampDocumentZoom((z ?? fit) + delta, minZoom, MAX_PDF_ZOOM);
     if (next(displayZoom) === displayZoom) return;
     const scroller = scrollRef.current;
     const page = event?.target.closest(".pdf-page-shell") ||
@@ -654,7 +660,7 @@ export default function PdfAnnotator({
 
           <DocumentZoom
             zoom={displayZoom}
-            min={split ? MIN_STUDY_ZOOM : MIN_PDF_ZOOM}
+            min={minZoom}
             max={MAX_PDF_ZOOM}
             onReset={() => adjustZoom(1 - displayZoom)}
             onStep={adjustZoom}

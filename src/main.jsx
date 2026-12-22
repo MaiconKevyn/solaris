@@ -421,6 +421,7 @@ function App({ pane }) {
     noteZoomRef = useRef(null),
     proseWrapRef = useRef(null),
     annotatedPdfExportRef = useRef(null),
+    pdfFitWidthRef = useRef(null),
     session = useRef(null);
 
   if (!session.current)
@@ -2164,7 +2165,11 @@ function App({ pane }) {
     window.addEventListener("solaris:view-write-error", failure);
     return () => window.removeEventListener("solaris:view-write-error", failure);
   }, [notify]);
-  const changeLayout = useAction(mdLayout => updateMdFormat({mdLayout}));
+  const changeLayout = useAction(mdLayout => {
+    updateMdFormat({ mdLayout });
+    // Clicking the active width again should also undo a manual PDF zoom.
+    pdfFitWidthRef.current?.();
+  });
   const resetZoom = useAction(() => updateMdFormat({mdZoom:1}));
   const changeStyle = useAction(updateMdFormat);
   const adjustMdZoom = useAction((delta) => {
@@ -2463,7 +2468,7 @@ function App({ pane }) {
       ...(file ? [
         ...layouts.map(([id,label]) => ({
           id: "layout-"+id, label: t("Largura da página")+" · "+t(label),
-          icon: Columns2, run: () => updateMdFormat({ mdLayout:id }),
+          icon: Columns2, run: () => changeLayout(id),
         })),
         ...tools.map(({id,label,hint}) => ({
           id: "view-"+id, label:t(label), hint, icon:Maximize2, run: () => runTool(id),
@@ -3293,6 +3298,7 @@ function App({ pane }) {
                       onPinToBoard={pinToBoard}
                       notify={notify}
                       exportRef={annotatedPdfExportRef}
+                      fitWidthRef={pdfFitWidthRef}
                       setWorkspace={setWorkspace}
                       sourceTarget={sourceTarget}
                       sideName={companion?.name}
