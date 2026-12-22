@@ -1,7 +1,8 @@
 const path = require("node:path").posix;
 const { randomUUID, createHash } = require("node:crypto");
 const { sourceText } = require("./notebook.mjs");
-const { destination } = require("./links.mjs");
+const { destination, remapForMoves } = require("./links.mjs");
+const { isPdf } = require("./documentFormats.mjs");
 const { t } = require("./i18n.mjs");
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const under = (name, base) => name === base || name.startsWith(base + "/");
@@ -37,20 +38,49 @@ async function planMove(vault, from, to, pdfRevision) {
   const entries = index.entries;
   if (entries.some((entry) => entry.name === to))
     throw new Error(t("Já existe um item com esse nome no destino."));
-  const move = (name) =>
-    under(name, from) ? to + name.slice(from.length) : name;
+  return planChanges(vault, [{ from, to, pdfRevision }]);
+}
+
+async function planPdfRenames(vault, folder, proposals) {
+  await vault.resolve(folder);
+  await vault.index.sync(await vault.list());
+  const key = name => name.normalize("NFC").toLowerCase();
+  const entries = vault.index.entries.filter(entry => path.dirname(entry.name) === folder);
+  const sources = new Set(entries.filter(entry => entry.kind === "pdf").map(entry => entry.name));
+  // Reserve existing names even when their owner is moving. Each change can
+  // then be applied and reverted without staging files or overwriting another.
+  const taken = new Set(entries.map(entry => key(entry.name)));
+  const moves = [], conflicts = [];
+  for (const { from, to, pdfRevision } of proposals) {
+    if (!sources.delete(from) || !isPdf(from) || !isPdf(to) || path.dirname(to) !== folder ||
+        from === to || !/^[a-f0-9]{64}$/.test(pdfRevision)) throw stale();
+    if (key(from) !== key(to) && taken.has(key(to))) {
+      conflicts.push({ from, to });
+      continue;
+    }
+    taken.add(key(to));
+    moves.push({ from, to, pdfRevision });
+  }
+  if (!moves.length) return { moves: [], conflicts };
+  const plan = await planChanges(vault, moves, true);
+  return { ...plan, conflicts };
+}
+
+async function planChanges(vault, moves, batch = false) {
+  const index = vault.index;
+  const entries = index.entries;
+  const move = remapForMoves(moves);
   const future = entries.map((e) => ({ ...e, name: move(e.name) }));
   const plan = {
     id: randomUUID(),
-    from,
-    to,
-    pdfRevision,
+    moves,
+    batch,
     edits: [],
     checks: [],
     ambiguous: 0,
   };
   for (const doc of index.files.values()) {
-    if (under(doc.name, from)) plan.checks.push([doc.name, doc.revision]);
+    if (move(doc.name) !== doc.name) plan.checks.push([doc.name, doc.revision]);
     if (!doc.refs.length || /\.canvas$/i.test(doc.name)) continue;
     const edits = [];
     for (const ref of doc.refs) {
@@ -61,7 +91,7 @@ async function planMove(vault, from, to, pdfRevision) {
         ref.style,
       );
       if (!name) {
-        if (choices?.some((n) => under(n, from))) plan.ambiguous++;
+        if (choices?.some((n) => move(n) !== n)) plan.ambiguous++;
         continue;
       }
       const target = move(name),
@@ -109,8 +139,8 @@ async function planMove(vault, from, to, pdfRevision) {
   vault.plannedMove = plan;
   return {
     id: plan.id,
-    from,
-    to,
+    moves: moves.map(({ from, to }) => ({ from, to })),
+    batch,
     ambiguous: plan.ambiguous,
     changes: plan.edits.map(({ name, examples }) => ({ name, examples })),
   };
@@ -119,19 +149,24 @@ async function planMove(vault, from, to, pdfRevision) {
 async function commitMove(vault, id, update = true, undo = false) {
   const plan = undo ? vault.lastMove : vault.plannedMove;
   if (!plan || plan.id !== id) throw stale();
-  const { from, to, checks } = plan;
+  const { moves, batch, checks } = plan;
+  const move = remapForMoves(moves);
   const edits = update ? plan.edits : [];
   for (const [name, revision] of checks)
     if ((await vault.read(name)).revision !== revision) throw stale();
   for (const item of edits)
     if ((await vault.read(item.name)).revision !== hash(item.before))
       throw stale();
-  const written = [];
-  // The PDF can be replaced while extracting its title or reviewing references.
-  if (plan.pdfRevision && (await vault.readPdfForMarkup(from, plan.pdfRevision)).revision !== plan.pdfRevision)
-    throw stale();
-  await vault.rename(from, to);
+  const written = [], moved = [];
   try {
+    for (const item of moves) {
+      const { from, to, pdfRevision } = item;
+      // A PDF can be replaced during extraction or while reviewing links.
+      if (pdfRevision && (await vault.readPdfForMarkup(from, pdfRevision)).revision !== pdfRevision)
+        throw stale();
+      await vault.rename(from, to);
+      moved.push(item);
+    }
     for (const item of edits) {
       await vault.writeWithRevision(
         item.next,
@@ -155,10 +190,12 @@ async function commitMove(vault, id, update = true, undo = false) {
         failed.push(item.next);
       }
     }
-    try {
-      await vault.rename(to, from);
-    } catch {
-      failed.push(to);
+    for (const { from, to } of moved.reverse()) {
+      try {
+        await vault.rename(to, from);
+      } catch {
+        failed.push(to);
+      }
     }
     if (failed.length)
       throw new Error(
@@ -172,7 +209,7 @@ async function commitMove(vault, id, update = true, undo = false) {
   if (vault.history) {
     for (const [name] of checks) {
       await vault.history
-        .move(name, to + name.slice(from.length))
+        .move(name, move(name))
         .catch(() => {});
     }
   }
@@ -180,14 +217,13 @@ async function commitMove(vault, id, update = true, undo = false) {
   vault.lastMove = undo
     ? null
     : {
-        from: to,
-        to: from,
+        moves: moves.map(({ from, to, pdfRevision }) => ({ from: to, to: from, pdfRevision })),
+        batch,
         id,
-        pdfRevision: plan.pdfRevision,
         checks: checks.map(([name, revision]) => {
           const edited = edits.find((e) => e.name === name);
           return [
-            to + name.slice(from.length),
+            move(name),
             edited ? hash(edited.after) : revision,
           ];
         }),
@@ -198,6 +234,6 @@ async function commitMove(vault, id, update = true, undo = false) {
           after: e.before,
         })),
       };
-  return { from, to, id, updated: edits.map((e) => e.next) };
+  return { moves: moves.map(({ from, to }) => ({ from, to })), batch, id, updated: edits.map((e) => e.next) };
 }
-module.exports = { planMove, commitMove };
+module.exports = { planMove, planPdfRenames, commitMove };

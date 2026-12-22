@@ -119,8 +119,8 @@ export function patchViewState(vaultName, filePath, patch, immediate = false) {
   return true;
 }
 
-export function renameViewState(vaultName, oldPath, newPath) {
-  if (!vaultName || !oldPath || !newPath || oldPath === newPath) return;
+export function renameViewState(vaultName, remap) {
+  if (!vaultName) return;
   // A structural mutation must follow any queued patches for the old paths.
   if (changes.size) {
     flushViewState();
@@ -129,15 +129,10 @@ export function renameViewState(vaultName, oldPath, newPath) {
   const all = readAll();
   const bucket = all[vaultName];
   if (!bucket) return;
-  const oldPrefix = oldPath + "/";
   let changed = false;
   for (const key of Object.keys(bucket)) {
-    if (key === oldPath) {
-      bucket[newPath] = bucket[key];
-      delete bucket[key];
-      changed = true;
-    } else if (key.startsWith(oldPrefix)) {
-      const remapped = newPath + "/" + key.slice(oldPrefix.length);
+    const remapped = remap(key);
+    if (remapped !== key) {
       bucket[remapped] = bucket[key];
       delete bucket[key];
       changed = true;

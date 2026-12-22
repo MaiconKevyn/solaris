@@ -5,7 +5,7 @@ const path = require("node:path");
 const os = require("node:os");
 const { Vault } = require("../desktop/vault.cjs");
 const { History } = require("../desktop/history.cjs");
-const { planMove, commitMove } = require("../desktop/moves.cjs");
+const { planMove, planPdfRenames, commitMove } = require("../desktop/moves.cjs");
 const { references } = require("../desktop/markdown.mjs");
 const { destination } = require("../desktop/links.mjs");
 const { documentFields } = require("../desktop/search-index.cjs");
@@ -138,6 +138,66 @@ test("Uma falha no segundo arquivo reverte o primeiro e o destino sem sobrescrev
   for (const f of ["A.md", "B.md"])
     assert.equal((await v.read(f)).content, "[[Pesquisa]]");
 });
+test("Lote de PDFs protege nomes ocupados e restringe os destinos à pasta original", async t => {
+  const v = await fixture(t);
+  const proposals = [];
+  for (const name of ["a", "b", "c", "d", "Original"]) {
+    const from = "Livros/" + name + ".pdf";
+    await v.writeExport(from, Buffer.from("%PDF-" + name));
+    const { revision } = await v.readPdfForMarkup(from);
+    proposals.push({ from, to: "Livros/" + name + " novo.pdf", pdfRevision: revision });
+  }
+  const [first, second, third, fourth] = proposals;
+  for (const to of ["Outra/a.pdf", "Livros/Sub/a.pdf", "Livros/texto.md"]) {
+    await assert.rejects(planPdfRenames(v, "Livros", [{ ...first, to }]));
+  }
+  first.to = "Livros/Ação.pdf";
+  second.to = "Livros/AÇÃO.PDF".normalize("NFD");
+  third.to = "Livros/Original.pdf";
+  fourth.to = first.from;
+  const plan = await planPdfRenames(v, "Livros", proposals);
+  assert.deepEqual(plan.conflicts.map(item => item.from), [second.from, third.from, fourth.from]);
+  assert.equal(plan.moves.length, 2);
+  await commitMove(v, plan.id);
+  await commitMove(v, plan.id, true, true);
+  for (const { from, pdfRevision } of proposals)
+    assert.equal((await v.readPdfForMarkup(from)).revision, pdfRevision);
+});
+
+test("Uma troca de PDF no disco ou falha ao gravar links reverte o lote e as anotações", async t => {
+  const v = await fixture(t);
+  const proposals = [];
+  for (const name of ["A", "B"]) {
+    const from = "Pasta/" + name + ".pdf";
+    await v.writeExport(from, Buffer.from("%PDF-" + name));
+    const { revision } = await v.readPdfForMarkup(from);
+    proposals.push({ from, to: "Pasta/Artigo " + name + ".pdf", pdfRevision: revision });
+  }
+  const [first, second] = proposals;
+  await v.saveAnnotations(first.from, { pages: { 1: [{ id: "anotacao" }] } });
+  const note = "[[Pasta/A.pdf]] [[Pasta/B.pdf]]";
+  await fs.writeFile(path.join(v.root, "Guia.md"), note);
+  const plan = await planPdfRenames(v, "Pasta", proposals);
+  assert.equal(plan.changes.length, 1);
+  assert.equal(plan.changes[0].examples.length, 2);
+  const checkRollback = async () => {
+    assert.equal((await v.readPdfForMarkup(first.from)).revision, first.pdfRevision);
+    assert.equal((await v.readAnnotations(first.from)).pages[1][0].id, "anotacao");
+    assert.equal((await v.read("Guia.md")).content, note);
+    for (const { to } of proposals) await assert.rejects(v.resolve(to), { code: "ENOENT" });
+  };
+  const file = path.join(v.root, second.from);
+  await fs.writeFile(file, "%PDF-alterado");
+  await assert.rejects(commitMove(v, plan.id), /mudou no disco/);
+  await checkRollback();
+  assert.equal(await fs.readFile(file, "utf8"), "%PDF-alterado");
+  await fs.writeFile(file, "%PDF-B");
+  v.writeWithRevision = async () => { throw Error("falha injetada"); };
+  await assert.rejects(commitMove(v, plan.id), /falha injetada/);
+  await checkRollback();
+  assert.equal((await v.readPdfForMarkup(second.from)).revision, second.pdfRevision);
+});
+
 test("Histórico rejeita leitura cruzada, expira versões antigas e não substitui arquivos", async (t) => {
   const v = await fixture(t);
   await v.createLinkedNote("Notas/Um.md");

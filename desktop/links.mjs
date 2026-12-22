@@ -1,6 +1,17 @@
 // Both processes must interpret a destination in the context of the same file.
 const cache = new WeakMap();
 const key = (s) => s.normalize("NFC").toLowerCase();
+
+// A single move can include a directory tree. A PDF batch only changes leaves.
+export function remapForMoves(moves) {
+  if (moves.length === 1) {
+    const [{ from, to }] = moves;
+    return name => name === from || name.startsWith(from + "/") ? to + name.slice(from.length) : name;
+  }
+  const paths = new Map(moves.map(({ from, to }) => [from, to]));
+  return name => paths.get(name) ?? name;
+}
+
 function lookup(entries) {
   if (cache.has(entries)) return cache.get(entries);
   const paths = new Map(),

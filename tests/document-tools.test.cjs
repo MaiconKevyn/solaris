@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { remapForMoves } = require("../desktop/links.mjs");
 const { describe, layouts, tools, resolveLayout } = require("../src/documentTools.mjs");
 test("Comandos e capacidades por formato e subtipo", () => {
   assert.equal(new Set(tools.map(x => x.id)).size, tools.length);
@@ -44,7 +45,7 @@ test("Preferências preservam patches de outra janela, renomeação e falha de q
     assert.equal(a.getViewState("v","x/a.md").mdLayout,"wide");
     assert.equal(JSON.parse(stored).v["x/a.md"].mdZoom,1.3);
     a.patchViewState("v","x/a.md",{mdFont:"serif"});
-    a.renameViewState("v","x","y");
+    a.renameViewState("v", remapForMoves([{ from: "x", to: "y" }]));
     assert.equal(a.getViewState("v","y/a.md").mdFont,"serif");
     fail=true;
     assert.equal(a.patchViewState("v","y/a.md",{mdZoom:2},true),false);

@@ -14,7 +14,7 @@ for (const action of [
   "create",
   "createUntitled",
   "historyList", "historyRead", "historyRestore",
-  "planMove", "commitMove", "createLinkedNote",
+  "planMove", "planPdfRenames", "commitMove", "createLinkedNote",
   "rename",
   "convertCanvas",
   "duplicate",

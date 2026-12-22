@@ -108,3 +108,94 @@ await withApp(async c => {
   assert.deepEqual(network, []);
   console.log("OK · título local, arquivo fechado, aba aberta, colisão, links, conflito e desfazer");
 });
+
+await withApp(async c => {
+  const first = await pdf("Energia solar");
+  const second = await pdf("Untitled", [["Sistemas de energia", 22, 705], ["Ana Silva", 11, 652]]);
+  const source = "Artigos/a.pdf", dest = "Artigos/Energia solar.pdf";
+  const other = "Artigos/b.PDF", target = "Artigos/Sistemas de energia.PDF";
+  const preserved = {
+    "Artigos/c.pdf": await pdf("ENERGIA SOLAR"),
+    "Artigos/d.pdf": await pdf("Já existente"),
+    "Artigos/Já existente.pdf": await pdf("Já existente"),
+    "Artigos/scan.pdf": await pdf("Scan"),
+    "Artigos/00-invalido.pdf": Buffer.from("PDF inválido"),
+    "Artigos/Subpasta/fora.pdf": first,
+    "Artigos/Apoio.md": Buffer.from("# Notas"),
+    "Vazia/Outra/fora.pdf": first,
+    "raiz.pdf": second,
+  };
+  for (const [name, data] of Object.entries(preserved)) await c.write(name, data);
+  await c.write(source, first);
+  await c.write(other, second);
+  const page = await c.launch();
+  await c.size(860, 620);
+  const bytes = name => readFile(path.join(c.root, name));
+  const notice = page.locator(".notice");
+  const batch = async folder => {
+    await c.nav(folder).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Renomear PDFs pelo título", exact: true }).click();
+  };
+  const checkOriginals = async () => {
+    assert.deepEqual(await bytes(source), first);
+    assert.deepEqual(await bytes(other), second);
+    for (const [name, data] of Object.entries(preserved)) assert.deepEqual(await bytes(name), data);
+  };
+  await c.open(source);
+  await c.open(other);
+  await page.locator(".pdf-canvas-viewer .page-text span").first().waitFor();
+  await batch("Vazia");
+  await notice.getByText(/Não há PDFs diretamente/).waitFor();
+  await batch("Artigos");
+  await notice.getByText("PDFs renomeados (2/7)", { exact: true }).waitFor();
+  await c.shot("pdf-pasta");
+  await page.locator(".tab-item.active").getByTitle(target, { exact: true }).waitFor();
+  await page.locator(".tab-item").getByTitle(dest, { exact: true }).waitFor();
+  assert.deepEqual(await bytes(dest), first);
+  assert.deepEqual(await bytes(target), second);
+  for (const [name, data] of Object.entries(preserved)) assert.deepEqual(await bytes(name), data);
+  await c.btn("Ver detalhes").click();
+  const dialog = page.getByRole("dialog");
+  assert.equal(await dialog.locator("section").count(), 7);
+  assert.equal(await dialog.getByText(/já está em uso/).count(), 2);
+  await dialog.getByText(/“ENERGIA SOLAR\.pdf”/).waitFor();
+  await dialog.getByText(/Não foi possível abrir o PDF/).waitFor();
+  await c.shot("pdf-detalhes");
+  await dialog.getByRole("button", { name: "Fechar" }).click();
+  await c.btn("Desfazer mudança").click();
+  await notice.getByText(/voltaram aos nomes anteriores/).waitFor();
+  await page.locator(".tab-item.active").getByTitle(other, { exact: true }).waitFor();
+  await checkOriginals();
+
+  const note = "[[Artigos/a.pdf]] e [segundo](Artigos/b.PDF)";
+  await c.write("Lista.md", note);
+  await batch("Artigos");
+  await c.btn("Renomear e atualizar links").waitFor();
+  await c.shot("pdf-revisao");
+  await checkOriginals();
+  await c.btn("Cancelar").click();
+  await checkOriginals();
+  await batch("Artigos");
+  await c.btn("Renomear e atualizar links").click();
+  await c.btn("Desfazer mudança").waitFor();
+  assert.equal(await c.read("Lista.md"), "[[/Artigos/Energia solar.pdf]] e [segundo](Artigos/Sistemas%20de%20energia.PDF)");
+  await c.btn("Desfazer mudança").click();
+  await notice.getByText(/voltaram aos nomes anteriores/).waitFor();
+  assert.equal(await c.read("Lista.md"), note);
+  await checkOriginals();
+  console.log("OK · pasta, títulos repetidos, subpastas, detalhes, abas, revisão única e reversão completa");
+});
+
+await withApp(async c => {
+  const bytes = await pdf("Material de leitura");
+  const files = Array.from({ length: 80 }, (_, i) => "Coleção/" + i + ".pdf");
+  for (const name of files) await c.write(name, bytes);
+  const page = await c.launch();
+  await c.nav("Coleção").click();
+  await c.nav("Coleção").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Renomear PDFs pelo título" }).click();
+  await page.locator(".notice").getByRole("button", { name: "Cancelar" }).click();
+  await page.getByText(/Renomeação cancelada/).waitFor();
+  for (const name of files) assert.deepEqual(await readFile(path.join(c.root, name)), bytes);
+  console.log("OK · cancelamento durante a leitura de uma pasta recolhida com 80 PDFs");
+});

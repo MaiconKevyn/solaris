@@ -1,6 +1,7 @@
 import { AttachmentSurface, Notebook, Board, HtmlViewer, WordViewer, Drawing, LatexEditor, PdfAnnotator } from "./viewers";
 import { CompactGroup, NoteStyle } from "./StyleControls";
 import { sourceText } from "../desktop/notebook.mjs";
+import { remapForMoves } from "../desktop/links.mjs";
 import NoteEditor, { replace as replaceNoteRange } from "./NoteEditor";
 import { cardMarkdown } from "./linkFormat.mjs";
 import { CardPhotos } from "./LinkCard";
@@ -1185,32 +1186,66 @@ function App({ pane }) {
     const progress = { message: t("Lendo o título do PDF…") };
     const timer = setTimeout(() => setAlert(progress), 400);
     try {
-      const [{ readPdfTitle }, { bytes, revision }] = await Promise.all([
+      const [{ pdfRenameProposal }, data] = await Promise.all([
         import("./readPdfTitle"),
         api.readPdfForMarkup(vault.id, path),
       ]);
-      const stem = await readPdfTitle(bytes);
-      if (!stem) return notify(t("Não foi possível identificar o título com segurança. O nome foi mantido."));
-      if (stem === fileStem(path).normalize("NFC"))
-        return notify(t("O arquivo já tem o título do PDF."), true);
-      const target = path.slice(0, path.lastIndexOf("/") + 1) + stem + path.slice(-4);
-      await applyRenameOrMove(path, target, revision);
+      const item = await pdfRenameProposal(path, data);
+      if (!item.to) return notify(item.reason, item.unchanged);
+      await applyRenameOrMove(path, item.to, item.pdfRevision);
     } finally {
       clearTimeout(timer);
       setAlert(prev => prev === progress ? null : prev);
     }
   }
 
+  async function renameFolderPdfs(folder) {
+    const files = (await api.list(vault.id))
+      .filter(entry => entry.kind === "pdf" && parent(entry.name) === folder)
+      .map(entry => entry.name);
+    if (!files.length) return notify(t("Não há PDFs diretamente nesta pasta."));
+    const { scanPdfTitles } = await import("./readPdfTitle");
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    const { proposals, skipped } = await scanPdfTitles(
+      files, name => api.readPdfForMarkup(vault.id, name),
+      index => setAlert({ message: t("Lendo PDF {0} de {1}…", index, files.length), cancel }),
+      controller.signal,
+    );
+    if (controller.signal.aborted) return notify(t("Renomeação cancelada. Nenhum PDF foi alterado."), true);
+    if (!proposals.length) return showPdfReport([], skipped);
+    setAlert({ message: t("Verificando nomes e referências…") });
+    const plan = await api.planPdfRenames(vault.id, folder, proposals);
+    for (const { from, to } of plan.conflicts)
+      skipped.push({ from, reason: t("O nome “{0}” já está em uso.", leaf(to)) });
+    if (!plan.moves.length) return showPdfReport([], skipped);
+    await reviewOrMove({ ...plan, skipped });
+  }
+
+  function showPdfReport(moves, skipped, id) {
+    setAlert({
+      message: t("PDFs renomeados ({0}/{1})", moves.length, moves.length + skipped.length),
+      report: { moves, skipped },
+      success: true,
+      undo: id,
+    });
+  }
+
   async function applyRenameOrMove(oldPath, targetPath, pdfRevision) {
     if (targetPath === oldPath) return;
     const plan = await api.planMove(vault.id, oldPath, targetPath, pdfRevision);
+    await reviewOrMove(plan);
+  }
+
+  async function reviewOrMove(plan) {
     if (plan.changes.length || plan.ambiguous) {
+      if (plan.batch) setAlert(null);
       setMovePreview(plan);
       setFormError("");
       setModal("movePreview");
       return;
     }
-    await finishMove(plan.id);
+    await finishMove(plan);
   }
 
   function forgetDocument(name) {
@@ -1219,47 +1254,46 @@ function App({ pane }) {
     docReadCache.clearPrefix(key + "/");
   }
 
-  async function finishMove(id, update=true, undo=false) {
-    const {from:oldPath,to:targetPath,updated:modified} = await api.commitMove(vault.id,id,update,undo);
+  async function finishMove({ id, skipped }, update=true, undo=false) {
+    const { moves, batch, updated: modified } = await api.commitMove(vault.id,id,update,undo);
     setModal("");
     const updated = await api.list(vault.id);
     setEntries(updated);
-    const oldPrefix = oldPath + "/";
-    const remap = (p) =>
-      p === oldPath
-        ? targetPath
-        : p.startsWith(oldPrefix)
-          ? targetPath + "/" + p.slice(oldPrefix.length)
-          : p;
+    const remap = remapForMoves(moves);
+    const [{ from: oldPath, to: targetPath }] = moves;
     if (split && (remap(split.name) !== split.name || modified.includes(split.name))) {
       peer.current?.relocate(remap(split.name));
       if (modified.includes(split.name)) peer.current?.load(await api.read(vault.id, remap(split.name)));
     }
     if (companion && (remap(companion.name)!==companion.name || modified.includes(companion.name)))
       closeCompanion();
-    persistLibrary(relocateRoot(libraryRef.current, oldPath, targetPath), true);
-    collapse(old => new Set([...old].map(remap)));
+    if (!batch) {
+      persistLibrary(relocateRoot(libraryRef.current, oldPath, targetPath), true);
+      collapse(old => new Set([...old].map(remap)));
+      setSelectedFolder((dir) => dir && remap(dir));
+      const renamedColors = Object.fromEntries(Object.entries(folderColors).map(([path, color]) => [remap(path), color]));
+      setFolderColors(renamedColors);
+      saveFolderColors(vault.storageKey, renamedColors);
+      const renamedHighlights = Object.fromEntries(
+        Object.entries(folderHighlights).map(([path, hl]) => [remap(path), hl]),
+      );
+      setFolderHighlights(renamedHighlights);
+      saveFolderHighlights(vault.storageKey, renamedHighlights);
+      changeFolderOrder(relocateFolderOrder(folderOrder, oldPath, targetPath));
+    }
     setOpenTabs((tabs) => tabs.map(remap));
     setHistory(prev => ({ ...prev, paths: prev.paths.map(remap) }));
-    setSelectedFolder((dir) => dir && remap(dir));
     setBookmarks((prev) => {
       const next = prev.map(remap);
       if (vault) saveBookmarks(vault.storageKey, next);
       return next;
     });
-    const renamedColors = Object.fromEntries(Object.entries(folderColors).map(([path, color]) => [remap(path), color]));
-    setFolderColors(renamedColors);
-    saveFolderColors(vault.storageKey, renamedColors);
-    const renamedHighlights = Object.fromEntries(
-      Object.entries(folderHighlights).map(([path, hl]) => [remap(path), hl]),
-    );
-    setFolderHighlights(renamedHighlights);
-    saveFolderHighlights(vault.storageKey, renamedHighlights);
-    changeFolderOrder(relocateFolderOrder(folderOrder, oldPath, targetPath));
     if (vault) {
-      renameViewState(vault.storageKey, oldPath, targetPath);
-      invalidatePdfCache(vault.id, oldPath);
-      forgetDocument(oldPath);
+      renameViewState(vault.storageKey, remap);
+      for (const { from } of moves) {
+        invalidatePdfCache(vault.id, from);
+        forgetDocument(from);
+      }
       for (const name of modified) forgetDocument(name);
     }
     const active = draft.current();
@@ -1271,6 +1305,10 @@ function App({ pane }) {
     }
     if (active && modified.includes(active.name)) {
       load(await api.read(vault.id,active.name),false,false);
+    }
+    if (batch) {
+      if (undo) return notify(t("Os PDFs voltaram aos nomes anteriores."), true);
+      return showPdfReport(moves, skipped, id);
     }
     setAlert({message:t("Movido/renomeado para ") + targetPath + ".", success:true, undo:undo ? null : id});
   }
@@ -1920,6 +1958,12 @@ function App({ pane }) {
             label: t("Renomear / Mover…"),
             icon: FolderInput,
             onClick: () => openManageModal(entry),
+          },
+          {
+            label: t("Renomear PDFs pelo título"),
+            icon: WandSparkles,
+            disabled: busy,
+            onClick: () => run(() => renameFolderPdfs(entry.name)),
           },
           {
             label: t("Cor do ícone da pasta"),
@@ -2901,10 +2945,12 @@ function App({ pane }) {
         {notice && (
           <div className="notice" role="alert">
             <span>{notice}</span>
-            {alert.undo && <button disabled={busy} onClick={() => run(() => finishMove(alert.undo,true,true))}>{t("Desfazer mudança")}</button>}
+            {alert.report && <button disabled={busy} onClick={() => setModal("pdfReport")}>{t("Ver detalhes")}</button>}
+            {alert.undo && <button disabled={busy} onClick={() => run(() => finishMove({id: alert.undo},true,true))}>{t("Desfazer mudança")}</button>}
+            {alert.cancel ? <button onClick={alert.cancel}>{t("Cancelar")}</button> :
             <IconButton label={t("Dispensar aviso")} onClick={() => notify("")}>
               <X />
-            </IconButton>
+            </IconButton>}
           </div>
         )}
         {file ? (
@@ -3596,11 +3642,24 @@ function App({ pane }) {
             setModal("");
           });
         }}/>}
+      {modal === "pdfReport" && alert?.report && (
+        <Modal heading={alert.message} close={() => setModal("")} wide>
+          <div className="fields">
+            <div className="move-changes">
+              {alert.report.skipped.map(({ from, reason }) =>
+                <section key={from}><strong>{leaf(from)}</strong><div>{reason}</div></section>)}
+              {alert.report.moves.map(({ from, to }) =>
+                <section key={from}>{leaf(from)} → <strong>{leaf(to)}</strong></section>)}
+            </div>
+          </div>
+        </Modal>
+      )}
       {modal === "movePreview" && movePreview && (
         <Modal heading={t("Revisar referências")} close={()=>setModal("")} wide>
           <div className="fields">
             <div className="move-changes">
-              <strong>{movePreview.from} → {movePreview.to}</strong>
+              {movePreview.moves.map(({ from, to }) =>
+                <div key={from}><strong>{from} → {to}</strong></div>)}
               {movePreview.ambiguous > 0 && <p>{t("{0} link(s) ambíguo(s) serão preservados.",movePreview.ambiguous)}</p>}
               {movePreview.changes.map(change=>
                 <section key={change.name}><strong>{change.name}</strong>
@@ -3608,8 +3667,8 @@ function App({ pane }) {
                 </section>)}
             </div>
             <button className="primary" disabled={busy}
-              onClick={()=>run(()=>finishMove(movePreview.id))}>{t("Mover e atualizar links")}</button>
-            <button disabled={busy} onClick={()=>run(()=>finishMove(movePreview.id,false))}>{t("Mover sem atualizar")}</button>
+              onClick={()=>run(()=>finishMove(movePreview))}>{t(movePreview.batch ? "Renomear e atualizar links" : "Mover e atualizar links")}</button>
+            <button disabled={busy} onClick={()=>run(()=>finishMove(movePreview,false))}>{t(movePreview.batch ? "Renomear sem atualizar links" : "Mover sem atualizar")}</button>
             <button disabled={busy} onClick={()=>setModal("")}>{t("Cancelar")}</button>
             {formError && <p role="alert">{formError}</p>}
           </div>
