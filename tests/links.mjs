@@ -106,22 +106,27 @@ await withApp(async (c) => {
 });
 
 await withApp(async (c) => {
-  const original = "Relatorio_" + "Indicadores_regionais_".repeat(9) + "2026.md";
+  const stem = "Relatorio_" + "Indicadores_regionais_".repeat(9) + "2026";
+  const original = stem + ".md";
   const folder = "Projetos/" + "Estudos da biblioteca regional ".repeat(4).trim();
   const next = "Resultados_" + "Municipios_".repeat(17) + "2027.md";
   const reference = `[[/${original}]]`;
   await c.write(original, "# Dados");
   await c.write("Origem.md", reference);
   await c.write(folder + "/Nota.md", "# Nota");
+  await c.write("Projetos.2026/Estudo.v2.MD", "# Estudo");
+  await c.write("LEIAME", "Texto");
   const p = await c.launch();
   await c.size(780, 540);
   const dialog = p.locator("dialog[open]");
   const name = dialog.getByRole("textbox", { name: "Novo nome" });
-  async function manage(path) {
+  async function manage(path, selected) {
     await c.nav(path).click({ button: "right" });
     await p.getByRole("menuitem", { name: "Renomear / Mover…" }).click();
     await name.waitFor();
     assert.ok(await name.evaluate((el) => el === document.activeElement));
+    assert.equal(await name.evaluate((el) =>
+      el.value.slice(el.selectionStart, el.selectionEnd)), selected);
   }
   async function checkControls(container) {
     const clipped = await container.evaluate((box) => {
@@ -139,7 +144,7 @@ await withApp(async (c) => {
     assert.ok(await container.evaluate((el) => el.scrollWidth <= el.clientWidth));
   }
 
-  await manage(original);
+  await manage(original, stem);
   assert.equal(await name.inputValue(), original);
   await checkControls(dialog);
   assert.ok(await name.evaluate((el) =>
@@ -149,7 +154,7 @@ await withApp(async (c) => {
   assert.equal(await name.inputValue(), "Outranota.md");
   await name.press("Escape");
   await dialog.waitFor({ state: "detached" });
-  await manage(original);
+  await manage(original, stem);
   await name.fill(next);
   await dialog.getByRole("combobox").selectOption({ label: folder });
   await checkControls(dialog);
@@ -166,4 +171,17 @@ await withApp(async (c) => {
   await c.nav(original).waitFor();
   assert.equal(await c.read("Origem.md"), reference);
   console.log("Renomeação com nomes e pastas longos, revisão de links e desfazer");
+
+  for (const path of ["LEIAME", "Projetos.2026"]) {
+    await manage(path, path);
+    await p.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+  }
+  await manage("Projetos.2026/Estudo.v2.MD", "Estudo.v2");
+  await p.keyboard.type("Resumo");
+  assert.equal(await name.inputValue(), "Resumo.MD");
+  await p.keyboard.press("Enter");
+  await c.nav("Projetos.2026/Resumo.MD").waitFor();
+  assert.equal(await c.read("Projetos.2026/Resumo.MD"), "# Estudo");
+  console.log("Seleção inicial do nome e renomeação por teclado preservando a extensão");
 });

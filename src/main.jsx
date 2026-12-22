@@ -209,7 +209,6 @@ function Modal({ heading, close, wide = false, locked = false, children }) {
   useEffect(() => {
     const dialog = ref.current;
     dialog.showModal();
-    dialog.querySelector("[data-autofocus]")?.focus();
     return () => dialog.close();
   }, []);
   return (
@@ -420,6 +419,7 @@ function App({ pane }) {
     input = useRef(null),
     editorRef = useRef(null),
     titleRef = useRef(null),
+    renameFieldRef = useRef(null),
     noteZoomRef = useRef(null),
     proseWrapRef = useRef(null),
     annotatedPdfExportRef = useRef(null),
@@ -1163,6 +1163,14 @@ function App({ pane }) {
     setFormError("");
     setModal("manage");
   }
+
+  useEffect(() => {
+    const field = renameFieldRef.current;
+    if (modal !== "manage" || !field) return;
+    field.focus();
+    const end = manageTarget.kind === "folder" ? field.value.length : fileStem(manageTarget.name).length;
+    field.setSelectionRange(0, end);
+  }, [modal, manageTarget]);
 
   function pdfRenameItem(path) {
     return {
@@ -3786,9 +3794,9 @@ function App({ pane }) {
             <label className="stack">
               {t("Novo nome")}
               <textarea
+                ref={renameFieldRef}
                 className="rename-field"
                 aria-label={t("Novo nome")}
-                data-autofocus
                 rows={1}
                 spellCheck={false}
                 value={name}
