@@ -1,5 +1,7 @@
 import LinkCard, { CreateCard } from "./LinkCard";
 import { cardBlock } from "./boardMarkdown.mjs";
+import NoteColumns from "./NoteColumns.jsx";
+import { groupNoteColumns } from "./noteColumns.mjs";
 import { containsImage, linkCaption, webUrl } from "./linkFormat.mjs";
 import { youtubeVideo } from "../desktop/youtube.mjs";
 import { useLanguage } from "./useLanguage";
@@ -636,7 +638,7 @@ const Preview = memo(function Preview({
   entries,
   navigate,
   notify,
-  onTask, onMissing, onConvertLink, onEditCard, hit, decorate, attachments,
+  onTask, onMissing, onConvertLink, onEditCard, hit, decorate, attachments, noteColumns,
   compact = false,
   pageLayout = "centered",
   textAlign = "left",
@@ -683,6 +685,8 @@ const Preview = memo(function Preview({
       }
       visit(root);
       decorate?.(root, sourceLines);
+      if (noteColumns && text.includes("<!-- solaris:columns "))
+        groupNoteColumns(root, sourceRange, noteColumns);
     };
   }
   const articleStyle = {};
@@ -710,6 +714,7 @@ const Preview = memo(function Preview({
         remarkPlugins={[remarkGfm, cachedSyntax, wikiLinks, highlights, softLineBreaks]}
         rehypePlugins={[annotate]}
         components={{
+          "solaris-columns": NoteColumns,
           input({node, checked, ...props}) {
             const line = node.properties["data-task-line"];
             const enabled = Boolean(onTask && line && props.type === "checkbox");

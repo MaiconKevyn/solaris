@@ -17,6 +17,8 @@ import {
   ImagePlus,
   PanelsTopLeft,
   Table2,
+  Columns2,
+  Columns3,
   Highlighter,
 } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
@@ -56,6 +58,7 @@ export default function NoteEditor({
   draggedEntry,
   notify,
   onImages,
+  onColumns,
   children,
   extras,
   busy,
@@ -317,6 +320,9 @@ export default function NoteEditor({
     >
       <div className="md-quickbar" role="toolbar" aria-label={t("Formatação")}>
         <div className="note-tools">
+          {tool(Columns2, t("Inserir 2 colunas"), () => onColumns(2))}
+          {tool(Columns3, t("Inserir 3 colunas"), () => onColumns(3))}
+          <i />
           {tool(ImagePlus, t("Inserir imagem"), () => {
             range.current = selection(editorRef.current);
             picker.current.click();

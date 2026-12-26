@@ -5,6 +5,7 @@ import { remapForMoves } from "../desktop/links.mjs";
 import { selectedAncestor, selectionRoots } from "../desktop/entries.mjs";
 import { useFileSelection } from "./useFileSelection";
 import NoteEditor, { replace as replaceNoteRange } from "./NoteEditor";
+import { insertColumns } from "./noteColumns.mjs";
 import { cardMarkdown } from "./linkFormat.mjs";
 import { CardPhotos } from "./LinkCard";
 import { setLanguage, t } from "../desktop/i18n.mjs";
@@ -106,7 +107,7 @@ import {
 import { insertFile, orderTree, parent, relocateFolderOrder, reorderFolders } from "./folderOrder.mjs";
 import VersionHistory from "./VersionHistory";
 import FileTree, { FileIcon, fileIcons, leaf, title } from "./FileTree";
-import { revealLine, toggleTask } from "./noteNavigation";
+import { revealEditorPosition, revealLine, toggleTask } from "./noteNavigation";
 import "./style.css";
 import { DropPreview, EditorDivider, EditorFrame, PaneDivider, opposite, splitLabel, useTabDrag } from "./WorkspaceSplit";
 import "./study.css";
@@ -388,6 +389,8 @@ function App({ pane }) {
   const [resultIndex, setResultIndex] = useState(0);
   const [limit, setLimit] = useState(60);
   const [previewUndo, setPreviewUndo] = useState(null);
+  const [columnControls, setColumnControls] = useState(true);
+  const columnFocus = useRef(null);
   const [ctxMenu, setCtxMenu] = useState(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [draggedEntry, setDraggedEntry] = useState(null),
@@ -628,6 +631,8 @@ function App({ pane }) {
     setMdFont(savedView?.mdFont || "");
     setMdZoom(clampDocumentZoom(savedView?.mdZoom));
     setMdSpacing(savedView?.mdSpacing || "normal");
+    setColumnControls(savedView?.columnControls !== false);
+    columnFocus.current = null;
     setStatus("Salvo no Mac");
     if (next?.name) {
       setSelectedFolder(null);
@@ -879,6 +884,10 @@ function App({ pane }) {
       ) {
         const pos = Math.min(saved.cursorPos, editorRef.current.value.length);
         editorRef.current.setSelectionRange(pos, saved.selectionEnd ?? pos, saved.selectionDirection ?? "none");
+      }
+      if (columnFocus.current && editorRef.current) {
+        columnFocus.current();
+        columnFocus.current = null;
       }
     });
     return () => cancelAnimationFrame(raf);
@@ -2226,7 +2235,7 @@ function App({ pane }) {
       setSlashIndex(0);
       return;
     }
-    const match = /(?:^|\s)\/([a-zA-Z]*)$/.exec(before);
+    const match = /(?:^|\s)\/([a-zA-Z]*\d*)$/.exec(before);
     if (!match) {
       setSlashMenu(null);
       return;
@@ -2344,6 +2353,67 @@ function App({ pane }) {
   const currentPreview = useMemo(() => ({ id: file?.viewId, text: noteText }), [file?.viewId, noteText]);
   const deferred = useDeferredValue(currentPreview);
   const deferredBody = deferred.id === file?.viewId ? deferred.text : noteText;
+  const focusColumn = useAction((source, caret) => {
+    const focus = () => {
+      const el = editorRef.current;
+      if (!el || el.value !== source) return;
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(caret, caret);
+      revealEditorPosition(el, caret);
+    };
+    if (mode === "split") return focus();
+    savePosition();
+    columnFocus.current = focus;
+    patchViewState(vault.storageKey, file.name, { mdMode: "split" });
+    setMode("split");
+  });
+  const writeColumn = useAction((block, index) => {
+    if (busy || body !== block.source) return;
+    focusColumn(body.replace(/\r\n/g, "\n"), body.slice(0, block.cells[index].start).replace(/\r\n/g, "\n").length);
+  });
+  const createColumns = useAction((count, command) => {
+    const el = editorRef.current;
+    if (!el || busy) return;
+    const range = command ? { ...command, command: true } : { start: el.selectionStart, end: el.selectionEnd };
+    const id = crypto.randomUUID().slice(0, 12);
+    const patch = insertColumns(el.value, range, count, id);
+    setSlashMenu(null);
+    if (!patch) return notify(t("Selecione um trecho fora de outro bloco de colunas ou use /colunas em uma linha vazia."));
+    if (!replaceNoteRange(el, patch, patch.text, patch.caret)) return;
+    setColumnControls(true);
+    patchViewState(vault.storageKey, file.name, { columnControls: true });
+    focusColumn(el.value, patch.start + patch.caret);
+    requestAnimationFrame(() => {
+      const start = patch.start + patch.caret;
+      if (editorRef.current === el && el.selectionStart === start)
+        proseWrapRef.current?.querySelector(`[data-column-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
+    });
+  });
+  const changeColumns = useAction(patch => {
+    if (busy || lock.current || pane?.ownerLock.current || patch.source !== body) return;
+    const next = body.slice(0, patch.start) + patch.text + body.slice(patch.end);
+    const el = editorRef.current;
+    if (el) {
+      const previous = document.activeElement;
+      const scroll = el.scrollTop;
+      const offset = pos => body.slice(0, pos).replace(/\r\n/g, "\n").length;
+      const range = { source: body.replace(/\r\n/g, "\n"), start: offset(patch.start), end: offset(patch.end) };
+      const text = patch.text.replace(/\r\n/g, "\n");
+      const move = pos => pos <= range.start ? pos : pos < range.end ? range.start : pos + text.length - range.end + range.start;
+      const selection = [move(el.selectionStart), move(el.selectionEnd)];
+      if (!replaceNoteRange(el, range, text)) return;
+      el.setSelectionRange(...selection);
+      el.scrollTop = scroll;
+      previous?.focus({ preventScroll: true });
+    } else {
+      edit(next);
+      setPreviewUndo({ source: body, next, label: "Desfazer ajuste de colunas" });
+    }
+  });
+  const noteColumns = useMemo(() => ({
+    storageKey: vault?.storageKey, file: file?.name, controls: columnControls,
+    write: writeColumn, change: changeColumns,
+  }), [vault?.storageKey, file?.name, columnControls, writeColumn, changeColumns]);
   const togglePreviewTask = useAction((line, source) => {
     if (busy || source !== body) return;
     const next = toggleTask(source, line);
@@ -2458,6 +2528,13 @@ function App({ pane }) {
             range,
           ),
       },
+      ...[2, 3].map(count => ({
+        id: count === 2 ? "colunas" : "colunas3",
+        cmd: t("/colunas") + (count === 3 ? "3" : ""),
+        label: count === 2 ? t("Inserir 2 colunas") : t("Inserir 3 colunas"),
+        keywords: count === 2 ? "columns colunas" : "columns3 colunas3",
+        run: range => createColumns(count, range),
+      })),
       {
         id: "excalidraw",
         cmd: "/excalidraw",
@@ -2481,7 +2558,7 @@ function App({ pane }) {
         },
       },
     ],
-    [body, firstDrawing, mdLayout, language],
+    [body, firstDrawing, mdLayout, language, createColumns],
   );
   const filteredSlashCommands = useMemo(() => {
     if (!slashMenu) return [];
@@ -2496,7 +2573,7 @@ function App({ pane }) {
         item.id.includes(q) ||
         item.label.toLocaleLowerCase().includes(q) ||
         item.keywords.includes(q),
-    );
+    ).sort((a, b) => Number(b.cmd.slice(1).startsWith(q)) - Number(a.cmd.slice(1).startsWith(q)));
   }, [slashMenu, slashCommands, entries]);
   useEffect(() => {
     if (slashMenu) document.querySelector(".slash-item.active")?.scrollIntoView({block:"nearest"});
@@ -3144,6 +3221,15 @@ function App({ pane }) {
                 {kind === "note" && (
                   <>
                     <NoteStyle key={file.viewId} {...{mdAlign,mdFont,mdSpacing}} change={changeStyle}/>
+                    {mode !== "edit" && noteText.includes("<!-- solaris:columns ") &&
+                      <button type="button" className="chip-btn note-block-toggle" aria-pressed={columnControls}
+                        title={t("Mostrar ajustes de colunas")} aria-label={t("Mostrar ajustes de colunas")}
+                        onClick={() => {
+                          setColumnControls(!columnControls);
+                          patchViewState(vault.storageKey, file.name, { columnControls: !columnControls });
+                        }}>
+                        <LayoutGrid size={14} /><span>{t("Blocos")}</span>
+                      </button>}
                     <CardPhotos key={"photos-" + file.viewId} source={noteText} vault={vault.id} notify={notify} />
                     <div className="segment">
                       {[
@@ -3231,7 +3317,7 @@ function App({ pane }) {
                   >
                     {(mode === "edit" || mode === "split") && (
                       <NoteEditor key={file.viewId} vault={vault.id} file={file.name} draggedEntry={draggedEntry}
-                        editorRef={editorRef} busy={busy} notify={notify}
+                        editorRef={editorRef} busy={busy} notify={notify} onColumns={createColumns}
                         onImages={names => {
                           if (scope.current?.id !== vault.id) return;
                           registerCreated(names);
@@ -3349,7 +3435,10 @@ function App({ pane }) {
                               );
                             } else if (e.key === "Enter" || e.key === "Tab") {
                               e.preventDefault();
-                              filteredSlashCommands[slashIndex]?.run({
+                              const item = filteredSlashCommands[slashIndex];
+                              const run = e.shiftKey && item?.id === "colunas" ?
+                                filteredSlashCommands.find(c => c.id === "colunas3")?.run : item?.run;
+                              run?.({
                                 start: slashMenu.start,
                                 end: slashMenu.end,
                               });
@@ -3391,6 +3480,7 @@ function App({ pane }) {
                       >
                         <Preview
                           text={deferredBody}
+                          noteColumns={noteColumns}
                           hit={hit}
                           onMissing={setLinkPrompt}
                           onTask={togglePreviewTask}

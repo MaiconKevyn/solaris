@@ -1,3 +1,29 @@
+export function revealEditorPosition(editor, pos) {
+  const mirror = document.createElement("div");
+  const style = getComputedStyle(editor);
+  for (const prop of [
+    "font",
+    "lineHeight",
+    "letterSpacing",
+    "padding",
+    "whiteSpace",
+    "overflowWrap",
+    "tabSize",
+  ])
+    mirror.style[prop] = style[prop];
+  Object.assign(mirror.style, {
+    position: "fixed",
+    visibility: "hidden",
+    width: editor.clientWidth + "px",
+    top: "0",
+    left: "0",
+  });
+  mirror.textContent = editor.value.slice(0, pos) + "|";
+  document.body.appendChild(mirror);
+  editor.scrollTop = mirror.offsetHeight - editor.clientHeight / 2;
+  mirror.remove();
+}
+
 // Select the exact original line in a wrapped textarea without moving focus.
 export function revealLine(editor, paper, hit, text) {
   const lines = text.split("\n");
@@ -9,29 +35,7 @@ export function revealLine(editor, paper, hit, text) {
   if (editor && at >= 0) {
     const pos = start + at;
     editor.setSelectionRange(pos, pos + hit.term.length);
-    const mirror = document.createElement("div");
-    const style = getComputedStyle(editor);
-    for (const prop of [
-      "font",
-      "lineHeight",
-      "letterSpacing",
-      "padding",
-      "whiteSpace",
-      "overflowWrap",
-      "tabSize",
-    ])
-      mirror.style[prop] = style[prop];
-    Object.assign(mirror.style, {
-      position: "fixed",
-      visibility: "hidden",
-      width: editor.clientWidth + "px",
-      top: "0",
-      left: "0",
-    });
-    mirror.textContent = text.slice(0, pos) + "|";
-    document.body.appendChild(mirror);
-    editor.scrollTop = mirror.offsetHeight - editor.clientHeight / 2;
-    mirror.remove();
+    revealEditorPosition(editor, pos);
   }
   if (!paper) return;
   const block = paper.querySelector("[data-search-line]");
@@ -47,6 +51,14 @@ export function revealLine(editor, paper, hit, text) {
     CSS.highlights.set("solaris-hit", new Highlight(range));
     target = range.getBoundingClientRect();
     break;
+  }
+  const column = block.closest(".note-column-scroll");
+  if (column) {
+    const rect = column.getBoundingClientRect();
+    const zoom = rect.height / column.offsetHeight;
+    const before = column.scrollTop;
+    column.scrollTop += (target.top - rect.top - rect.height / 2 + target.height / 2) / zoom;
+    target = { top: target.top - (column.scrollTop - before) * zoom, height: target.height };
   }
   paper.scrollTop +=
     target.top -

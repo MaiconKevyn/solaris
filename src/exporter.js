@@ -74,6 +74,11 @@ function wrapDocument(title, bodyHtml, prefs) {
     table { border-collapse: collapse; width: 100%; margin: 14px 0; }
     th, td { border: 1px solid #deded4; padding: 6px 10px; text-align: left; }
     img, svg { max-width: 100%; height: auto; }
+    .export-note-columns { display: grid; gap: 20px; margin-block: 1.25em; overflow-wrap: anywhere; }
+    .export-note-columns > div { min-width: 0; }
+    .export-note-columns > div > :first-child { margin-top: 0; }
+    .export-note-columns pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+    @media print, (max-width: 680px) { .export-note-columns { display: block; } }
     .export-board-grid { display: grid; grid-template-columns: repeat(var(--columns,2), minmax(0,1fr)); gap: 16px; padding: 20px; }
     .diagram { margin: 12px 0; text-align:center; break-inside:avoid; }
     .export-scene { display:block; margin:10px auto; overflow:hidden; }
@@ -415,7 +420,7 @@ export async function buildExportHtml({
     entries,
     vault,
     exportName,
-    format,
+    format: { ...format, noteColumns: { exporting: true } },
   });
   return wrapDocument(title, proseHtml, prefs);
 }
