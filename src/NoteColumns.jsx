@@ -2,12 +2,45 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Columns2, Columns3, Square, Pencil, UnfoldHorizontal } from "lucide-react";
 import { t } from "../desktop/i18n.mjs";
 import { columnTracks, minColumnWidth, shiftColumnDivider } from "./boardMarkdown.mjs";
-import { changeColumnCount, defaultHeight, equalWidths, heightLimits, resizeNoteBlock, widthLimits } from "./noteColumns.mjs";
+import { changeColumnCount, defaultHeight, equalWidths, heightLimits, replaceColumnText, resizeNoteBlock, widthLimits } from "./noteColumns.mjs";
+import NoteEditor from "./NoteEditor";
+import { previewCaret } from "./previewCaret";
+import { revealEditorPosition } from "./noteNavigation";
 import { getViewState, patchViewState } from "./viewState";
 import "./noteColumns.css";
 
+export const ColumnEditing = React.createContext(null);
+
+function ColumnEditor({ block, index, editing, preview }) {
+  const editorRef = useRef(null);
+  const previous = useRef(block.source);
+  const { active, finish, input, ...props } = editing;
+  useLayoutEffect(() => {
+    const el = editorRef.current;
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(active.caret, active.caret);
+    revealEditorPosition(el, active.caret);
+  }, [active]);
+
+  function close(restoreFocus) {
+    finish(active);
+    if (restoreFocus) requestAnimationFrame(() => preview.current?.focus({ preventScroll: true }));
+  }
+  return <NoteEditor {...props} editorRef={editorRef} onFinish={close}>
+    <textarea ref={editorRef} aria-label={t("Markdown da coluna {0}", index + 1)}
+      defaultValue={block.cells[index].text} readOnly={props.busy}
+      onChange={e => {
+        const next = replaceColumnText(block, index, e.target.value);
+        if (input(previous.current, next)) previous.current = next;
+        else close(false);
+      }} />
+  </NoteEditor>;
+}
+
 function Column({ children, block, index, options }) {
   const ref = useRef(null);
+  const editing = React.useContext(ColumnEditing);
+  const active = editing?.active?.key === block.key && editing.active.index === index;
   const { storageKey, file, controls, write } = options;
   const id = block.key + ":" + index;
   const cell = block.cells[index];
@@ -17,19 +50,24 @@ function Column({ children, block, index, options }) {
   useLayoutEffect(() => {
     const el = ref.current;
     const top = getViewState(storageKey, file)?.columnOffsets?.[id];
-    if (!Number.isFinite(top) || top <= 0) return;
-    const observer = new ResizeObserver(restore);
-    function restore() {
+    let restoring = Number.isFinite(top) && top > 0;
+    const observer = new ResizeObserver(measure);
+    function measure() {
+      // Let the page scroll through short cells. For long cells, keep the
+      // wheel inside the column even when it reaches either end.
+      el.style.overscrollBehaviorY = el.scrollHeight > el.clientHeight ? "contain" : "auto";
+      if (!restoring) return;
       el.scrollTop = top;
       if (Math.abs(el.scrollTop - top) < 1) stop();
     }
-    function stop() { observer.disconnect(); }
+    function stop() { restoring = false; }
+    observer.observe(el);
     observer.observe(el.firstElementChild);
-    restore();
+    measure();
     const events = ["wheel", "pointerdown", "keydown", "touchstart"];
-    events.forEach(name => el.addEventListener(name, stop, { passive: true }));
+    if (restoring) events.forEach(name => el.addEventListener(name, stop, { passive: true }));
     return () => {
-      stop();
+      observer.disconnect();
       events.forEach(name => el.removeEventListener(name, stop));
     };
   }, [file, storageKey, id]);
@@ -40,15 +78,35 @@ function Column({ children, block, index, options }) {
       columnOffsets: { ...offsets, [id]: Math.round(event.currentTarget.scrollTop) },
     });
   }
+  function start(event) {
+    const el = ref.current;
+    let caret = 0;
+    if (event.type === "dblclick") {
+      if (event.target.closest("a,button,input,textarea,select,img,video,iframe,[role=button]")) return;
+      const pos = previewCaret(el, "markdown", block.source, event.clientX, event.clientY);
+      caret = pos - block.source.slice(0, cell.start).replace(/\r\n?/g, "\n").length;
+      window.getSelection()?.removeAllRanges();
+    } else if (el.scrollTop > 0) {
+      caret = Math.round(cell.text.length * el.scrollTop / (el.scrollHeight - el.clientHeight));
+    }
+    write(block, index, Math.max(0, Math.min(caret, cell.text.length)));
+  }
   const label = t("Editar coluna {0}", index + 1);
   return <div className="note-column-cell">
-    <div className="note-column-scroll" ref={ref} tabIndex={0} role="region"
+    <div className="note-column-scroll" ref={ref} inert={active ? "" : undefined} tabIndex={0} role="region"
+      onDoubleClick={start} onKeyDown={e => {
+        if (e.key === "Enter" && e.target === e.currentTarget) {
+          e.preventDefault();
+          start(e);
+        }
+      }}
       aria-label={t("Coluna {0}", index + 1)} onScroll={remember}>
       {empty ? <div>{controls && <button type="button" className="note-column-empty"
-        onClick={() => write(block, index)}>{t("Escrever nesta coluna")}</button>}</div> : children}
+        onClick={start}>{t("Escrever nesta coluna")}</button>}</div> : children}
     </div>
-    {controls && !empty && <button type="button" title={label} aria-label={label}
-      className="note-column-edit" onClick={() => write(block, index)}><Pencil size={13} /></button>}
+    {active ? <ColumnEditor block={block} index={index} editing={editing} preview={ref} /> :
+      controls && !empty && <button type="button" title={label} aria-label={label}
+        className="note-column-edit" onClick={start}><Pencil size={13} /></button>}
   </div>;
 }
 

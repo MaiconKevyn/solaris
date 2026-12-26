@@ -5,6 +5,7 @@ import { remapForMoves } from "../desktop/links.mjs";
 import { selectedAncestor, selectionRoots } from "../desktop/entries.mjs";
 import { useFileSelection } from "./useFileSelection";
 import NoteEditor, { replace as replaceNoteRange } from "./NoteEditor";
+import { ColumnEditing } from "./NoteColumns.jsx";
 import { insertColumns } from "./noteColumns.mjs";
 import { cardMarkdown } from "./linkFormat.mjs";
 import { CardPhotos } from "./LinkCard";
@@ -31,6 +32,7 @@ import {
   ChevronsUpDown,
   Clock,
   Columns2,
+  Columns3,
   Command,
   Copy,
   Download,
@@ -390,7 +392,8 @@ function App({ pane }) {
   const [limit, setLimit] = useState(60);
   const [previewUndo, setPreviewUndo] = useState(null);
   const [columnControls, setColumnControls] = useState(true);
-  const columnFocus = useRef(null);
+  const [activeColumn, setActiveColumn] = useState(null);
+  const pendingBlock = useRef(null);
   const [ctxMenu, setCtxMenu] = useState(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [draggedEntry, setDraggedEntry] = useState(null),
@@ -632,7 +635,8 @@ function App({ pane }) {
     setMdZoom(clampDocumentZoom(savedView?.mdZoom));
     setMdSpacing(savedView?.mdSpacing || "normal");
     setColumnControls(savedView?.columnControls !== false);
-    columnFocus.current = null;
+    setActiveColumn(null);
+    pendingBlock.current = null;
     setStatus("Salvo no Mac");
     if (next?.name) {
       setSelectedFolder(null);
@@ -884,10 +888,6 @@ function App({ pane }) {
       ) {
         const pos = Math.min(saved.cursorPos, editorRef.current.value.length);
         editorRef.current.setSelectionRange(pos, saved.selectionEnd ?? pos, saved.selectionDirection ?? "none");
-      }
-      if (columnFocus.current && editorRef.current) {
-        columnFocus.current();
-        columnFocus.current = null;
       }
     });
     return () => cancelAnimationFrame(raf);
@@ -2163,8 +2163,9 @@ function App({ pane }) {
     });
   }
 
-  function edit(text) {
+  function edit(text, fromColumn = false) {
     if (!lock.current && !pane?.ownerLock.current && scope.current?.id === vault?.id && draft.current()?.name === file?.name) {
+      if (!fromColumn && activeColumn) setActiveColumn(null);
       setHit(null);
       setPreviewUndo(null);
       draft.change(text);
@@ -2172,6 +2173,7 @@ function App({ pane }) {
       if (scope.current?.id && file?.name) {
         docReadCache.delete(`${scope.current.id}::${file.name}`);
       }
+      return true;
     }
   }
 
@@ -2353,41 +2355,67 @@ function App({ pane }) {
   const currentPreview = useMemo(() => ({ id: file?.viewId, text: noteText }), [file?.viewId, noteText]);
   const deferred = useDeferredValue(currentPreview);
   const deferredBody = deferred.id === file?.viewId ? deferred.text : noteText;
-  const focusColumn = useAction((source, caret) => {
-    const focus = () => {
-      const el = editorRef.current;
-      if (!el || el.value !== source) return;
-      el.focus({ preventScroll: true });
-      el.setSelectionRange(caret, caret);
-      revealEditorPosition(el, caret);
-    };
-    if (mode === "split") return focus();
-    savePosition();
-    columnFocus.current = focus;
-    patchViewState(vault.storageKey, file.name, { mdMode: "split" });
-    setMode("split");
-  });
-  const writeColumn = useAction((block, index) => {
+  // Keep the parsed preview stable during local edits. A half-typed fence
+  // must not swallow adjacent columns or unmount the live textarea.
+  const previewText = activeColumn?.source ?? (mode === "read" ? noteText : deferredBody);
+  useEffect(() => {
+    if (!pendingBlock.current) return;
+    const block = proseWrapRef.current?.querySelector(`[data-column-id="${pendingBlock.current}"]`);
+    if (!block) return;
+    const raf = requestAnimationFrame(() => {
+      block.scrollIntoView({ block: "nearest" });
+      pendingBlock.current = null;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [previewText, mode]);
+  const writeColumn = useAction((block, index, caret) => {
     if (busy || body !== block.source) return;
-    focusColumn(body.replace(/\r\n/g, "\n"), body.slice(0, block.cells[index].start).replace(/\r\n/g, "\n").length);
+    setActiveColumn({ source: body, key: block.key, index, caret });
   });
+  const inputColumn = useAction((previous, next) => {
+    if (busy || previous !== draft.current()?.content) return false;
+    return edit(next, true);
+  });
+  const finishColumn = useAction(active => {
+    if (activeColumn !== active) return;
+    setActiveColumn(null);
+    if (active.source !== body) {
+      setPreviewUndo({ source: active.source, next: body, label: "Desfazer edição de coluna" });
+    }
+  });
+  const noteImages = React.useCallback(names => {
+    if (scope.current?.id !== vault?.id) return;
+    registerCreated(names);
+    setEntries(prev => [...prev, ...names.filter(name => !prev.some(e => e.name === name))
+      .map(name => ({name, kind:"attachment"}))]);
+  }, [vault?.id, library.active, pane?.registerCreated]);
+  const columnEditing = useMemo(() => ({
+    active: activeColumn, input: inputColumn, finish: finishColumn, onImages: noteImages,
+    vault: vault?.id, file: file?.name, draggedEntry, busy, notify,
+  }), [activeColumn, inputColumn, finishColumn, noteImages, vault?.id, file?.name, draggedEntry, busy, notify]);
   const createColumns = useAction((count, command) => {
     const el = editorRef.current;
-    if (!el || busy) return;
-    const range = command ? { ...command, command: true } : { start: el.selectionStart, end: el.selectionEnd };
+    if (busy || (!el && mode !== "read")) return;
+    const range = command ? { ...command, command: true } :
+      { start: el?.selectionStart ?? body.length, end: el?.selectionEnd ?? body.length };
     const id = crypto.randomUUID().slice(0, 12);
-    const patch = insertColumns(el.value, range, count, id);
+    const patch = insertColumns(el?.value ?? body, range, count, id);
     setSlashMenu(null);
     if (!patch) return notify(t("Selecione um trecho fora de outro bloco de colunas ou use /colunas em uma linha vazia."));
-    if (!replaceNoteRange(el, patch, patch.text, patch.caret)) return;
+    if (el) {
+      if (!replaceNoteRange(el, patch, patch.text, patch.caret)) return;
+    } else if (!edit(body + patch.text)) return;
+    pendingBlock.current = id;
     setColumnControls(true);
-    patchViewState(vault.storageKey, file.name, { columnControls: true });
-    focusColumn(el.value, patch.start + patch.caret);
-    requestAnimationFrame(() => {
-      const start = patch.start + patch.caret;
-      if (editorRef.current === el && el.selectionStart === start)
-        proseWrapRef.current?.querySelector(`[data-column-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
-    });
+    if (mode === "split") {
+      revealEditorPosition(el, patch.start + patch.caret);
+    } else {
+      savePosition();
+      setMode("read");
+      if (command || range.start === range.end)
+        setActiveColumn({ source: el?.value ?? body + patch.text, key: id + ":0", index: 0, caret: 0 });
+    }
+    patchViewState(vault.storageKey, file.name, { columnControls: true, mdMode: mode === "split" ? "split" : "read" });
   });
   const changeColumns = useAction(patch => {
     if (busy || lock.current || pane?.ownerLock.current || patch.source !== body) return;
@@ -3221,6 +3249,11 @@ function App({ pane }) {
                 {kind === "note" && (
                   <>
                     <NoteStyle key={file.viewId} {...{mdAlign,mdFont,mdSpacing}} change={changeStyle}/>
+                    {mode === "read" && <IconButton label={t("Adicionar colunas ao fim da nota")}
+                      onClick={e => openToolbarMenu(e, [
+                        { label: t("Inserir 2 colunas"), icon: Columns2, onClick: () => createColumns(2) },
+                        { label: t("Inserir 3 colunas"), icon: Columns3, onClick: () => createColumns(3) },
+                      ])}><Columns3 size={16} /></IconButton>}
                     {mode !== "edit" && noteText.includes("<!-- solaris:columns ") &&
                       <button type="button" className="chip-btn note-block-toggle" aria-pressed={columnControls}
                         title={t("Mostrar ajustes de colunas")} aria-label={t("Mostrar ajustes de colunas")}
@@ -3318,12 +3351,7 @@ function App({ pane }) {
                     {(mode === "edit" || mode === "split") && (
                       <NoteEditor key={file.viewId} vault={vault.id} file={file.name} draggedEntry={draggedEntry}
                         editorRef={editorRef} busy={busy} notify={notify} onColumns={createColumns}
-                        onImages={names => {
-                          if (scope.current?.id !== vault.id) return;
-                          registerCreated(names);
-                          setEntries(prev => [...prev, ...names.filter(name => !prev.some(e => e.name === name))
-                            .map(name => ({name, kind:"attachment"}))]);
-                        }}
+                        onImages={noteImages}
                         extras={
                         <QuickInsert key={file.name}>
                           <button
@@ -3478,23 +3506,25 @@ function App({ pane }) {
                           }
                         }}
                       >
-                        <Preview
-                          text={deferredBody}
-                          noteColumns={noteColumns}
-                          hit={hit}
-                          onMissing={setLinkPrompt}
-                          onTask={togglePreviewTask}
-                          onConvertLink={convertPreviewLink}
-                          file={file.name}
-                          vault={vault.id}
-                          entries={entries}
-                          dark={dark}
-                          navigate={navigate}
-                          notify={notify}
-                          pageLayout={mdLayout}
-                          textAlign={mdAlign}
-                          fontOverride={mdFont}
-                        />
+                        <ColumnEditing.Provider value={columnEditing}>
+                          <Preview
+                            text={previewText}
+                            noteColumns={noteColumns}
+                            hit={hit}
+                            onMissing={setLinkPrompt}
+                            onTask={togglePreviewTask}
+                            onConvertLink={convertPreviewLink}
+                            file={file.name}
+                            vault={vault.id}
+                            entries={entries}
+                            dark={dark}
+                            navigate={navigate}
+                            notify={notify}
+                            pageLayout={mdLayout}
+                            textAlign={mdAlign}
+                            fontOverride={mdFont}
+                          />
+                        </ColumnEditing.Provider>
                       </div>
                     )}
                   </div>

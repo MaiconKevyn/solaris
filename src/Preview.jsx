@@ -2,6 +2,7 @@ import LinkCard, { CreateCard } from "./LinkCard";
 import { cardBlock } from "./boardMarkdown.mjs";
 import NoteColumns from "./NoteColumns.jsx";
 import { groupNoteColumns } from "./noteColumns.mjs";
+import { markPreviewSource } from "./previewCaret";
 import { containsImage, linkCaption, webUrl } from "./linkFormat.mjs";
 import { youtubeVideo } from "../desktop/youtube.mjs";
 import { useLanguage } from "./useLanguage";
@@ -685,8 +686,10 @@ const Preview = memo(function Preview({
       }
       visit(root);
       decorate?.(root, sourceLines);
-      if (noteColumns && text.includes("<!-- solaris:columns "))
+      if (noteColumns && text.includes("<!-- solaris:columns ")) {
+        if (!noteColumns.exporting) markPreviewSource(root, sourceLines);
         groupNoteColumns(root, sourceRange, noteColumns);
+      }
     };
   }
   const articleStyle = {};

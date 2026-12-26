@@ -4,6 +4,7 @@ import { cardMarkdown, webUrl } from "./linkFormat.mjs";
 import { relativeUrl } from "../desktop/links.mjs";
 import React, { useRef, useState, useLayoutEffect } from "react";
 import {
+  Check,
   X,
   Bold,
   Italic,
@@ -59,6 +60,7 @@ export default function NoteEditor({
   notify,
   onImages,
   onColumns,
+  onFinish,
   children,
   extras,
   busy,
@@ -286,36 +288,51 @@ export default function NoteEditor({
       <Icon size={16} />
     </button>
   );
+  function dragOver(e) {
+    if (draggedEntry || e.dataTransfer.types.includes("Files")) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+    }
+  }
+  function shortcuts(e) {
+    if (e.nativeEvent.isComposing) return;
+    if (onFinish && (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey)))) {
+      e.preventDefault();
+      e.stopPropagation();
+      onFinish(true);
+      return;
+    }
+    if (e.key === "Escape") setCardPrompt(null);
+    if (e.target !== editorRef.current || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+    const marker = { b: "**", i: "*" }[e.key.toLowerCase()];
+    if (marker) {
+      e.preventDefault();
+      format(marker);
+    }
+  }
+  const events = { onPaste: transfer, onDrop: transfer, onDragOver: dragOver, onKeyDown: shortcuts };
+  if (onFinish) return (
+    <div className="note-column-editor" {...events}
+      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) onFinish(false); }}>
+      <div className="note-column-bar" role="toolbar" aria-label={t("Formatação")}>
+        {tool(Bold, t("Negrito") + " (⌘B)", () => format("**"))}
+        {tool(Italic, t("Itálico") + " (⌘I)", () => format("*"))}
+        <button type="button" title={t("Concluir edição") + " (⌘↵)"} aria-label={t("Concluir edição")}
+          onMouseDown={e => e.preventDefault()} onClick={() => onFinish(true)}>
+          <Check size={15} /><span>{t("Concluir")}</span>
+        </button>
+      </div>
+      {children}
+    </div>
+  );
   return (
     <div
       className="editor-pane"
+      {...events}
       onInput={() => setCardPrompt(null)}
       onClick={linkAtCursor}
       onKeyUp={e => {
         if (/^(Arrow(Left|Right|Up|Down)|Home|End)$/.test(e.key)) linkAtCursor(e);
-      }}
-      onPaste={transfer}
-      onDrop={transfer}
-      onDragOver={(e) => {
-        if (draggedEntry || e.dataTransfer.types.includes("Files")) {
-          e.preventDefault();
-          e.dataTransfer.dropEffect = "copy";
-        }
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") setCardPrompt(null);
-        if (
-          e.target !== editorRef.current ||
-          !(e.metaKey || e.ctrlKey) ||
-          e.altKey ||
-          e.shiftKey
-        )
-          return;
-        const marker = { b: "**", i: "*" }[e.key.toLowerCase()];
-        if (marker) {
-          e.preventDefault();
-          format(marker);
-        }
       }}
     >
       <div className="md-quickbar" role="toolbar" aria-label={t("Formatação")}>

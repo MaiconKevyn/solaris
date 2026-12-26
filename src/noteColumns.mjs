@@ -134,6 +134,14 @@ export function groupNoteColumns(root, sourceRange, options) {
   if (index) root.children = out.concat(nodes.slice(index));
 }
 
+// A textarea normalizes line endings. Only replace the original cell span,
+// keeping layout, neighboring columns and surrounding whitespace verbatim.
+export function replaceColumnText({ source, cells }, index, value) {
+  const { start, text } = cells[index];
+  const newline = source.includes("\r\n") ? "\r\n" : "\n";
+  return source.slice(0, start) + value.replace(/\r\n?|\n/g, newline) + source.slice(start + text.length);
+}
+
 export function resizeNoteBlock(block, size) {
   const { source, start, headerEnd: end } = block;
   return { source, start, end, text: header(size) };

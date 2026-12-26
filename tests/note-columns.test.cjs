@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { fromMarkdown } = require("mdast-util-from-markdown");
-const { changeColumnCount, groupNoteColumns, insertColumns, resizeNoteBlock } = require("../src/noteColumns.mjs");
+const { changeColumnCount, groupNoteColumns, insertColumns, replaceColumnText, resizeNoteBlock } = require("../src/noteColumns.mjs");
 
 function blocks(source) {
   // Model the raw root comments handed to the rehype plugin without handling
@@ -29,6 +29,20 @@ test("wrap whole sections, keep neighboring Markdown and restore the original no
     const [pair] = blocks(apply(changeColumnCount(changed, 2)));
     assert.equal(pair.cells[1].text, sections.slice(1).join(newline + newline));
     assert.equal(apply(changeColumnCount(pair, 1)), source);
+  }
+});
+
+test("inline edits replace only the chosen cell, preserving identical siblings, line endings and whitespace", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    const source = ["Antes", "<!-- solaris:columns 20 45 35 w=91 h=437 id=a -->", "Igual",
+      "<!-- solaris:column -->", "Igual", "<!-- solaris:column -->", "Igual", "<!-- /solaris:columns -->", "Fim"].join(newline.repeat(2));
+    const [block] = blocks(source);
+    for (const value of ["", "\n  texto  \n", "## Dia\n\n- [ ] ✈️\n\n~~~\nA\n~~~"]) {
+      const next = replaceColumnText(block, 1, value);
+      const [changed] = blocks(next);
+      assert.deepEqual(changed.cells.map(c => c.text), ["Igual", value.replaceAll("\n", newline), "Igual"]);
+      assert.equal(replaceColumnText(changed, 1, "Igual"), source);
+    }
   }
 });
 
